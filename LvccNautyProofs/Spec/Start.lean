@@ -73,6 +73,10 @@ structure StartStatics (m : Mem) (n : Nat) : Prop where
   tcnode0 : NullAt m (S.blk uNauty "tcnode0") 0
   allocM : IntAt m (S.blk uNauty "alloc_m") 0 0
   dispatch : DispatchGraphAt S m (S.blk uNaugraph "dispatch_graph")
+  /-- nauty.c's search `int` statics that `nauty()` does not set before the
+  search: 0 from startup, as in Hex's `initial` (v6h, WP5). -/
+  searchInts : ∀ v ∈ ["samerows", "comp_canon", "eqlev_first", "gca_first", "gca_canon", "canonlevel",
+    "allsamelevel", "cosetindex", "stabvertex"], IntAt m (S.blk uNauty v) 0 0
 
 /-- The argument blocks of the call are distinct from each other and from every
 static, constant and `dispatch_graph` block. -/
@@ -87,7 +91,8 @@ variable (E : EnvSpec)
 /-- `densenauty(g, lab, ptn, orbits, &options, &stats, m, n, h)` with canonio's
 options (`bopt`, `CanonOpts`), from the statics' startup values
 (`StartStatics`): the canonical labelling into `lab`, the canonical graph into
-`h`, `stats.errstatus = 0`. Open: it allocates. -/
+`h`, `stats.errstatus = 0`. It stores `options->digraph` back (naugraph.c:678), so
+`bopt` is in the frame. Open: it allocates. -/
 def DensenautySpec (I : State × List Event → Prop) (W : State × List Event → Prop)
     (n : Nat) (G : TrackerTheorems.Graphs.Graph n) (bg bl bpt bo bopt bst bh : BlockId) : Prop :=
   OpenSpec L E I W uNaugraph (fd uNaugraph "densenauty") (fb uNaugraph "densenauty")
@@ -99,6 +104,6 @@ def DensenautySpec (I : State × List Event → Prop) (W : State × List Event �
     (fun log _ m _ log' M => (∃ evs, log' = log ++ evs ∧ Quiet evs) ∧ ∃ (h : 0 < n),
       let res := run n (rowsOf ((toHex G).singleColor h)) (List.range n).toArray [n - 1]
       NatsAt M bl 0 res.canonlab ∧ RowsAt M n bh 0 res.canong ∧ IntAt M bst (stOff "errstatus") 0 ∧
-      ChangesOnly m M ([bl, bpt, bo, bst, bh] ++ staticBlocks S))
+      ChangesOnly m M ([bl, bpt, bo, bopt, bst, bh] ++ staticBlocks S))
 
 end LvccNautyProofs.Spec

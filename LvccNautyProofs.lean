@@ -62,5 +62,7 @@ import LvccNautyProofs.Model.RefineCPlace
 import LvccNautyProofs.Model.RefineCScan
 import LvccNautyProofs.Model.RefineCWalk
 import LvccNautyProofs.Model.IO
+import LvccNautyProofs.Model.MainLoops
+import LvccNautyProofs.Model.NautyTop
 import LvccNautyProofs.Top.LinkChecks
 import LvccNautyProofs.Top.Link
