@@ -25,6 +25,8 @@ import LvccNautyProofs.Model.Search.Firstterminal
 import LvccNautyProofs.Model.Search.Scatter
 import LvccNautyProofs.Model.Search.Leaf
 import LvccNautyProofs.Model.Search.Inv
+import LvccNautyProofs.Model.Search.Bounds
+import LvccNautyProofs.Model.Search.Chain
 import LvccNautyProofs.Model.SetOps
 import LvccNautyProofs.Model.Prune
 import LvccNautyProofs.Model.Cells
