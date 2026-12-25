@@ -1,0 +1,645 @@
+/-
+Copyright (c) 2026 Lean FRO, LLC.
+Released under the Apache License 2.0.
+-/
+import LvccNautyProofs.Spec.State
+import LvccNautyProofs.Top.StaticApart
+import LvccNautyProofs.Model.Words
+import LvccNautyProofs.Bridge.Graph
+import LvccNautyProofs.Model.RefineCBasic
+
+/-!
+# `NautyState` holds of a memory whose heap is `malloc`'s (non-vacuity)
+
+A regression guard: for any link meeting `NautyLink` (with the units
+`General.units`), some memory satisfies `NautyState` for a graph of 65
+vertices (`m = words 65 = 2`, so every set is two words, the multi-word
+path), with every heap block (`Heap`'s `lab`, `ptn`, `orbits`, `g`,
+`canong`, `stats`, the search's arrays and the workspace) the block
+`EnvOps.alloc` makes for `malloc`, revealed as it reveals it (`addr`,
+`exposed`, `shared`) and then written (`heapBlk_alloc`): of alignment 1,
+placed at a 16-aligned address. A pin or a `Spec/` change that made the
+specifications unsatisfiable on real heaps breaks the build here.
+
+It guards against the align-1 vacuity: at lvcc f3e560e (the pin of main
+before heap-align, #1685), `ReadOK` asked `al ∣ blk.align`, and a
+`malloc` block records alignment 1, so no `int`, `short`, `setword` or
+`unsigned long` cell of a heap block was readable and `NautyState` held
+of no memory whose heap was `malloc`'s. This file would fail at that pin:
+no heap cell is readable there, and `XBlk.cell` builds `ReadOK` with the
+`BlkAligned` conjunct, which that pin's `ReadOK` does not have. With
+heap-align, `ReadOK` asks `BlkAligned blk al`, which a block's 16-aligned
+address meets.
+
+The state is small: the graph has the one edge `{0, 64}`, across the two
+words of its rows; `lab` and `orbits` are the identity, `ptn` the unit
+partition at the bound `n + 2`; the rest is the root's (nothing written
+of the arrays `nauty()` leaves unwritten, `H.dfn` the default), with no
+automorphism stored and no `tcnode`. The callback copies hold stored null
+pointers (`.addr 0`, v13).
+
+The memory is built over the link's own resolution `S.blk`: the statics'
+blocks are distinct (`staticBlocks_nodup`), `nauty_kill_request` is none
+of them (`staticBlocks_not_const`), and the heap's blocks lie past all of
+them.
+-/
+
+namespace LvccNautyProofs.Top.NonVacuous
+
+open VerifiedCC VerifiedCC.C VerifiedCC.C.Mem VerifiedCC.Logic LeanCFrontend LeanCFrontend.Ast
+  TrackerTheorems TrackerTheorems.NautyCanonIO LvccNautyProofs LvccNautyProofs.Spec Hex.GraphIso.Nauty
+
+/-! ## Blocks holding bytes -/
+
+/-- A writable object block of `sz` bytes holding `bs` (past them, `.undef`),
+of type `unknown` (no `const` or volatile bit). -/
+def mkBlk (sz al : Nat) (addr : Option Nat) (sh : Bool) (ow : Owner) (bs : List AByte) : Block :=
+  { size := sz, align := al, contents := fun i => bs.getD i .undef, alive := true, addr := addr,
+    exposed := sh, born := 0, died := none, shared := sh, kind := .object true, owner := ow, ty := .unknown }
+
+/-- **A heap block**: `malloc`'s block (`EnvOps.alloc`: alignment 1, type
+`unknown`, owner `envHeap`), revealed at the address `a`, holding `bs`. -/
+def heapBlk (sz a : Nat) (bs : List AByte) : Block := mkBlk sz 1 (some a) true .envHeap bs
+
+/-- A block with its bytes replaced by `bs` (past them, `.undef`). -/
+def _root_.VerifiedCC.C.Block.setContents (blk : Block) (bs : List AByte) : Block :=
+  { blk with contents := fun i => bs.getD i .undef }
+
+/-- `EnvOps.alloc`'s revelation of `blk` at `a`, then the store of `bs`. -/
+def revealWrite (blk : Block) (a : Nat) (bs : List AByte) : Block :=
+  { blk with addr := some a, exposed := true, shared := true }.setContents bs
+
+/-- **`heapBlk` is `EnvOps.alloc`'s block**, revealed as `EnvOps.alloc`
+reveals it, with contents written: the block `Mem.alloc` makes at
+`m.next` for `malloc` (from a memory at clock 0), with `addr`, `exposed`
+and `shared` set as `EnvOps.alloc` sets them, and then its bytes. -/
+theorem heapBlk_alloc (m : Mem) (h0 : m.clock = 0) (sz a : Nat) (bs : List AByte) :
+    ∃ blk, (m.alloc sz 1 .unknown (.object true) .envHeap false).1.blocks m.next = some blk ∧
+      heapBlk sz a bs = revealWrite blk a bs := by
+  refine ⟨{ size := sz, align := 1, contents := fun _ => .undef, alive := true, addr := none,
+              exposed := false, born := m.clock, died := none, kind := .object true, owner := .envHeap,
+              ty := .unknown },
+    by simp [Mem.alloc, Mem.update], ?_⟩
+  simp [heapBlk, mkBlk, h0, revealWrite, Block.setContents]
+
+/-- A static block: 64 bytes, aligned to 8, of the unit, not shared. -/
+def stBlk (bs : List AByte) : Block := mkBlk 64 8 none false .unit bs
+
+/-- `bs` padded with zero bytes to `k`. -/
+def pad (k : Nat) (bs : List AByte) : List AByte := bs ++ List.replicate (k - bs.length) (.int 0)
+
+/-- The bytes of `int`s. -/
+def ints4 (cs : List Int) : List AByte := cs.flatMap fun c => (bytesOfInt 4 c).map .int
+
+/-- The eight fragments of a pointer. -/
+def fr (p : Ptr) : List AByte := (List.range 8).map fun i => .frag p i
+
+/-! ## Reading them -/
+
+/-- Block `b` of `m` is `blk`, placed at a multiple of `al`, holding `bs`. -/
+structure XBlk (m : Mem) (b : BlockId) (al : Nat) (bs : List AByte) : Prop where
+  ex : ∃ blk, m.blocks b = some blk ∧ blk.alive = true ∧ blk.isObject = true ∧ blk.size = bs.length ∧
+    Logic.BlkAligned blk al ∧ Spec.BlkAligned blk al ∧ blockVolFree blk = true ∧ ∀ i, blk.contents i = bs.getD i .undef
+
+theorem blkAligned_dvd {blk : Block} {al w : Nat} (h : Logic.BlkAligned blk al) (hw : w ∣ al) :
+    Logic.BlkAligned blk w := by
+  rcases h with h | ⟨a, ha, h⟩
+  · exact .inl (Nat.dvd_trans hw h)
+  · exact .inr ⟨a, ha, Nat.dvd_trans hw h⟩
+
+theorem sblkAligned_dvd {blk : Block} {al w : Nat} (h : Spec.BlkAligned blk al) (hw : w ∣ al) :
+    Spec.BlkAligned blk w := by
+  rcases h with h | ⟨a, ha, h⟩
+  · exact .inl (Nat.dvd_trans hw h)
+  · exact .inr ⟨a, ha, Nat.dvd_trans hw h⟩
+
+/-- **An integer cell** of `w` bytes at `off`. -/
+theorem XBlk.cell {m : Mem} {b : BlockId} {al : Nat} {bs : List AByte} (h : XBlk m b al bs)
+    {off w : Nat} {v : Int} (hw : 0 < w) (hwal : w ∣ al) (hoff : w ∣ off) (hn : off + w ≤ bs.length)
+    (hb : slice bs off w = (bytesOfInt w v).map .int) (s : Bool) :
+    cellValAt m b off w s w = some (wrapInt s w v) := by
+  obtain ⟨blk, hget, hal, hobj, hsz, halign, -, hvol, hc⟩ := h.ex
+  have hok : ReadOK blk off w w := ⟨hw, hal, hobj, hsz ▸ hn, blkAligned_dvd halign hwal, hoff, hw, hvol⟩
+  simp only [cellValAt, hget, ite_eq_left hok, getBytes_of hc, hb, intsOf_map, Option.map_some,
+    intOfBytes_bytesOfInt]
+
+/-- **A pointer cell** at `off`. -/
+theorem XBlk.ptr {m : Mem} {b : BlockId} {al : Nat} {bs : List AByte} (h : XBlk m b al bs)
+    {off : Nat} {p : Ptr} (hal8 : 8 ∣ al) (hoff : 8 ∣ off) (hn : off + 8 ≤ bs.length)
+    (hb : slice bs off 8 = fr p) : ptrCellAt m b off 8 = some p := by
+  obtain ⟨blk, hget, hal, hobj, hsz, halign, -, hvol, hc⟩ := h.ex
+  have hok : ReadOK blk off 8 8 := ⟨by decide, hal, hobj, hsz ▸ hn, blkAligned_dvd halign hal8, hoff, by decide, hvol⟩
+  simp only [ptrCellAt, hget, ite_eq_left hok, getBytes_of hc, hb]
+  rw [show fr p = [.frag p 0, .frag p 1, .frag p 2, .frag p 3, .frag p 4, .frag p 5, .frag p 6, .frag p 7] from rfl]
+  simp only [Mem.wholePtr]
+  exact ite_eq_left rfl
+
+/-- **The room.** -/
+theorem XBlk.live {m : Mem} {b : BlockId} {al : Nat} {bs : List AByte} (h : XBlk m b al bs)
+    {sz w : Nat} (hsz : sz ≤ bs.length) (hw : w ∣ al) : LiveAt m b sz w := by
+  obtain ⟨blk, hget, hal, hobj, hn, -, halign, -, -⟩ := h.ex
+  exact ⟨blk, hget, hal, hobj, hn ▸ hsz, sblkAligned_dvd halign hw⟩
+
+theorem length_intTab (w : Nat) (f : Nat → Nat) (len : Nat) : (intTab w f len).length = w * len := by
+  rw [intTab, length_flatMap_uniform _ w _ (fun a _ => by simp [bytesOfInt]), List.length_range]
+
+/-- **A table's cells**: `len` cells of `w` bytes from offset 0, the `i`-th
+holding `f i` (wrapped). -/
+theorem XBlk.tab {m : Mem} {b : BlockId} {al w len : Nat} {f : Nat → Nat} (h : XBlk m b al (intTab w f len))
+    (hw : 0 < w) (hwal : w ∣ al) (s : Bool) {g : Nat → Int} (hg : ∀ i, i < len → wrapInt s w (f i) = g i) :
+    CellsAt m b 0 w s ((List.range len).map g) := by
+  refine ⟨h.live (by simp [length_intTab]) hwal, fun i hi => ?_⟩
+  simp only [List.length_map, List.length_range] at hi
+  rw [Nat.zero_add, List.getElem_map, List.getElem_range, ← hg i hi]
+  exact h.cell hw hwal (Nat.dvd_mul_right w i) (by rw [length_intTab, ← Nat.mul_succ]; exact Nat.mul_le_mul_left w hi)
+    (slice_intTab hi) s
+
+/-! ## The graph and the state -/
+
+/-- 65 vertices: two words a set. -/
+abbrev nV : Nat := 65
+
+theorem words_nV : Graphs.words nV = 2 := by decide
+
+/-- **The graph**: the one edge `{0, 64}`, across the words of its rows. -/
+def G : Graphs.Graph nV where
+  adj i j := (i.val == 0 && j.val == 64) || (i.val == 64 && j.val == 0)
+  symm i j := by
+    cases i.val == 0 <;> cases j.val == 64 <;> cases i.val == 64 <;> cases j.val == 0 <;> rfl
+  loopless i := by
+    by_cases h : i.val = 0 <;> simp [h]
+
+theorem nV_pos : 0 < nV := by decide
+
+/-- The search's graph: HexGraphIso's rows of `G`. -/
+def ctx : Ctx nV := ⟨rowsOf ((toHex G).singleColor nV_pos)⟩
+
+/-- `ptn`'s bound (`runState`'s `n + 2`). -/
+abbrev inf : Nat := nV + 2
+
+/-- **The root's search state**, with `lab` and `orbits` the identity and
+`ptn` the unit partition. -/
+def st : Search nV :=
+  { lab := Array.range nV, ptn := (Array.replicate (nV - 1) inf).push 0, active := .empty,
+    orbits := Array.range nV, firstcode := Array.replicate (nV + 2) 0, canoncode := Array.replicate (nV + 2) 0,
+    firsttc := Array.replicate (nV + 2) 0, firstlab := Array.replicate nV 0, canonlab := Array.replicate nV 0,
+    canong := Array.replicate nV .empty, numorbits := nV, workperm := Array.replicate nV 0 }
+
+/-! ## The memory -/
+
+/-- Word `j` of the packed graph (row `j / 2`, word `j % 2`). -/
+def gw (j : Nat) : Nat := if h : j / 2 < nV then (G.word ⟨j / 2, h⟩ (j % 2)).toNat else 0
+
+/-- The `statsblk` bytes: `numorbits` (offset 12) `nV`, the rest 0. -/
+def statsBytes : List AByte := pad 88 (List.replicate 12 (.int 0) ++ ints4 [(nV : Int)])
+
+/-- The words of the workspace: room for 500 pairs of sets. -/
+abbrev workWords : Nat := 2 * 500 * Graphs.words nV
+
+/-- **The heap's bytes**, block by block (`H.lab`, …, `H.work`, in `heapId`'s order). -/
+def heapBytes : Nat → List AByte
+  | 0 => intTab 4 id nV                                       -- lab
+  | 1 => intTab 4 (fun j => if j < nV - 1 then 2000000002 else 0) nV   -- ptn
+  | 2 => intTab 4 id nV                                       -- orbits
+  | 3 => intTab 8 gw (nV * Graphs.words nV)                   -- g
+  | 4 => intTab 8 (fun _ => 0) (nV * Graphs.words nV)         -- canong
+  | 5 => statsBytes                                           -- stats
+  | 6 => intTab 8 (fun _ => 0) (Graphs.words nV)              -- active
+  | 7 => intTab 8 (fun _ => 0) (Graphs.words nV)              -- fixedpts
+  | 8 => intTab 2 (fun _ => 0) (nV + 2)                       -- firstcode
+  | 9 => intTab 2 (fun _ => 0) (nV + 2)                       -- canoncode
+  | 10 => intTab 4 (fun _ => 0) (nV + 2)                      -- firsttc
+  | 11 => intTab 4 (fun _ => 0) nV                            -- firstlab
+  | 12 => intTab 4 (fun _ => 0) nV                            -- canonlab
+  | 13 => intTab 4 (fun _ => 0) nV                            -- workperm
+  | _ => intTab 8 (fun _ => 0) workWords                      -- work
+
+/-- Heap block `k`'s address: 16-aligned, the blocks apart. -/
+def heapAddr (k : Nat) : Nat := 2 ^ 20 * (k + 1)
+
+variable {L : Linked} (S : NautyLink L)
+
+/-- The first block past every static and constant block. -/
+def base : Nat := (staticBlocks S ++ constBlocks S).sum + 1
+
+/-- **The ghost heap**: blocks `base S + k`. -/
+def H : Heap :=
+  { lab := base S, ptn := base S + 1, orbits := base S + 2, g := base S + 3, canong := base S + 4,
+    stats := base S + 5, active := base S + 6, fixedpts := base S + 7, firstcode := base S + 8,
+    canoncode := base S + 9, firsttc := base S + 10, firstlab := base S + 11, canonlab := base S + 12,
+    workperm := base S + 13, work := base S + 14, tcells := [] }
+
+/-- A pointer to heap block `k`. -/
+def hp (k off : Nat) : Ptr := .blk (base S + k) off .whole
+
+/-- A pointer to naugraph's function `f`. -/
+def fp (f : String) : Ptr := .blk (S.blk uNaugraph f) 0 .whole
+
+/-- The dispatch copy's bytes (`DispatchAt`; `refine`, as `n > 64`). -/
+def dispatchPtrs : List Ptr :=
+  ["isautom", "testcanlab", "updatecan", "refine", "refine1", "cheapautom", "targetcell"].map (fp S)
+
+def dispatchBytes : List AByte := (dispatchPtrs S).flatMap fr ++ List.replicate 8 (.int 0)
+
+/-- **The statics nauty.c's search reads that hold something other than
+zero bytes**, with their bytes (64, padded). -/
+def specials : List (String × List AByte) :=
+  [("n", pad 64 (ints4 [(nV : Int)])), ("m", pad 64 (ints4 [2])),
+   ("g", pad 64 (fr (hp S 3 0))), ("canong", pad 64 (fr (hp S 4 0))), ("orbits", pad 64 (fr (hp S 2 0))),
+   ("stats", pad 64 (fr (hp S 5 0))), ("active", pad 64 (fr (hp S 6 0))), ("fixedpts", pad 64 (fr (hp S 7 0))),
+   ("firstcode", pad 64 (fr (hp S 8 0))), ("canoncode", pad 64 (fr (hp S 9 0))),
+   ("firsttc", pad 64 (fr (hp S 10 0))), ("firstlab", pad 64 (fr (hp S 11 0))),
+   ("canonlab", pad 64 (fr (hp S 12 0))), ("workperm", pad 64 (fr (hp S 13 0))),
+   ("workspace", pad 64 (fr (hp S 14 0))), ("worktop", pad 64 (fr (hp S 14 (8 * workWords)))),
+   ("fmptr", pad 64 (fr (hp S 14 0))),
+   ("getcanon", pad 64 (ints4 [1])), ("tc_level", pad 64 (ints4 [100])),
+   ("eqlev_canon", pad 64 (ints4 [-1])), ("noncheaplevel", pad 64 (ints4 [1])),
+   ("invarproc", pad 64 (fr (.addr 0))), ("usernodeproc", pad 64 (fr (.addr 0))),
+   ("userautomproc", pad 64 (fr (.addr 0))), ("userlevelproc", pad 64 (fr (.addr 0))),
+   ("usercanonproc", pad 64 (fr (.addr 0))),
+   ("dispatch", dispatchBytes S)]
+
+/-- **The blocks**: the heap's past `base S`; below it, a special static's
+bytes, or 64 zero bytes. -/
+noncomputable def blocks (b : BlockId) : Option Block :=
+  if base S ≤ b then
+    if b - base S < 15 then some (heapBlk (heapBytes (b - base S)).length (heapAddr (b - base S)) (heapBytes (b - base S)))
+    else none
+  else if h : ∃ q ∈ specials S, S.blk 0 q.1 = b then some (stBlk (Classical.choose h).2)
+  else some (stBlk (pad 64 []))
+
+/-- **The memory.** -/
+noncomputable def mem : Mem := { Mem.empty with blocks := blocks S, next := base S + 15 }
+
+/-! ## The blocks, looked up -/
+
+theorem lt_sum_succ {l : List Nat} {x : Nat} (h : x ∈ l) : x < l.sum + 1 := by
+  induction l with
+  | nil => cases h
+  | cons a l ih =>
+    rcases List.mem_cons.1 h with rfl | h
+    · simp; omega
+    · have := ih h; simp; omega
+
+theorem static_lt {b : BlockId} (hb : b ∈ staticBlocks S) : b < base S :=
+  lt_sum_succ (List.mem_append_left _ hb)
+
+theorem kill_mem : S.blk 0 "nauty_kill_request" ∈ constBlocks S := by
+  rw [constBlocks_eq]; exact List.mem_map.2 ⟨(0, "nauty_kill_request"), by decide, rfl⟩
+
+theorem kill_lt : S.blk 0 "nauty_kill_request" < base S :=
+  lt_sum_succ (List.mem_append_right _ (kill_mem S))
+
+theorem inj_of_nodup {α β : Type} {f : α → β} :
+    ∀ {l : List α}, (l.map f).Nodup → ∀ x ∈ l, ∀ y ∈ l, f x = f y → x = y
+  | [], _, _, hx, _, _, _ => by cases hx
+  | a :: l, h, x, hx, y, hy, he => by
+    rw [List.map_cons, List.nodup_cons] at h
+    rcases List.mem_cons.1 hx with rfl | hx' <;> rcases List.mem_cons.1 hy with rfl | hy'
+    · rfl
+    · exact absurd (he ▸ List.mem_map_of_mem hy') h.1
+    · exact absurd (he.symm ▸ List.mem_map_of_mem hx') h.1
+    · exact inj_of_nodup h.2 x hx' y hy' he
+
+/-- Unit 0's statics have distinct blocks. -/
+theorem blk0_inj {x y : String} (hx : (0, x) ∈ staticPairs) (hy : (0, y) ∈ staticPairs)
+    (h : S.blk 0 x = S.blk 0 y) : x = y := by
+  have hn := staticBlocks_nodup S
+  rw [staticBlocks_eq] at hn
+  have := inj_of_nodup hn _ hx _ hy h
+  simpa using this
+
+theorem specials_names : (specials S).map Prod.fst =
+    ["n", "m", "g", "canong", "orbits", "stats", "active", "fixedpts", "firstcode", "canoncode", "firsttc",
+      "firstlab", "canonlab", "workperm", "workspace", "worktop", "fmptr", "getcanon", "tc_level",
+      "eqlev_canon", "noncheaplevel", "invarproc", "usernodeproc", "userautomproc", "userlevelproc",
+      "usercanonproc", "dispatch"] := rfl
+
+theorem specials_static {q : String × List AByte} (hq : q ∈ specials S) : (0, q.1) ∈ staticPairs := by
+  have : q.1 ∈ (specials S).map Prod.fst := List.mem_map_of_mem hq
+  rw [specials_names] at this
+  revert this; generalize q.1 = x; intro hx
+  simp only [List.mem_cons, List.mem_nil_iff, or_false] at hx
+  rcases hx with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+
+theorem specials_blk_static {q : String × List AByte} (hq : q ∈ specials S) : S.blk 0 q.1 ∈ staticBlocks S := by
+  rw [staticBlocks_eq]; exact List.mem_map.2 ⟨_, specials_static S hq, rfl⟩
+
+/-- **A special static's block.** -/
+theorem blocks_special {x : String} {c : List AByte} (hq : (x, c) ∈ specials S) :
+    blocks S (S.blk 0 x) = some (stBlk c) := by
+  have hlt := static_lt S (specials_blk_static S hq)
+  have hex : ∃ q ∈ specials S, S.blk 0 q.1 = S.blk 0 x := ⟨_, hq, rfl⟩
+  simp only [blocks, Nat.not_le.2 hlt, ↓reduceIte, hex, ↓reduceDIte]
+  obtain ⟨hm, he⟩ := Classical.choose_spec hex
+  have h1 := blk0_inj S (specials_static S hm) (specials_static S hq) he
+  have hnd : ((specials S).map Prod.fst).Nodup := by rw [specials_names]; decide
+  have := inj_of_nodup (f := Prod.fst) hnd _ hm _ hq h1
+  rw [this]
+
+/-- **Any other block below `base S`**: 64 zero bytes. -/
+theorem blocks_other {b : BlockId} (hlt : b < base S) (hn : ¬ ∃ q ∈ specials S, S.blk 0 q.1 = b) :
+    blocks S b = some (stBlk (pad 64 [])) := by
+  simp only [blocks, Nat.not_le.2 hlt, ↓reduceIte, hn, ↓reduceDIte]
+
+/-- **Heap block `k`.** -/
+theorem blocks_heap {k : Nat} (hk : k < 15) :
+    blocks S (base S + k) = some (heapBlk (heapBytes k).length (heapAddr k) (heapBytes k)) := by
+  simp only [blocks, Nat.le_add_right, ↓reduceIte, Nat.add_sub_cancel_left, hk]
+
+theorem blocks_shape {b : BlockId} {blk : Block} (h : blocks S b = some blk) :
+    blk.kind = .object true ∧ blk.ty = .unknown := by
+  unfold blocks at h
+  split at h
+  · split at h
+    · rw [← Option.some.inj h]; exact ⟨rfl, rfl⟩
+    · exact absurd h (by simp)
+  · split at h <;> (rw [← Option.some.inj h]; exact ⟨rfl, rfl⟩)
+
+/-! ## The blocks hold their bytes -/
+
+theorem xblk_static {b : BlockId} {c : List AByte} (hb : blocks S b = some (stBlk c)) (hc : c.length = 64) :
+    XBlk (mem S) b 8 c :=
+  ⟨⟨_, hb, rfl, rfl, hc.symm, .inl (Nat.dvd_refl 8), .inl (Nat.dvd_refl 8), rfl, fun _ => rfl⟩⟩
+
+theorem dvd_heapAddr (k : Nat) : 16 ∣ heapAddr k := Nat.dvd_mul_right_of_dvd (by decide) _
+
+theorem xblk_heap {k : Nat} (hk : k < 15) : XBlk (mem S) (base S + k) 16 (heapBytes k) := by
+  refine ⟨⟨heapBlk (heapBytes k).length (heapAddr k) (heapBytes k), blocks_heap S hk, rfl, rfl, rfl,
+    .inr ⟨heapAddr k, rfl, dvd_heapAddr k⟩, .inr ⟨heapAddr k, rfl, dvd_heapAddr k⟩, rfl, fun _ => rfl⟩⟩
+
+/-! ## Cells of the statics -/
+
+theorem mem_blocks : (mem S).blocks = blocks S := rfl
+
+/-- A static `x` of unit 0 that is no special one holds zeros. -/
+theorem blocks_zero {x : String} (hx : (0, x) ∈ staticPairs) (hn : x ∉ (specials S).map Prod.fst) :
+    blocks S (S.blk 0 x) = some (stBlk (pad 64 [])) := by
+  refine blocks_other S (static_lt S ?_) ?_
+  · rw [staticBlocks_eq]; exact List.mem_map.2 ⟨_, hx, rfl⟩
+  · rintro ⟨q, hq, he⟩
+    exact hn (blk0_inj S (specials_static S hq) hx he ▸ List.mem_map_of_mem hq)
+
+/-- `nauty_kill_request` holds zeros. -/
+theorem blocks_kill : blocks S (S.blk 0 "nauty_kill_request") = some (stBlk (pad 64 [])) := by
+  refine blocks_other S (kill_lt S) ?_
+  rintro ⟨q, hq, he⟩
+  exact staticBlocks_not_const S _ (he ▸ specials_blk_static S hq) (kill_mem S)
+
+theorem blocks_low {b : BlockId} (hb : b < base S) : ∃ c, blocks S b = some (stBlk c) := by
+  by_cases h : ∃ q ∈ specials S, S.blk 0 q.1 = b
+  · exact ⟨_, by simp only [blocks, Nat.not_le.2 hb, ↓reduceIte, h, ↓reduceDIte]; rfl⟩
+  · exact ⟨_, blocks_other S hb h⟩
+
+theorem intAt_of {b : BlockId} {c : List AByte} {v : Int} (hb : blocks S b = some (stBlk c))
+    (hc : c.length = 64) (hs : slice c 0 4 = (bytesOfInt 4 v).map .int) (hw : wrapInt true 4 v = v) :
+    IntAt (mem S) b 0 v := by
+  have hx := xblk_static S hb hc
+  refine ⟨hx.live (by rw [hc]; simp) (by decide), fun i hi => ?_⟩
+  simp only [List.length_singleton, Nat.lt_one_iff] at hi; subst hi
+  simp only [Nat.mul_zero, Nat.add_zero, List.getElem_singleton]
+  rw [← hw]; exact hx.cell (by decide) (by decide) (by decide) (by rw [hc]; decide) hs true
+
+theorem zeroCell {b : BlockId} (hb : blocks S b = some (stBlk (pad 64 []))) (w : Nat) (hw : 0 < w) (h8 : w ∣ 8)
+    (s : Bool) : CellsAt (mem S) b 0 w s [0] := by
+  have hx := xblk_static S hb (by decide)
+  have hw8 : w ≤ 8 := Nat.le_of_dvd (by decide) h8
+  refine ⟨hx.live (by simp [pad]; omega) h8, fun i hi => ?_⟩
+  simp only [List.length_singleton, Nat.lt_one_iff] at hi; subst hi
+  simp only [Nat.mul_zero, Nat.add_zero, List.getElem_singleton]
+  have := hx.cell (v := 0) hw h8 (Nat.dvd_zero w) (by simp [pad]; omega)
+    (by rw [show pad 64 [] = List.replicate 64 (.int 0) from rfl]; exact slice_zeros (by omega)) s
+  rw [this]; simp [wrapInt]
+
+theorem ptrToAt_of {b : BlockId} {c : List AByte} {k off : Nat} (hb : blocks S b = some (stBlk c))
+    (hc : c.length = 64) (hs : slice c 0 8 = fr (hp S k off)) : PtrToAt (mem S) b 0 (base S + k) off :=
+  ⟨hp S k off, (xblk_static S hb hc).ptr (by decide) (by decide) (by rw [hc]; decide) hs, .inl rfl⟩
+
+theorem pad_fr (p : Ptr) : (pad 64 (fr p)).length = 64 := by simp [pad, fr]
+theorem slice_pad_fr (p : Ptr) : slice (pad 64 (fr p)) 0 8 = fr p := rfl
+
+/-! ## Cells of the heap -/
+
+theorem zstat {x : String} (hx : (0, x) ∈ staticPairs := by decide)
+    (hn : x ∉ (specials S).map Prod.fst := by rw [specials_names]; decide) :
+    IntAt (mem S) (S.blk 0 x) 0 0 := zeroCell S (blocks_zero S hx hn) 4 (by decide) (by decide) true
+
+theorem sint {x : String} {v : Int} (hq : (x, pad 64 (ints4 [v])) ∈ specials S)
+    (hw : wrapInt true 4 v = v) (hs : slice (pad 64 (ints4 [v])) 0 4 = (bytesOfInt 4 v).map .int) :
+    IntAt (mem S) (S.blk 0 x) 0 v :=
+  intAt_of S (blocks_special S hq) (by simp [pad, ints4, bytesOfInt]) hs hw
+
+theorem sptr {x : String} {k off : Nat} (hq : (x, pad 64 (fr (hp S k off))) ∈ specials S) :
+    PtrToAt (mem S) (S.blk 0 x) 0 (base S + k) off :=
+  ptrToAt_of S (blocks_special S hq) (pad_fr _) (slice_pad_fr _)
+
+theorem snull {x : String} (hq : (x, pad 64 (fr (.addr 0))) ∈ specials S) :
+    PtrAt (mem S) (S.blk 0 x) 0 (.addr 0) :=
+  (xblk_static S (blocks_special S hq) (pad_fr _)).ptr (by decide) (by decide) (by rw [pad_fr]; decide)
+    (slice_pad_fr _)
+
+theorem hlive (k : Nat) (hk : k < 15) {sz w : Nat} (hsz : sz ≤ (heapBytes k).length) (hw : w ∣ 16) :
+    LiveAt (mem S) (base S + k) sz w := (xblk_heap S hk).live hsz hw
+
+theorem hcell (k : Nat) (hk : k < 15) {off w : Nat} {v : Int} (hw : 0 < w) (hw16 : w ∣ 16) (hoff : w ∣ off)
+    (hn : off + w ≤ (heapBytes k).length) (hb : slice (heapBytes k) off w = (bytesOfInt w v).map .int)
+    (s : Bool) {v' : Int} (hv : wrapInt s w v = v') : CellsAt (mem S) (base S + k) off w s [v'] := by
+  refine ⟨hlive S k hk (by simpa using hn) (Nat.dvd_trans (Nat.dvd_refl w) hw16), fun i hi => ?_⟩
+  simp only [List.length_singleton, Nat.lt_one_iff] at hi; subst hi
+  simp only [Nat.mul_zero, Nat.add_zero, List.getElem_singleton]
+  rw [← hv]; exact (xblk_heap S hk).cell hw hw16 hoff hn hb s
+
+theorem statsCell {off w : Nat} {v : Int} (hw : 0 < w) (hw16 : w ∣ 16) (hoff : w ∣ off) (hn : off + w ≤ 88)
+    (hb : slice statsBytes off w = (bytesOfInt w v).map .int) (s : Bool) {v' : Int} (hv : wrapInt s w v = v') :
+    CellsAt (mem S) (H S).stats off w s [v'] :=
+  hcell S 5 (by decide) hw hw16 hoff hn hb s hv
+
+theorem heap_tab {k w len : Nat} {f : Nat → Nat} (hk : k < 15) (he : heapBytes k = intTab w f len) (hw : 0 < w)
+    (hw16 : w ∣ 16) (s : Bool) {g : Nat → Int} (hg : ∀ i, i < len → wrapInt s w (f i) = g i) :
+    CellsAt (mem S) (base S + k) 0 w s ((List.range len).map g) :=
+  XBlk.tab (he ▸ xblk_heap S hk) hw hw16 s hg
+
+/-- An empty set at offset 0 of a heap block of two zero words. -/
+theorem emptySet {k : Nat} (hk : k < 15) (he : heapBytes k = intTab 8 (fun _ => 0) (Graphs.words nV)) :
+    SetAt (mem S) nV (base S + k) 0 VSet.empty := by
+  refine ⟨List.replicate (Graphs.words nV) 0, ?_, RefineModel.rep_empty nV⟩
+  have := heap_tab S hk he (by decide) (by decide) false (g := fun _ => 0) (fun i _ => by simp [wrapInt])
+  have e : (List.range 2).map (fun _ => (0 : Int)) = [0, 0] := rfl
+  simp only [words_nV, e] at this
+  simpa [WordsAt, words_nV] using this
+
+theorem heapBytes_g : heapBytes 3 = intTab 8 gw (nV * Graphs.words nV) := rfl
+
+/-- **The graph's rows**: row `i` at `16 i`, its two words `G`'s. -/
+theorem rowsAt : RowsAt (mem S) nV (H S).g 0 ctx.g := by
+  have hsz : ctx.g.size = nV := by
+    simp only [ctx, rowsOf, List.size_toArray, List.length_map, List.length_range]
+  refine ⟨hsz, fun i hi => ?_⟩
+  have hi' : i < nV := hsz ▸ hi
+  refine ⟨row G ⟨i, hi'⟩, ⟨?_, fun k hk => ?_⟩, ?_⟩
+  · refine hlive S 3 (by decide) ?_ (by decide)
+    rw [heapBytes_g, length_intTab, words_nV]; simp only [row, List.length_map, List.length_range, words_nV]
+    omega
+  · simp only [List.length_map, row, List.length_range, words_nV] at hk
+    simp only [List.getElem_map, row, List.getElem_range]
+    have hj : 2 * i + k < nV * Graphs.words nV := by rw [words_nV]; omega
+    have hs := slice_intTab (w := 8) (f := gw) hj
+    have hoff : 0 + 8 * Graphs.words nV * i + 8 * k = 8 * (2 * i + k) := by rw [words_nV]; omega
+    rw [hoff]
+    have hg : gw (2 * i + k) = (G.word ⟨i, hi'⟩ k).toNat := by
+      have h1 : (2 * i + k) / 2 = i := by omega
+      have h2 : (2 * i + k) % 2 = k := by omega
+      simp only [gw, h1, h2, hi', ↓reduceDIte]
+    rw [hg] at hs
+    have hx : XBlk (mem S) (base S + 3) 16 (intTab 8 gw (nV * Graphs.words nV)) :=
+      heapBytes_g ▸ xblk_heap S (k := 3) (by decide)
+    have := hx.cell (v := ((G.word ⟨i, hi'⟩ k).toNat : Int)) (by decide)
+      (by decide) (Nat.dvd_mul_right 8 _) (by rw [length_intTab, words_nV]; omega) hs false
+    rw [wrapInt_unsigned (by simpa using (G.word ⟨i, hi'⟩ k).isLt)] at this
+    exact this
+  · have := rep_row G nV_pos ⟨i, hi'⟩
+    rwa [getElem!_pos _ i hi] at this
+
+theorem mem_specials {x : String} {c : List AByte} (h : (x, c) ∈ specials S := by simp [specials]) :
+    (x, c) ∈ specials S := h
+
+theorem zeroAt (k : Nat) {w len : Nat} (he : heapBytes k = intTab w (fun _ => 0) len) :
+    (heapBytes k).length = w * len := by rw [he, length_intTab]
+
+theorem writable_of {b : BlockId} {blk : Block} (hg : blocks S b = some blk) :
+    blk.kind = .object true ∧ blockConstFree blk = true := by
+  obtain ⟨hk, ht⟩ := blocks_shape S hg
+  exact ⟨hk, by rw [blockConstFree, ht]; rfl⟩
+
+theorem slice_frs (ps : List Ptr) (tl : List AByte) {j : Nat} (hj : j < ps.length) :
+    slice (ps.flatMap fr ++ tl) (8 * j) 8 = fr ps[j] := by
+  have hu : ∀ p ∈ ps, (fr p).length = 8 := fun _ _ => by simp [fr]
+  apply List.ext_getElem (by simp [slice, fr])
+  intro i h1 h2
+  simp only [slice, List.length_map, List.length_range] at h1
+  simp only [slice, List.getElem_map, List.getElem_range, List.getD_eq_getElem?_getD]
+  rw [List.getElem?_append_left (by rw [length_flatMap_uniform _ 8 _ hu]; omega),
+    getElem?_flatMap_uniform fr 8 ps hu j i h1]
+  simp [List.getElem?_eq_getElem hj, fr, h1]
+
+theorem intArr_id : IntArr ((List.range nV).map fun (i : Nat) => (i : Int)) (Array.range nV) :=
+  ⟨by simp, fun i hi => by simp at hi; simp [hi]⟩
+
+/-! ## The state -/
+
+/-- **`NautyState` holds**, of the memory `mem S`, the ghost heap `H S` (all
+of it `malloc`'s blocks, `heapBlk_alloc`), the graph `G` of 65 vertices and
+the root state `st`. -/
+theorem nautyState : NautyState S (mem S) (H S) inf ctx st := by
+  have hw : Graphs.words nV = 2 := words_nV
+  refine {
+    n_eq := sint S (mem_specials S) (by decide) (by decide)
+    m_eq := by rw [hw]; exact sint S (mem_specials S) (by decide) (by decide)
+    g := ⟨sptr S (mem_specials S), rowsAt S⟩
+    canong := ⟨sptr S (mem_specials S), hlive S 4 (by decide) (by rw [zeroAt 4 rfl]; decide) (by decide),
+      by simp [st], by simp [st], fun i _ h => absurd h (by simp [st])⟩
+    orbits := ⟨sptr S (mem_specials S), ⟨_, heap_tab S (k := 2) (by decide) rfl (by decide) (by decide) true
+      (g := fun i => (i : Int)) (fun i hi => by revert i; decide), intArr_id⟩⟩
+    stats := sptr S (mem_specials S)
+    lab := ⟨_, heap_tab S (k := 0) (by decide) rfl (by decide) (by decide) true
+      (g := fun i => (i : Int)) (fun i hi => by revert i; decide), intArr_id⟩
+    ptn := ⟨_, heap_tab S (k := 1) (by decide) rfl (by decide) (by decide) true
+      (g := fun i => if i < nV - 1 then (2000000002 : Int) else 0) (fun i hi => by revert i; decide),
+      by refine ⟨by decide, ?_⟩; decide⟩
+    active := ⟨sptr S (mem_specials S), emptySet S (k := 6) (by decide) rfl⟩
+    fixedpts := ⟨sptr S (mem_specials S), emptySet S (k := 7) (by decide) rfl⟩
+    firstcode := ⟨sptr S (mem_specials S), hlive S 8 (by decide) (by rw [zeroAt 8 rfl]; decide) (by decide),
+      by simp [st], show 1 ≤ nV + 2 by decide, fun i h1 h2 => absurd h2 (show ¬ i < 1 by omega)⟩
+    canoncode := ⟨sptr S (mem_specials S), hlive S 9 (by decide) (by rw [zeroAt 9 rfl]; decide) (by decide),
+      by simp [st], show 1 ≤ nV + 2 by decide, fun i h1 h2 => absurd h2 (show ¬ i < 1 by omega)⟩
+    firsttc := ⟨sptr S (mem_specials S), hlive S 10 (by decide) (by rw [zeroAt 10 rfl]; decide) (by decide),
+      by simp [st], show 1 ≤ nV + 2 by decide, fun i h1 h2 => absurd h2 (show ¬ i < 1 by omega)⟩
+    firstlab := ⟨sptr S (mem_specials S), by
+      simp only [NatsIf, H, Bool.false_eq_true, ↓reduceIte]
+      exact hlive S 11 (by decide) (by rw [zeroAt 11 rfl]; decide) (by decide)⟩
+    canonlab := ⟨sptr S (mem_specials S), by
+      simp only [NatsIf, H, Bool.false_eq_true, ↓reduceIte]
+      exact hlive S 12 (by decide) (by rw [zeroAt 12 rfl]; decide) (by decide)⟩
+    workperm := ⟨sptr S (mem_specials S), hlive S 13 (by decide) (by rw [zeroAt 13 rfl]; decide) (by decide)⟩
+    store := by
+      refine ⟨sptr S (mem_specials S), ?_, ?_, rfl, by simp [st], fun i h => absurd h (by simp [st])⟩
+      · have := sptr S (k := 14) (off := 8 * workWords) (x := "worktop") (mem_specials S)
+        rw [hw]; exact this
+      · have := sptr S (k := 14) (off := 0) (x := "fmptr") (mem_specials S)
+        show PtrToAt _ _ 0 (base S + 14) _
+        simpa [st] using this
+    samerows := zstat S
+    comp_canon := zstat S
+    eqlev_first := zstat S
+    eqlev_canon := show IntAt _ _ 0 (-1) from sint S (mem_specials S) (by decide) (by decide)
+    gca_first := zstat S
+    gca_canon := zstat S
+    canonlevel := zstat S
+    noncheaplevel := show IntAt _ _ 0 1 from sint S (mem_specials S) (by decide) (by decide)
+    allsamelevel := zstat S
+    cosetindex := zstat S
+    stabvertex := zstat S
+    numnodes := statsCell S (by decide) (by decide) (by decide) (by decide) (v := 0) (by decide) false (by decide)
+    tctotal := statsCell S (by decide) (by decide) (by decide) (by decide) (v := 0) (by decide) false (by decide)
+    canupdates := statsCell S (by decide) (by decide) (by decide) (by decide) (v := 0) (by decide) false (by decide)
+    numbadleaves := statsCell S (by decide) (by decide) (by decide) (by decide) (v := 0) (by decide) false (by decide)
+    numorbits := statsCell S (by decide) (by decide) (by decide) (by decide) (v := 65) (by decide) true (by decide)
+    numgenerators := statsCell S (by decide) (by decide) (by decide) (by decide) (v := 0) (by decide) true (by decide)
+    maxlevel := fun h => absurd h (by simp [H])
+    grpsize := ⟨⟨0, statsCell S (by decide) (by decide) (by decide) (by decide) (v := 0) (by decide) false (by decide)⟩,
+      0, by simp, statsCell S (by decide) (by decide) (by decide) (by decide) (v := 0) (by decide) true (by decide)⟩
+    kill := by
+      have hb := blocks_kill S
+      refine ⟨(xblk_static S hb (by decide)).live (by decide) (by decide), by decide, _, hb, ?_⟩
+      decide
+    chain := ⟨.inr (zeroCell S (blocks_zero S (by decide) (by rw [specials_names]; decide)) 8 (by decide)
+      (by decide) false), fun i h => absurd h (by simp [H])⟩
+    dispatch := by
+      have hl : (dispatchBytes S).length = 64 := by
+        rw [dispatchBytes, List.length_append, length_flatMap_uniform _ 8 _ (fun _ _ => by simp [fr])]; rfl
+      have hx := xblk_static S (blocks_special S (x := "dispatch") (c := dispatchBytes S) (mem_specials S)) hl
+      have hj : ∀ j (hj : j < 7), ptrCellAt (mem S) (S.blk 0 "dispatch") (8 * j) 8 =
+          some ((dispatchPtrs S)[j]'(by simp [dispatchPtrs]; omega)) := fun j hj =>
+        hx.ptr (by decide) (Nat.dvd_mul_right 8 j) (by rw [hl]; omega) (slice_frs _ _ _)
+      exact ⟨hj 0 (by decide), hj 1 (by decide), hj 2 (by decide), hj 3 (by decide), hj 5 (by decide),
+        hj 6 (by decide)⟩
+    options := ⟨sint S (mem_specials S) (by decide) (by decide), zstat S, zstat S, zstat S, zstat S,
+      sint S (mem_specials S) (by decide) (by decide), snull S (mem_specials S), snull S (mem_specials S),
+      snull S (mem_specials S), snull S (mem_specials S), snull S (mem_specials S),
+      ⟨0, zstat S⟩, ⟨0, zstat S⟩, ⟨0, zstat S⟩⟩
+    tcells := fun p hp => absurd hp (by simp [H])
+    unshared := fun b hb blk hg => by
+      obtain ⟨c, hc⟩ := blocks_low S (static_lt S hb)
+      rw [mem_blocks, hc] at hg; cases hg; rfl
+    writable := fun b _ blk hg => writable_of S (by rw [mem_blocks] at hg; exact hg) }
+
+/-- **Every heap block is `malloc`'s**: `EnvOps.alloc`'s block (`Mem.alloc`
+with alignment 1, type `unknown`, owner `envHeap`), revealed at a
+16-aligned address as `EnvOps.alloc` reveals it, then written. -/
+theorem heap_is_malloc : ∀ b ∈ heapBlocks (H S), ∃ sz a bs blk,
+    (Mem.empty.alloc sz 1 .unknown (.object true) .envHeap false).1.blocks Mem.empty.next = some blk ∧
+      16 ∣ a ∧ (mem S).blocks b = some (revealWrite blk a bs) := by
+  have hk : ∀ k, k < 15 → ∃ sz a bs blk,
+      (Mem.empty.alloc sz 1 .unknown (.object true) .envHeap false).1.blocks Mem.empty.next = some blk ∧
+        16 ∣ a ∧ (mem S).blocks (base S + k) = some (revealWrite blk a bs) := by
+    intro k hk
+    obtain ⟨blk, hb, he⟩ := heapBlk_alloc Mem.empty rfl (heapBytes k).length (heapAddr k) (heapBytes k)
+    exact ⟨_, _, _, blk, hb, dvd_heapAddr k, by rw [mem_blocks, blocks_heap S hk, he]⟩
+  intro b hb
+  simp only [heapBlocks, H, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_nil_iff, or_false] at hb
+  rcases hb with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · simpa using hk 0 (by decide)
+  all_goals exact hk _ (by decide)
+
+/-! The theorems use only the standard axioms. -/
+
+/-- info: 'LvccNautyProofs.Top.NonVacuous.nautyState' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms nautyState
+
+/-- info: 'LvccNautyProofs.Top.NonVacuous.heap_is_malloc' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms heap_is_malloc
+
+end LvccNautyProofs.Top.NonVacuous
