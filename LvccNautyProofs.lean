@@ -14,5 +14,6 @@ import LvccNautyProofs.Spec.Template
 import LvccNautyProofs.Spec.Mem
 import LvccNautyProofs.Spec.Nautil
 import LvccNautyProofs.Spec.Link
+import LvccNautyProofs.Spec.Trace
 import LvccNautyProofs.Spec.State
 import LvccNautyProofs.Spec.Specs

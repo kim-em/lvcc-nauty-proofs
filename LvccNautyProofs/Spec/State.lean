@@ -20,10 +20,11 @@ to (the ghost record `H`) hold each field of `st`.
 | `autos`, `wsCap` | the workspace `workspace .. worktop`, `fmptr` (pair `i` at words `2mi`, `2mi+m`) |
 | `firstcode`, `canoncode` | `firstcode`, `canoncode` (`short`) |
 | `firsttc` | `firsttc` (`int`) |
-| `firstlab`, `canonlab`, `workperm` | `firstlab`, `canonlab`, `workperm` (`int`) |
+| `firstlab`, `canonlab` | `firstlab`, `canonlab` (`int`) |
+| `workperm` | none: `workperm` (`int`) is scratch, only its room is held |
 | `canong` | the caller's `canong` rows (`H.canong`) |
 | `samerows` … `stabvertex` | the `int` statics of the same names |
-| `numnodes`, `tctotal`, `canupdates`, `numbadleaves` | `stats->`, `unsigned long` |
+| `numnodes`, `tctotal`, `canupdates`, `numbadleaves` | `stats->`, `unsigned long`, mod `2^64` |
 | `numorbits`, `numgenerators`, `maxlevel` | `stats->`, `int` |
 | `order`, `genTrace`, `emitted` | none (HexGraphIso's own traces) |
 
@@ -89,7 +90,9 @@ structure NautyState {L : Linked} (S : NautyLink L) (m : Mem) (H : Heap) (inf : 
   firsttc : PtrAt m (S.blk 0 "firsttc") 0 (.blk H.firsttc 0 .whole) ∧ IntsAt m H.firsttc 0 st.firsttc.toList
   firstlab : PtrAt m (S.blk 0 "firstlab") 0 (.blk H.firstlab 0 .whole) ∧ NatsAt m H.firstlab 0 st.firstlab
   canonlab : PtrAt m (S.blk 0 "canonlab") 0 (.blk H.canonlab 0 .whole) ∧ NatsAt m H.canonlab 0 st.canonlab
-  workperm : PtrAt m (S.blk 0 "workperm") 0 (.blk H.workperm 0 .whole) ∧ NatsAt m H.workperm 0 st.workperm
+  /-- `workperm`'s room only: `doref` hands it to `refine` as scratch, and
+  processnode's scatter (nauty.c:935, 961) writes it whole before each read. -/
+  workperm : PtrAt m (S.blk 0 "workperm") 0 (.blk H.workperm 0 .whole) ∧ LiveObj m H.workperm (4 * n)
   store : PtrAt m (S.blk 0 "workspace") 0 (.blk H.work 0 .whole) ∧
     PtrAt m (S.blk 0 "worktop") 0 (.blk H.work (8 * 2 * TrackerTheorems.Graphs.words n * st.wsCap) .whole) ∧
     PtrAt m (S.blk 0 "fmptr") 0 (.blk H.work (8 * 2 * TrackerTheorems.Graphs.words n * st.autos.size) .whole) ∧
@@ -105,13 +108,16 @@ structure NautyState {L : Linked} (S : NautyLink L) (m : Mem) (H : Heap) (inf : 
   allsamelevel : IntAt m (S.blk 0 "allsamelevel") 0 st.allsamelevel
   cosetindex : IntAt m (S.blk 0 "cosetindex") 0 st.cosetindex
   stabvertex : IntAt m (S.blk 0 "stabvertex") 0 st.stabvertex
-  numnodes : ULongAt m H.stats (stOff "numnodes") st.numnodes
-  tctotal : ULongAt m H.stats (stOff "tctotal") st.tctotal
-  canupdates : ULongAt m H.stats (stOff "canupdates") st.canupdates
-  numbadleaves : ULongAt m H.stats (stOff "numbadleaves") st.numbadleaves
+  numnodes : ULongAt m H.stats (stOff "numnodes") (st.numnodes % 2 ^ 64)
+  tctotal : ULongAt m H.stats (stOff "tctotal") (st.tctotal % 2 ^ 64)
+  canupdates : ULongAt m H.stats (stOff "canupdates") (st.canupdates % 2 ^ 64)
+  numbadleaves : ULongAt m H.stats (stOff "numbadleaves") (st.numbadleaves % 2 ^ 64)
   numorbits : IntAt m H.stats (stOff "numorbits") st.numorbits
   numgenerators : IntAt m H.stats (stOff "numgenerators") st.numgenerators
   maxlevel : IntAt m H.stats (stOff "maxlevel") st.maxlevel
+  /-- No one asks the search to stop (nautil.c:95; only dreadnaut writes it).
+  The volatile reads at nauty.c:640 and 751 see the modelled memory. -/
+  kill : IntAt m (S.blk 0 "nauty_kill_request") 0 0
   /-- The `tcnode` chain: each level's node block and `tcell` block live, the
   cell of room for `words n` words (its contents are each level's own). -/
   tcells : ∀ p ∈ H.tcells, LiveObj m p.1 16 ∧ LiveObj m p.2 (8 * TrackerTheorems.Graphs.words n)

@@ -4,6 +4,7 @@ Released under the Apache License 2.0.
 -/
 import LvccNautyProofs.Spec.State
 import LvccNautyProofs.Spec.Nautil
+import LvccNautyProofs.Spec.Trace
 
 /-!
 # Every function's specification statement (WP0, frozen)
@@ -143,15 +144,39 @@ abbrev fb (u : Nat) (f : String) : FunctionBody := bodyIn ((unitProg u).getD nau
 
 variable {L : Linked} (S : NautyLink L) (E : EnvSpec) (P : List Event → Prop) (W : State × List Event → Prop)
 
-/-- **An allocating specification**: `OpenSpec` (with any trace invariant `P`
-and waiting states `W`; the proof takes what it needs of `malloc`'s rule for
-them as a hypothesis) whose precondition adds the scratch arrays' state `d`
-and whose postcondition gives some next state `d'`. Its `Post` states its
-frame with `dynBlocks S n d` included. -/
+/-- **An allocating specification, with the next scratch state seen**:
+`OpenSpec` (with any trace invariant `P` and waiting states `W`; the proof
+takes what it needs of `malloc`'s rule for them as a hypothesis) whose
+precondition adds the scratch arrays' state `d`. Its postcondition gives the
+next state `d'`, which `Post` sees. The trace grows only by `Quiet` events:
+the `malloc` and `free` calls and the volatile reads of `nauty_kill_request`.
+`Post` states its frame with `dynBlocks S n d` included. -/
+def ASpecD (u : Nat) (fd₀ : FunctionDecl) (fb₀ : FunctionBody) (n : Nat) (d : Dyns)
+    (Pre : List Val → Mem → Prop) (Post : Dyns → List Val → Mem → Val → Mem → Prop) : Prop :=
+  OpenSpec L E P W u fd₀ fb₀ (fun _ args m => AllTables S m ∧ Pre args m ∧ DynsAt S m n d ∧ DynsReady n d)
+    (fun log args m r log' M => (∃ evs, log' = log ++ evs ∧ Quiet evs) ∧
+      ∃ d', DynsAt S M n d' ∧ DynsNext n d d' ∧ Post d' args m r M)
+
+/-- **An allocating specification** (`ASpecD`) whose `Post` does not need the
+next scratch state. -/
 def ASpec (u : Nat) (fd₀ : FunctionDecl) (fb₀ : FunctionBody) (n : Nat) (d : Dyns)
     (Pre : List Val → Mem → Prop) (Post : List Val → Mem → Val → Mem → Prop) : Prop :=
-  OpenSpec L E P W u fd₀ fb₀ (fun _ args m => AllTables S m ∧ Pre args m ∧ DynsAt S m n d ∧ DynsReady n d)
-    (fun _ args m r _ M => ∃ d', DynsAt S M n d' ∧ DynsNext n d d' ∧ Post args m r M)
+  ASpecD S E P W u fd₀ fb₀ n d Pre fun _ => Post
+
+/-- The blocks no call into nauty writes: each unit's tables, and
+`nauty_kill_request`. -/
+def constBlocks : List BlockId :=
+  ((List.range 3).flatMap fun u => ["bit", "leftbit", "bytecount"].map (S.blk u)) ++
+    [S.blk uNauty "nauty_kill_request"]
+
+/-- The ghost heap's blocks (with the graph's) are distinct, and none is a
+static or a constant block. -/
+def HeapApart (H : Heap) : Prop :=
+  (H.g :: heapBlocks H).Nodup ∧ ∀ b ∈ H.g :: heapBlocks H, b ∉ staticBlocks S ∧ b ∉ constBlocks S
+
+/-- No ghost heap block is a scratch array's. -/
+def DynApart (n : Nat) (d : Dyns) (H : Heap) : Prop :=
+  ∀ b ∈ H.g :: heapBlocks H, b ∉ dynBlocks S n d
 
 /-! ## WP1: nautil.c -/
 
@@ -319,12 +344,21 @@ def Dyns.clear (u : Nat) (d : Dyns) : Dyns :=
   if u = 1 then { d with nuWorkperm := none }
   else if u = 2 then { d with ngWorkperm := none, ngWorkset := none, ngBucket := none } else d
 
+/-- `naugraph.c`'s `dnwork` (densenauty's workspace, `set`, `2 * 500 * m`
+words), which `naugraph_freedyn` frees too; `Dyns` does not track it. -/
+def dnworkBlocks (dw : Option (BlockId × Nat)) : List BlockId :=
+  [S.blk uNaugraph "dnwork", S.blk uNaugraph "dnwork_sz"] ++ (dw.map (·.1)).toList
+
 /-- `nautil_freedyn()` (unit 1) and `naugraph_freedyn()` (unit 2): `DYNFREE` each
-of the unit's arrays (free it if allocated, null the pointer, zero the size). -/
-def FreedynSpec (u : Nat) (f : String) (n : Nat) (d : Dyns) : Prop :=
+of the unit's arrays (free it if allocated, null the pointer, zero the size);
+unit 2's include `dnwork`, in state `dw`. -/
+def FreedynSpec (u : Nat) (f : String) (n : Nat) (d : Dyns) (dw : Option (BlockId × Nat)) : Prop :=
   OpenSpec L E P W u (fd u f) (fb u f)
-    (fun _ args m => AllTables S m ∧ args = [] ∧ DynsAt S m n d)
-    (fun _ _ m _ _ M => DynsAt S M n (d.clear u) ∧ ChangesOnly m M (dynBlocks S n d))
+    (fun _ args m => AllTables S m ∧ args = [] ∧ DynsAt S m n d ∧
+      (u = uNaugraph → DynAt m (S.blk uNaugraph "dnwork") (S.blk uNaugraph "dnwork_sz") 8 dw))
+    (fun log _ m _ log' M => (∃ evs, log' = log ++ evs ∧ Quiet evs) ∧ DynsAt S M n (d.clear u) ∧
+      (u = uNaugraph → DynAt M (S.blk uNaugraph "dnwork") (S.blk uNaugraph "dnwork_sz") 8 none) ∧
+      ChangesOnly m M (dynBlocks S n d ++ if u = uNaugraph then dnworkBlocks S dw else []))
 
 /-! ## WP4: the search (nauty.c), on `NautyState` -/
 
@@ -334,36 +368,40 @@ def FreedynSpec (u : Nat) (f : String) (n : Nat) (d : Dyns) : Prop :=
 level, `needshortprune` its flag; the `tcnode` chain may grow (`H'`). -/
 def NodeSpec (first : Bool) (n inf : Nat) (ctx : Ctx n) (st : Search n) (H : Heap) (level numcells fuel : Nat)
     (btp : BlockId) (otp : Nat) (d : Dyns) : Prop :=
-  ASpec S E P W uNauty (fd uNauty (if first then "firstpathnode0" else "othernode0"))
+  ASpecD S E P W uNauty (fd uNauty (if first then "firstpathnode0" else "othernode0"))
       (fb uNauty (if first then "firstpathnode0" else "othernode0")) n d
     (fun args m => AllTables S m ∧ args = [pb H.lab, pb H.ptn, iv level, iv numcells, .ptr (.blk btp otp .whole)] ∧ n ≤ nMax ∧
-      inf = n + 2 ∧ 1 ≤ level ∧ level ≤ n ∧ NautyState S m H inf ctx st ∧
+      inf = n + 2 ∧ 1 ≤ level ∧ level ≤ n ∧ NautyState S m H inf ctx st ∧ HeapApart S H ∧ DynApart S n d H ∧
+      IntAt m (S.blk uNauty "needshortprune") 0 0 ∧
       (node first ctx inf 100 fuel level numcells st).1 ≠ .fuel)
-    (fun _ m r M => let res := node first ctx inf 100 fuel level numcells st
+    (fun d' _ m r M => let res := node first ctx inf 100 fuel level numcells st
       ∃ H' : Heap, { H' with tcells := H.tcells } = H ∧ H.tcells <+: H'.tcells ∧ NautyState S M H' inf ctx res.2 ∧
+        HeapApart S H' ∧ DynApart S n d' H' ∧
         r = iv (exitLevel level res.1) ∧
         IntAt M (S.blk uNauty "needshortprune") 0 (match res.1 with | .unwind _ true => 1 | _ => 0) ∧
         ChangesOnly m M (dynBlocks S n d ++ heapBlocks H ++ staticBlocks S))
 
 def FirstterminalSpec (n inf : Nat) (ctx : Ctx n) (st : Search n) (H : Heap) (level : Nat) (d : Dyns) : Prop :=
-  ASpec S E P W uNauty (fd uNauty "firstterminal") (fb uNauty "firstterminal") n d
-    (fun args m => AllTables S m ∧ args = [pb H.lab, iv level] ∧ n ≤ nMax ∧ inf = n + 2 ∧ NautyState S m H inf ctx st)
-    (fun _ m _ M => NautyState S M H inf ctx (firstterminal level st) ∧ ChangesOnly m M (dynBlocks S n d ++ heapBlocks H ++ staticBlocks S))
+  ASpecD S E P W uNauty (fd uNauty "firstterminal") (fb uNauty "firstterminal") n d
+    (fun args m => AllTables S m ∧ args = [pb H.lab, iv level] ∧ n ≤ nMax ∧ inf = n + 2 ∧ level ≤ n ∧
+      NautyState S m H inf ctx st ∧ HeapApart S H ∧ DynApart S n d H)
+    (fun d' _ m _ M => NautyState S M H inf ctx (firstterminal level st) ∧ DynApart S n d' H ∧ ChangesOnly m M (dynBlocks S n d ++ heapBlocks H ++ staticBlocks S))
 
 /-- `processnode`: Hex's `classify` then `leafExit`. -/
 def ProcessnodeSpec (n inf : Nat) (ctx : Ctx n) (st : Search n) (H : Heap) (level numcells : Nat) (d : Dyns) :
     Prop :=
-  ASpec S E P W uNauty (fd uNauty "processnode") (fb uNauty "processnode") n d
+  ASpecD S E P W uNauty (fd uNauty "processnode") (fb uNauty "processnode") n d
     (fun args m => AllTables S m ∧ args = [pb H.lab, pb H.ptn, iv level, iv numcells] ∧ n ≤ nMax ∧ inf = n + 2 ∧
-      NautyState S m H inf ctx st)
-    (fun _ m r M => let c := classify ctx level numcells st; let e := leafExit c.1 level c.2
-      NautyState S M H inf ctx e.2 ∧ r = iv (exitLevel level e.1) ∧
+      NautyState S m H inf ctx st ∧ HeapApart S H ∧ DynApart S n d H ∧ IntAt m (S.blk uNauty "needshortprune") 0 0)
+    (fun d' _ m r M => let c := classify ctx level numcells st; let e := leafExit c.1 level c.2
+      NautyState S M H inf ctx e.2 ∧ DynApart S n d' H ∧ r = iv (exitLevel level e.1) ∧
       IntAt M (S.blk uNauty "needshortprune") 0 (match e.1 with | .unwind _ true => 1 | _ => 0) ∧
       ChangesOnly m M (dynBlocks S n d ++ heapBlocks H ++ staticBlocks S))
 
 def RecoverSpec (n inf : Nat) (ctx : Ctx n) (st : Search n) (H : Heap) (level : Nat) : Prop :=
   SilentSpec L E uNauty (fd uNauty "recover") (fb uNauty "recover")
-    (fun args m => AllTables S m ∧ args = [pb H.ptn, iv level] ∧ n ≤ nMax ∧ inf = n + 2 ∧ NautyState S m H inf ctx st)
+    (fun args m => AllTables S m ∧ args = [pb H.ptn, iv level] ∧ n ≤ nMax ∧ inf = n + 2 ∧ level ≤ n ∧
+      NautyState S m H inf ctx st ∧ HeapApart S H)
     (fun _ m _ M => NautyState S M H inf ctx (Hex.GraphIso.Nauty.recover inf level st) ∧
       ChangesOnly m M (heapBlocks H ++ staticBlocks S))
 
@@ -380,7 +418,7 @@ def DensenautySpec (P : List Event → Prop) (W : State × List Event → Prop) 
       1 ≤ n ∧ n ≤ nMax ∧ (∀ i : Fin n, WordsAt m bg (8 * TrackerTheorems.Graphs.words n * i.val) (row G i)) ∧
       OptsAt m bopt ∧ LiveObj m bl (4 * n) ∧ LiveObj m bpt (4 * n) ∧ LiveObj m bo (4 * n) ∧ LiveObj m bst 88 ∧
       LiveObj m bh (8 * TrackerTheorems.Graphs.words n * n) ∧ [bg, bl, bpt, bo, bopt, bst, bh].Nodup)
-    (fun _ _ m _ _ M => ∃ (h : 0 < n),
+    (fun log _ m _ log' M => (∃ evs, log' = log ++ evs ∧ Quiet evs) ∧ ∃ (h : 0 < n),
       let res := run n (rowsOf ((toHex G).singleColor h)) (List.range n).toArray [n - 1]
       NatsAt M bl 0 res.canonlab ∧ RowsAt M n bh 0 res.canong ∧ IntAt M bst (stOff "errstatus") 0 ∧
       ChangesOnly m M ([bl, bpt, bo, bst, bh] ++ staticBlocks S))
