@@ -8,8 +8,8 @@ relaxedAutoImplicit = false
 
 [[require]]
 name = "verified-c-compiler"
-git = "https://github.com/kim-em/lean-verified-c-compiler"
-rev = "f3e560e7b508e12e206a29f09dd99394a365fecc"
+git = "/var/tmp/vcg-reach-wt"
+rev = "5a4eb0ad645f465ca24c2ed807ccccf17fc44925"
 
 [[require]]
 name = "hex-graph-iso"

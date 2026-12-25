@@ -6,6 +6,8 @@ import TrackerTheorems.Logic.Open
 import TrackerTheorems.Logic.Frame
 import TrackerTheorems.Logic.Keeps
 import TrackerTheorems.Logic.MemOK
+import TrackerTheorems.VCG.Spec
+import TrackerTheorems.VCG.Reach
 import LvccNautyProofs.C.Nextelement
 
 /-!
@@ -40,75 +42,23 @@ namespace LvccNautyProofs.Spec
 open VerifiedCC VerifiedCC.C VerifiedCC.C.Mem VerifiedCC.Sem VerifiedCC.Logic LeanCFrontend LeanCFrontend.Ast
   TrackerTheorems.Run
 
-/-- The names of a function's parameters, in order. -/
-def paramNames (b : FunctionBody) : List String := b.params.toList.map (·.var.name)
+/-! On the `vcg-pinned` branch every shape is lvcc's own (`TrackerTheorems/VCG/Spec.lean`
+and `Reach.lean`, at the pinned VCG commit), so the VCG rules apply to them as they stand. -/
 
-/-- **A function's entry**: unit `u`'s function `d` with body `b`, called from
-the caller's memory `m` with the arguments `args` (one cell each, at
-`m.next`, `m.next + 1`, …, `pushArgs`), the frame stack `stk` and the
-return continuation `.stop` (the caller's continuation is in `stk`). -/
-def entryState (L : Linked) (u : Nat) (d : FunctionDecl) (b : FunctionBody) (m : Mem) (args : List Val)
-    (stk : List Frame) : State :=
-  .stmt b.body (.endBlock (List.range' m.next b.params.size) .stop)
-    (bindFrom (Act.start u d b) (paramNames b) m.next) stk
-    (pushArgs (L.declTy u) m b.params.toList args)
-
-/-- **A silent specification** (module documentation). -/
-def SilentSpec (L : Linked) (E : EnvSpec) (u : Nat) (d : FunctionDecl) (b : FunctionBody)
-    (Pre : List Val → Mem → Prop) (Post : List Val → Mem → Val → Mem → Prop) : Prop :=
-  ∀ (log : List Event) (Q : State → Prop) (m : Mem) (stk : List Frame) (args : List Val),
-    MemOK m → Pre args m →
-    (∀ (k : Cont) (m₂ : Mem) (a' : Act) (r : Val), a'.fn = d → MemOK (m₂.freeAll k.scopes) →
-      Post args m r (m₂.freeAll k.scopes) → Exec L E log Q (.ret r k a' stk m₂)) →
-    Exec L E log Q (entryState L u d b m args stk)
-
-/-- The memory of a state that has one (copy of VCG PR3's `memOf`). -/
-def memOf : State → Option Mem
-  | .stmt _ _ _ _ m => some m
-  | .expr _ _ _ _ _ m => some m
-  | .ret _ _ _ _ m => some m
-  | .wait _ m => some m
-  | .emit _ s => memOf s
-  | _ => none
-
-/-- **`m'` keeps the protected blocks `K` and the addresses of `m`** (copy of
-VCG PR3's `Kept`, to become an abbrev of it). -/
-def Kept (K : BlockId → Prop) (m m' : Mem) : Prop :=
-  ∀ b blk', m'.blocks b = some blk' →
-    (blk'.addr = none ∧ ¬ K b) ∨ ∃ blk, m.blocks b = some blk ∧ blk'.addr = blk.addr ∧ (K b → blk'.contents = blk.contents)
-
-/-- **`I` is kept by every change of memory that keeps `K`** (copy of VCG
-PR3's `IKeep`). -/
-def IKeep (I : State × List Event → Prop) (K : BlockId → Prop) : Prop :=
-  ∀ (s s' : State) (log : List Event) (m m' : Mem), memOf s = some m → memOf s' = some m' → Kept K m m' →
-    I (s, log) → I (s', log)
-
-/-- **An open specification** (module documentation), with the invariant `I`
-of states and traces (v6b: a trace part and a state part such as stdout's
-bytes kept) and the waiting states `W`. -/
-def OpenSpec (L : Linked) (E : EnvSpec) (I : State × List Event → Prop) (W : State × List Event → Prop)
-    (u : Nat) (d : FunctionDecl) (b : FunctionBody)
-    (Pre : List Event → List Val → Mem → Prop) (Post : List Event → List Val → Mem → Val → List Event → Mem → Prop) :
-    Prop :=
-  ∀ (log : List Event) (Q : State × List Event → Prop) (m : Mem) (stk : List Frame) (args : List Val),
-    I (entryState L u d b m args stk, log) → MemOK m → Pre log args m →
-    (∀ (k : Cont) (m₂ : Mem) (a' : Act) (r : Val) (log' : List Event), I (.ret r k a' stk m₂, log') → a'.fn = d →
-      MemOK (m₂.freeAll k.scopes) → Post log args m r log' (m₂.freeAll k.scopes) →
-      Reach (openLTS L E) I W Q (.ret r k a' stk m₂, log')) →
-    Reach (openLTS L E) I W Q (entryState L u d b m args stk, log)
+abbrev paramNames := VerifiedCC.Logic.VCG.paramNames
+abbrev entryState := VerifiedCC.Logic.VCG.entryState
+abbrev SilentSpec := VerifiedCC.Logic.VCG.SilentSpec
+abbrev memOf := VerifiedCC.Logic.VCG.memOf
+abbrev Kept := VerifiedCC.Logic.VCG.Kept
+abbrev IKeep := VerifiedCC.Logic.VCG.IKeep
+abbrev OpenSpec := VerifiedCC.Logic.VCG.OpenSpec
 
 /-- A silent specification is an open one, with the trace unchanged, for an
 invariant of the trace alone. -/
 theorem SilentSpec.open {L : Linked} {E : EnvSpec} {u : Nat} {d : FunctionDecl} {b : FunctionBody}
     {Pre : List Val → Mem → Prop} {Post : List Val → Mem → Val → Mem → Prop}
     (h : SilentSpec L E u d b Pre Post) (P : List Event → Prop) (W : State × List Event → Prop) :
-    OpenSpec L E (fun c => P c.2) W u d b (fun _ => Pre) (fun log args m r log' M => log' = log ∧ Post args m r M) := by
-  intro log Q m stk args hP hm hpre hk
-  let R : State → Prop := fun t => ∃ (k : Cont) (m₂ : Mem) (a' : Act) (r : Val), a'.fn = d ∧
-    MemOK (m₂.freeAll k.scopes) ∧ Post args m r (m₂.freeAll k.scopes) ∧ t = .ret r k a' stk m₂
-  refine Exec.reach (R := R) (h log R m stk args hm hpre
-    (fun k m₂ a' r hf hok hpost => .done ⟨k, m₂, a', r, hf, hok, hpost, rfl⟩)) hP ?_
-  rintro t ⟨k, m₂, a', r, hf, hok, hpost, rfl⟩
-  exact hk k m₂ a' r log hP hf hok ⟨rfl, hpost⟩
+    OpenSpec L E (fun c => P c.2) W u d b (fun _ => Pre) (fun log args m r log' M => log' = log ∧ Post args m r M) :=
+  VerifiedCC.Logic.VCG.SilentSpec.open h P W
 
 end LvccNautyProofs.Spec
