@@ -18,3 +18,9 @@ import LvccNautyProofs.Spec.Trace
 import LvccNautyProofs.Spec.State
 import LvccNautyProofs.Spec.Search
 import LvccNautyProofs.Spec.Specs
+import LvccNautyProofs.Model.Search.Loops
+import LvccNautyProofs.Model.Search.Recover
+import LvccNautyProofs.Model.Search.Firstterminal
+import LvccNautyProofs.Model.Search.Scatter
+import LvccNautyProofs.Model.Search.Leaf
+import LvccNautyProofs.Model.Search.Inv
