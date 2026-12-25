@@ -207,6 +207,26 @@ def nodeFrame (H : Heap) (level : Nat) : List BlockId :=
 
 end
 
+/-- The blocks of the ghost heap. -/
+def heapBlocks (H : Heap) : List BlockId :=
+  [H.lab, H.ptn, H.orbits, H.canong, H.stats, H.active, H.fixedpts, H.firstcode, H.canoncode, H.firsttc,
+    H.firstlab, H.canonlab, H.workperm, H.work] ++ H.tcells.flatMap fun p => [p.1, p.2]
+
+/-- The statics of nauty.c, nautil.c and naugraph.c (with `MAXN` 0), as their
+units resolve them: what a call into nauty may change besides its arguments. -/
+def staticBlocks {L : Linked} (S : NautyLink L) : List BlockId :=
+  (["outfile", "dispatch", "m", "n", "g", "canong", "orbits", "stats", "invapplics", "invsuccesses",
+    "invarsuclevel", "gca_first", "gca_canon", "noncheaplevel", "allsamelevel", "eqlev_first", "eqlev_canon",
+    "comp_canon", "samerows", "canonlevel", "stabvertex", "cosetindex", "needshortprune", "defltwork",
+    "defltwork_sz", "workperm", "workperm_sz", "fixedpts", "fixedpts_sz", "firstlab", "firstlab_sz", "canonlab",
+    "canonlab_sz", "firstcode", "firstcode_sz", "canoncode", "canoncode_sz", "firsttc", "firsttc_sz", "active",
+    "active_sz", "tcnode0", "alloc_m", "workspace", "worktop", "fmptr", "gp", "gens", "getcanon", "digraph",
+    "writeautoms", "domarkers", "cartesian", "doschreier", "linelength", "tc_level", "mininvarlevel",
+    "maxinvarlevel", "invararg", "usernodeproc", "userautomproc", "userlevelproc", "usercanonproc",
+    "invarproc"].map (S.blk 0)) ++
+  (["workperm", "workperm_sz"].map (S.blk 1)) ++
+  (["workset", "workset_sz", "workperm", "workperm_sz", "bucket", "bucket_sz", "dnwork", "dnwork_sz"].map (S.blk 2))
+
 /-- **The search state** (module documentation). `S` is the link, `inf` the
 `ptn` bound. Every static is read from unit 0's resolution. -/
 structure NautyState {L : Linked} (S : NautyLink L) (m : Mem) (H : Heap) (inf : Nat) {n : Nat}
@@ -270,5 +290,20 @@ structure NautyState {L : Linked} (S : NautyLink L) (m : Mem) (H : Heap) (inf : 
   /-- The `tcnode` chain: each level's node block and `tcell` block live, the
   cell of room for `words n` words (its contents are each level's own). -/
   tcells : ∀ p ∈ H.tcells, LiveAt m p.1 16 8 ∧ LiveAt m p.2 (8 * TrackerTheorems.Graphs.words n) 8
+  /-- The statics are not shared with the environment (v10): a store to one
+  is `reach_vcg_assignLt`'s. At startup `InitMem.sharedIff` makes a block
+  shared exactly when it is export-reachable, and no static of the three
+  units is; an external call shares only what its arguments reach
+  (`ExposeClosure`), and nauty's (`malloc`, `free`, `putchar`, `getchar`)
+  pass an `int` or a heap pointer, and no heap block holds a static's
+  address. -/
+  unshared : ∀ b ∈ staticBlocks S, ∀ blk, m.blocks b = some blk → blk.shared = false
+  /-- The statics and the heap blocks are writable storage with no `const`
+  part (v11): a read of a static through its name is `cellVal`'s (`CellOK`),
+  and a store to any of them is `WritableBytes` (`writableBytes_of_blockConstFree`).
+  The statics are non-`const` objects of the three units; the heap blocks
+  are `malloc`'s (`EnvOps.alloc`: `.object true`, type `.unknown`). -/
+  writable : ∀ b ∈ staticBlocks S ++ heapBlocks H, ∀ blk, m.blocks b = some blk →
+    blk.kind = .object true ∧ VerifiedCC.Logic.blockConstFree blk = true
 
 end LvccNautyProofs.Spec
