@@ -146,7 +146,7 @@ def NullAt (m : Mem) (b : BlockId) (off : Nat) : Prop :=
 
 /-- A `next` field: the start of `c`'s node, or `NULL`. -/
 def NextAt (m : Mem) (b : BlockId) (off : Nat) : Option BlockId → Prop
-  | some c => PtrAt m b off (.blk c 0 .whole)
+  | some c => PtrToAt m b off c 0
   | none => NullAt m b off
 
 /-- **The `tcnode` chain** (`struct tcnode_struct { next; tcellptr; }`,
@@ -156,7 +156,7 @@ and its `tcellptr` is its `tcell`, `tcs[i].2`. -/
 def ChainAt (m : Mem) (tcs : List (BlockId × BlockId)) : Prop :=
   NextAt m (S.blk 0 "tcnode0") 0 (tcs.head?.map (·.1)) ∧
   ∀ i (h : i < tcs.length), NextAt m tcs[i].1 0 (tcs[i + 1]?.map (·.1)) ∧
-    PtrAt m tcs[i].1 8 (.blk tcs[i].2 0 .whole)
+    PtrToAt m tcs[i].1 8 tcs[i].2 0
 
 /-- The node block a level-`level` call receives as `tcnode_parent`:
 `&tcnode0` at level 1 (nauty.c:500), else level `level - 1`'s node. -/
@@ -213,31 +213,31 @@ structure NautyState {L : Linked} (S : NautyLink L) (m : Mem) (H : Heap) (inf : 
     (ctx : Ctx n) (st : Search n) : Prop where
   n_eq : IntAt m (S.blk 0 "n") 0 n
   m_eq : IntAt m (S.blk 0 "m") 0 (TrackerTheorems.Graphs.words n)
-  g : PtrAt m (S.blk 0 "g") 0 (.blk H.g 0 .whole) ∧ RowsAt m n H.g 0 ctx.g
-  canong : PtrAt m (S.blk 0 "canong") 0 (.blk H.canong 0 .whole) ∧ RowsBelow m n H.canong st.samerows st.canong
-  orbits : PtrAt m (S.blk 0 "orbits") 0 (.blk H.orbits 0 .whole) ∧ NatsAt m H.orbits 0 st.orbits
-  stats : PtrAt m (S.blk 0 "stats") 0 (.blk H.stats 0 .whole)
+  g : PtrToAt m (S.blk 0 "g") 0 H.g 0 ∧ RowsAt m n H.g 0 ctx.g
+  canong : PtrToAt m (S.blk 0 "canong") 0 H.canong 0 ∧ RowsBelow m n H.canong st.samerows st.canong
+  orbits : PtrToAt m (S.blk 0 "orbits") 0 H.orbits 0 ∧ NatsAt m H.orbits 0 st.orbits
+  stats : PtrToAt m (S.blk 0 "stats") 0 H.stats 0
   lab : NatsAt m H.lab 0 st.lab
   ptn : PtnAt m inf H.ptn 0 st.ptn
-  active : PtrAt m (S.blk 0 "active") 0 (.blk H.active 0 .whole) ∧ SetAt m n H.active 0 st.active
-  fixedpts : PtrAt m (S.blk 0 "fixedpts") 0 (.blk H.fixedpts 0 .whole) ∧ SetAt m n H.fixedpts 0 st.fixedpts
+  active : PtrToAt m (S.blk 0 "active") 0 H.active 0 ∧ SetAt m n H.active 0 st.active
+  fixedpts : PtrToAt m (S.blk 0 "fixedpts") 0 H.fixedpts 0 ∧ SetAt m n H.fixedpts 0 st.fixedpts
   /-- `short`; held from index 1 (module documentation). -/
-  firstcode : PtrAt m (S.blk 0 "firstcode") 0 (.blk H.firstcode 0 .whole) ∧
+  firstcode : PtrToAt m (S.blk 0 "firstcode") 0 H.firstcode 0 ∧
     CellsFrom m H.firstcode 2 (n + 2) H.dfn.firstcode (st.firstcode.map Int.ofNat)
-  canoncode : PtrAt m (S.blk 0 "canoncode") 0 (.blk H.canoncode 0 .whole) ∧
+  canoncode : PtrToAt m (S.blk 0 "canoncode") 0 H.canoncode 0 ∧
     CellsFrom m H.canoncode 2 (n + 2) H.dfn.canoncode (st.canoncode.map Int.ofNat)
-  firsttc : PtrAt m (S.blk 0 "firsttc") 0 (.blk H.firsttc 0 .whole) ∧
+  firsttc : PtrToAt m (S.blk 0 "firsttc") 0 H.firsttc 0 ∧
     CellsFrom m H.firsttc 4 (n + 2) H.dfn.firsttc st.firsttc
-  firstlab : PtrAt m (S.blk 0 "firstlab") 0 (.blk H.firstlab 0 .whole) ∧
+  firstlab : PtrToAt m (S.blk 0 "firstlab") 0 H.firstlab 0 ∧
     NatsIf m H.firstlab n H.dfn.leaf st.firstlab
-  canonlab : PtrAt m (S.blk 0 "canonlab") 0 (.blk H.canonlab 0 .whole) ∧
+  canonlab : PtrToAt m (S.blk 0 "canonlab") 0 H.canonlab 0 ∧
     NatsIf m H.canonlab n H.dfn.leaf st.canonlab
   /-- `workperm`'s room only: `doref` hands it to `refine` as scratch, and
   processnode's scatter (nauty.c:935, 961) writes it whole before each read. -/
-  workperm : PtrAt m (S.blk 0 "workperm") 0 (.blk H.workperm 0 .whole) ∧ LiveAt m H.workperm (4 * n) 4
-  store : PtrAt m (S.blk 0 "workspace") 0 (.blk H.work 0 .whole) ∧
-    PtrAt m (S.blk 0 "worktop") 0 (.blk H.work (8 * 2 * TrackerTheorems.Graphs.words n * st.wsCap) .whole) ∧
-    PtrAt m (S.blk 0 "fmptr") 0 (.blk H.work (8 * 2 * TrackerTheorems.Graphs.words n * st.autos.size) .whole) ∧
+  workperm : PtrToAt m (S.blk 0 "workperm") 0 H.workperm 0 ∧ LiveAt m H.workperm (4 * n) 4
+  store : PtrToAt m (S.blk 0 "workspace") 0 H.work 0 ∧
+    PtrToAt m (S.blk 0 "worktop") 0 H.work (8 * 2 * TrackerTheorems.Graphs.words n * st.wsCap) ∧
+    PtrToAt m (S.blk 0 "fmptr") 0 H.work (8 * 2 * TrackerTheorems.Graphs.words n * st.autos.size) ∧
     st.wsCap = 500 ∧ st.autos.size ≤ st.wsCap ∧ StoreAt m n H.work st.autos
   samerows : IntAt m (S.blk 0 "samerows") 0 st.samerows
   comp_canon : IntAt m (S.blk 0 "comp_canon") 0 st.compCanon
