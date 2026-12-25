@@ -37,8 +37,9 @@ preconditions. The steps follow nauty.c's control flow, which is Hex's
 * `SearchInv.first_sibling`: after the first child, the first path's
   sweep continues off the path (`firstChild_ready`, `firstPath_safe`).
 
-The generator count `numgenerators + numorbits ≤ n` is a hypothesis on the
-child's result in the two return steps; `Gens.lean` proves it.
+The generator count `numgenerators + numorbits ≤ n` and `OrbitCount` are
+hypotheses on the child's result in the two return steps, and `CosetOk` is a
+hypothesis on each off-path child; `Gens.lean` proves them.
 
 The `SearchBounds` conjuncts that need reachability (item 1): every node
 off the first path has `1 ≤ allsamelevel` (`firstPath_floor` installs it at
@@ -211,6 +212,38 @@ theorem child_orbits (first : Bool) (level tc tv : Nat) (st : Search n) :
     (child first level tc tv st).orbits = st.orbits := by
   unfold child; dsimp only; split <;> rfl
 
+theorem orbits_compare (level code : Nat) (st : Search n) :
+    (compareCodes level code st).orbits = st.orbits := by
+  unfold compareCodes
+  simp only [Id.run]
+  repeat' split
+  all_goals rfl
+
+theorem orbits_target (ctx : Ctx n) (tcLevel level numcells : Nat) (st : Search n) :
+    (chooseTarget false ctx tcLevel level numcells st).2.2.2.orbits = st.orbits := by
+  unfold chooseTarget
+  simp only [Id.run, Bool.false_eq_true, ↓reduceIte]
+  repeat' split
+  all_goals rfl
+
+theorem orbits_cheap (first : Bool) (level : Nat) (st : Search n) :
+    (cheapCheck first level st).orbits = st.orbits := by
+  unfold cheapCheck; split <;> rfl
+
+theorem orbits_recover (inf level : Nat) (st : Search n) :
+    (Hex.GraphIso.Nauty.recover inf level st).orbits = st.orbits := by
+  rw [recover_frame]
+
+theorem orbits_prepareOther (ctx : Ctx n) (tcLevel level numcells : Nat) (st : Search n) :
+    (prepareOther ctx tcLevel level numcells st).2.2.2.2.2.orbits = st.orbits :=
+  (orbits_target ctx tcLevel level _ _).trans (orbits_compare level _ _)
+
+/-- `OrbitCount` depends only on `orbits` and `numorbits`. -/
+theorem OrbitCount.of_eq {st out : Search n} (h : OrbitCount st) (ho : out.orbits = st.orbits)
+    (hn : out.numorbits = st.numorbits) : OrbitCount out := by
+  unfold OrbitCount at h ⊢
+  rw [ho, hn]; exact h
+
 theorem sized_of_bounds {first : Bool} {st : Search n} (h : SearchBounds first st) : Sized st :=
   ⟨h.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1⟩
 
@@ -234,7 +267,7 @@ def SweepInv (first : Bool) (ctx : Ctx n) (level numcells fuel tc tv1 : Nat)
   0 < n ∧ n + 1 ≤ level + 1 + fuel ∧
     (∃ (k : Nat) (G : Colored n k), ctx = { g := rowsOf G } ∧
       SweepPre G ctx 100 first level numcells tc tv1 cursor cell st) ∧
-    st.numgenerators + st.numorbits ≤ n ∧ SearchBounds false st
+    st.numgenerators + st.numorbits ≤ n ∧ SearchBounds false st ∧ OrbitCount st
 
 /-- **(S0)** An off-path node whose leaf test is `done` (`processnode`
 returned no exit, nauty.c:816) enters its sweep with `SweepInv`. -/
@@ -246,7 +279,7 @@ theorem SearchInv.sweep_start {ctx : Ctx n} {level numcells fuel : Nat} {st : Se
     SweepInv false ctx level p.1 fuel p.2.2.1.toNat ((p.2.2.2.1.nextElem none).getD 0)
       (p.2.2.2.1.nextElem none) p.2.2.2.1 (cheapCheck false level (leafExit c.1 level c.2).2) := by
   intro p c hdone
-  obtain ⟨hn0, hfuel, ⟨k, G, hctx, hpre⟩, hgens, hb⟩ := h
+  obtain ⟨hn0, hfuel, ⟨k, G, hctx, hpre⟩, hgens, hb, hoc, -⟩ := h
   simp only [Bool.false_eq_true, ite_false] at hpre
   subst hctx
   have hleaf : c.1 = .internal := (leafExit_done _ _ _).mp hdone
@@ -265,19 +298,23 @@ theorem SearchInv.sweep_start {ctx : Ctx n} {level numcells fuel : Nat} {st : Se
     have h3 := (sizedPreserve (n := n) { g := rowsOf G } (n + 2)).target false level
       (visit { g := rowsOf G } level numcells st).1 _ h2
     exact (sizedPreserve (n := n) { g := rowsOf G } (n + 2)).cheap false level _ h3
-  refine ⟨hn0, by omega, ⟨k, G, rfl, hsw⟩, ?_, SearchBounds.of_keeps hb hk hs hsw.stored.orbits.1⟩
+  refine ⟨hn0, by omega, ⟨k, G, rfl, hsw⟩, ?_, SearchBounds.of_keeps hb hk hs hsw.stored.orbits.1,
+    OrbitCount.of_eq hoc ((orbits_cheap _ _ _).trans (orbits_prepareOther _ _ _ _ _)) hk.2.1⟩
   rw [hk.1, hk.2.1]; exact hgens
 
 /-- **(S1)** Each off-path child call (nauty.c:851, `othernode0`) gets
-`SearchInv false`. -/
+`SearchInv false`. The child's `CosetOk` is the hypothesis `hco`
+(`Gens.lean`). -/
 theorem SweepInv.child_inv {first : Bool} {ctx : Ctx n} {level numcells fuel tc tv1 tv : Nat}
     {cell : VSet n} {st : Search n}
-    (h : SweepInv first ctx level numcells fuel tc tv1 (some tv) cell st) :
+    (h : SweepInv first ctx level numcells fuel tc tv1 (some tv) cell st)
+    (hco : CosetOk (child first level tc tv st)) :
     SearchInv false ctx (level + 1) (numcells + 1) fuel (child first level tc tv st) := by
-  obtain ⟨hn0, hfuel, ⟨k, G, hctx, hsw⟩, hgens, hb⟩ := h
+  obtain ⟨hn0, hfuel, ⟨k, G, hctx, hsw⟩, hgens, hb, hoc⟩ := h
   subst hctx
   have hk := keeps_child first level tc tv st
-  refine ⟨hn0, by omega, ⟨k, G, rfl, ?_⟩, ?_, ?_⟩
+  refine ⟨hn0, by omega, ⟨k, G, rfl, ?_⟩, ?_, ?_, OrbitCount.of_eq hoc (child_orbits _ _ _ _ _) hk.2.1,
+    fun _ => hco⟩
   · simp only [Bool.false_eq_true, ite_false]
     exact hsw.child hn0 (rows_size G) (rows_symm G)
   · rw [hk.1, hk.2.1]; exact hgens
@@ -292,14 +329,13 @@ theorem SweepInv.restore {first : Bool} {ctx : Ctx n} {level numcells fuel tc tv
     (h : SweepInv first ctx level numcells fuel tc tv1 (some tv) cell st)
     (hgens : let out := (node false ctx (n + 2) 100 fuel (level + 1) (numcells + 1)
         (child first level tc tv st)).2
-      out.numgenerators + out.numorbits ≤ n) :
+      out.numgenerators + out.numorbits ≤ n ∧ OrbitCount out) :
     let out := (node false ctx (n + 2) 100 fuel (level + 1) (numcells + 1)
       (child first level tc tv st)).2
     SweepInv first ctx level numcells fuel tc tv1 (some tv) cell
       (Hex.GraphIso.Nauty.recover (n + 2) level { out with fixedpts := out.fixedpts.erase tv }) := by
   intro out
-  have hc := h.child_inv
-  obtain ⟨hn0, hfuel, ⟨k, G, hctx, hsw⟩, -, hb⟩ := h
+  obtain ⟨hn0, hfuel, ⟨k, G, hctx, hsw⟩, -, hb, -⟩ := h
   subst hctx
   have hnp : NodePre G { g := rowsOf G } 100 (level + 1) (numcells + 1) (child first level tc tv st) :=
     hsw.child hn0 (rows_size G) (rows_symm G)
@@ -311,9 +347,10 @@ theorem SweepInv.restore {first : Bool} {ctx : Ctx n} {level numcells fuel tc tv
   have href : out.reference = (child first level tc tv st).reference := node_reference ..
   have htc : out.firsttc = (child first level tc tv st).firsttc := congrArg (·.2.1) href
   have hkc := keeps_child first level tc tv st
-  have hsz : Sized out := node_sized false _ _ _ _ _ _ (sized_of_bounds hc.2.2.2.2)
-  refine ⟨hn0, hfuel, ⟨k, G, rfl, hres⟩, ?_, ?_⟩
-  · rw [hk.1, hk.2.1]; exact hgens
+  have hsz : Sized out := node_sized false _ _ _ _ _ _
+    ((sizedPreserve (n := n) { g := rowsOf G } (n + 2)).child first level tc tv st (sized_of_bounds hb))
+  refine ⟨hn0, hfuel, ⟨k, G, rfl, hres⟩, ?_, ?_, OrbitCount.of_eq hgens.2 (orbits_recover _ _ _) hk.2.1⟩
+  · rw [hk.1, hk.2.1]; exact hgens.1
   · refine searchBounds_of (recover_sized _ _ _ (hsz.of hsz.1 rfl rfl rfl)) ?_
       hres.stored.orbits.1 ?_
     · rw [hk.2.2.1]; change 1 ≤ out.allsamelevel; rw [hsame, hkc.2.2.1]; exact hb.2.1 rfl
@@ -326,8 +363,8 @@ theorem SweepInv.next {first : Bool} {ctx : Ctx n} {level numcells fuel tc tv1 t
     (h : SweepInv first ctx level numcells fuel tc tv1 (some tv) cell st)
     (hsub : ∀ v, smaller.mem v = true → cell.mem v = true) :
     SweepInv first ctx level numcells fuel tc tv1 (smaller.nextElem (some tv)) smaller st := by
-  obtain ⟨hn0, hfuel, ⟨k, G, hctx, hsw⟩, hgens, hb⟩ := h
-  exact ⟨hn0, hfuel, ⟨k, G, hctx, hsw.next hsub⟩, hgens, hb⟩
+  obtain ⟨hn0, hfuel, ⟨k, G, hctx, hsw⟩, hgens, hb, hoc⟩ := h
+  exact ⟨hn0, hfuel, ⟨k, G, hctx, hsw.next hsub⟩, hgens, hb, hoc⟩
 
 theorem shortprune_sub (cell : VSet n) (st : Search n) :
     ∀ v, (shortprune cell st).mem v = true → cell.mem v = true :=
@@ -365,7 +402,7 @@ theorem SearchInv.first_child {ctx : Ctx n} {level numcells fuel tv : Nat} {st :
     SearchInv true ctx (level + 1) (r.1 + 1) fuel
       (child true level r.2.1.toNat tv (cheapCheck true level r.2.2.2.2)) := by
   intro r htv
-  obtain ⟨hn0, hfuel, ⟨k, G, hctx, hpre⟩, hgens, hb⟩ := h
+  obtain ⟨hn0, hfuel, ⟨k, G, hctx, hpre⟩, hgens, hb, hoc, -⟩ := h
   simp only [↓reduceIte] at hpre
   obtain ⟨hpre, horb⟩ := hpre
   subst hctx
@@ -387,7 +424,8 @@ theorem SearchInv.first_child {ctx : Ctx n} {level numcells fuel tv : Nat} {st :
     (sizedPreserve (n := n) { g := rowsOf G } (n + 2)).child true level _ tv _
       ((sizedPreserve (n := n) { g := rowsOf G } (n + 2)).cheap true level _
         (prepareFirst_sized _ level numcells st (sized_of_bounds hb)))
-  refine ⟨hn0, by omega, ⟨k, G, rfl, ?_⟩, ?_, ?_⟩
+  refine ⟨hn0, by omega, ⟨k, G, rfl, ?_⟩, ?_, ?_,
+    OrbitCount.of_eq hoc horbits (by rw [hkch.2.1, hkc.2.1, hg.2]), fun hf => Bool.noConfusion hf⟩
   · simp only [↓reduceIte]
     refine ⟨hfp, fun v hv => ?_⟩
     rw [horbits]; exact horb v hv
@@ -412,17 +450,17 @@ theorem SearchInv.first_sibling {ctx : Ctx n} {level numcells fuel tv : Nat} {st
       (child true level r.2.1.toNat tv (cheapCheck true level r.2.2.2.2))).2
     let left : Search n := { afterChildFirst level tv out with fixedpts := out.fixedpts.erase tv }
     r.1 ≠ n → r.2.2.1.nextElem none = some tv →
-    out.numgenerators + out.numorbits ≤ n →
+    out.numgenerators + out.numorbits ≤ n ∧ OrbitCount out →
     ∀ smaller : VSet n, (∀ v, smaller.mem v = true → r.2.2.1.mem v = true) →
     SweepInv true ctx level r.1 fuel r.2.1.toNat tv (smaller.nextElem (some tv)) smaller
       (Hex.GraphIso.Nauty.recover (n + 2) level left) := by
   intro r out left hopen htv hgens smaller hsub
   have hc := SearchInv.first_child h htv
-  obtain ⟨hn0, hfuel, ⟨k, G, hctx, hpre⟩, -, hb⟩ := h
+  obtain ⟨hn0, hfuel, ⟨k, G, hctx, hpre⟩, -, hb, -, -⟩ := h
   simp only [↓reduceIte] at hpre
   obtain ⟨hpre, horb⟩ := hpre
   subst hctx
-  obtain ⟨-, hcfuel, ⟨k', G', hctx', hcpre⟩, -, hcb⟩ := hc
+  obtain ⟨-, hcfuel, ⟨k', G', hctx', hcpre⟩, -, hcb, -, -⟩ := hc
   simp only [↓reduceIte] at hcpre
   obtain ⟨-, hcorb⟩ := hcpre
   have hfp := hpre.child (tcLevel := 100) hn0 (rows_symm G) htv (rows_size G) (rows_loop G)
@@ -450,8 +488,8 @@ theorem SearchInv.first_sibling {ctx : Ctx n} {level numcells fuel tv : Nat} {st
   have href := firstPath_reference (inf := n + 2) hpath
   have htc : out.firsttc = leaf.firsttc.set! (last + 1) (-1) := congrArg (·.2.1) href
   have hleaf := firstPath_tcRange hpath hn0 (by omega) hfp.partition hcb.2.2.2.2.2.2
-  refine ⟨hn0, by omega, ⟨k, G, rfl, hsw⟩, ?_, ?_⟩
-  · rw [hk.1, hk.2.1]; exact hgens
+  refine ⟨hn0, by omega, ⟨k, G, rfl, hsw⟩, ?_, ?_, OrbitCount.of_eq hgens.2 (orbits_recover _ _ _) hk.2.1⟩
+  · rw [hk.1, hk.2.1]; exact hgens.1
   · refine searchBounds_of (recover_sized _ _ _ (hsz.of hsz.1 rfl rfl rfl)) ?_
       hsw.stored.orbits.1 ?_
     · rw [hk.2.2.1]; exact Nat.le_trans (Nat.le_add_left 1 level) hfloor

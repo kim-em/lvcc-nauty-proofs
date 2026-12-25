@@ -5,6 +5,8 @@ Released under the Apache License 2.0.
 import LvccNautyProofs.Spec.State
 import HexGraphIso.Nauty.Policy.CallState
 import HexGraphIso.Nauty.Policy.First.Entry
+import HexGraphIso.Nauty.Invariant.OrbitComplete
+import HexGraphIso.Nauty.Spec.CellPerm
 
 /-!
 # The search invariant (WP0 v5, frozen; drafted by WP4)
@@ -32,6 +34,19 @@ def SearchBounds {n : Nat} (first : Bool) (st : Search n) : Prop :=
   1 ≤ st.noncheaplevel ∧ (first = false → 1 ≤ st.allsamelevel) ∧ st.orbits.size = n ∧
   st.firstcode.size = n + 2 ∧ st.canoncode.size = n + 2 ∧ st.firsttc.size = n + 2 ∧
   ∀ i, i < n + 2 → -1 ≤ st.firsttc[i]! ∧ st.firsttc[i]! < n
+
+/-- The orbits are a flat forest and `numorbits` counts its roots (v6e, WP4:
+every generator admitted lowers the count). -/
+def OrbitCount {n : Nat} (st : Search n) : Prop :=
+  Orbit.Flat st.orbits n ∧ st.numorbits = (List.range n).countP (fun i => st.orbits[i]! == i)
+
+/-- Off the first path, the coset being explored (v6e, WP4): `stabvertex`
+(first path's vertex) below `cosetindex`, which is still an orbit root, both at
+the singleton cell at position `p` of level `gcaFirst + 1`. -/
+def CosetOk {n : Nat} (st : Search n) : Prop :=
+  st.stabvertex < st.cosetindex ∧ st.cosetindex < n ∧ st.orbits[st.cosetindex]! = st.cosetindex ∧
+  ∃ p, p < n ∧ st.firstlab[p]! = st.stabvertex ∧ st.lab[p]! = st.cosetindex ∧
+    IsCell st.ptn (st.gcaFirst + 1) p 1
 
 /-- **The search invariant at a node call**, for `firstpathnode0`
 (`first`) or `othernode0`, at fuel `fuel`:
@@ -73,6 +88,7 @@ def SearchInv {n : Nat} (first : Bool) (ctx : Ctx n) (level numcells fuel : Nat)
   (∃ (k : Nat) (G : Colored n k), ctx = { g := rowsOf G } ∧
     if first then FirstPre G ctx level numcells st ∧ ∀ v, v < n → st.orbits[v]! = v
     else NodePre G ctx 100 level numcells st) ∧
-  st.numgenerators + st.numorbits ≤ n ∧ SearchBounds first st
+  st.numgenerators + st.numorbits ≤ n ∧ SearchBounds first st ∧ OrbitCount st ∧
+  (first = false → CosetOk st)
 
 end LvccNautyProofs.Spec
