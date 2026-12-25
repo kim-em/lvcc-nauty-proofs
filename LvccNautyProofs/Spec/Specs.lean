@@ -55,21 +55,6 @@ def permImage {n : Nat} (s : VSet n) (perm : Array Nat) : VSet n :=
 def cellSet {n : Nat} (lab ptn : Array Nat) (level cp : Nat) : VSet n :=
   VSet.ofList ((lab.extract cp (cellEnd ptn level cp + 1)).toList)
 
-/-- The statics of nauty.c, nautil.c and naugraph.c (with `MAXN` 0), as their
-units resolve them: what a call into nauty may change besides its arguments. -/
-def staticBlocks {L : Linked} (S : NautyLink L) : List BlockId :=
-  (["outfile", "dispatch", "m", "n", "g", "canong", "orbits", "stats", "invapplics", "invsuccesses",
-    "invarsuclevel", "gca_first", "gca_canon", "noncheaplevel", "allsamelevel", "eqlev_first", "eqlev_canon",
-    "comp_canon", "samerows", "canonlevel", "stabvertex", "cosetindex", "needshortprune", "defltwork",
-    "defltwork_sz", "workperm", "workperm_sz", "fixedpts", "fixedpts_sz", "firstlab", "firstlab_sz", "canonlab",
-    "canonlab_sz", "firstcode", "firstcode_sz", "canoncode", "canoncode_sz", "firsttc", "firsttc_sz", "active",
-    "active_sz", "tcnode0", "alloc_m", "workspace", "worktop", "fmptr", "gp", "gens", "getcanon", "digraph",
-    "writeautoms", "domarkers", "cartesian", "doschreier", "linelength", "tc_level", "mininvarlevel",
-    "maxinvarlevel", "invararg", "usernodeproc", "userautomproc", "userlevelproc", "usercanonproc",
-    "invarproc"].map (S.blk 0)) ++
-  (["workperm", "workperm_sz"].map (S.blk 1)) ++
-  (["workset", "workset_sz", "workperm", "workperm_sz", "bucket", "bucket_sz", "dnwork", "dnwork_sz"].map (S.blk 2))
-
 /-- The level a search function returns for an exit (`.done` is processnode's
 "carry on at this node", returned as `level`). -/
 def exitLevel (level : Nat) : Exit → Int
@@ -109,11 +94,6 @@ def DynsNext (n : Nat) (d d' : Dyns) : Prop :=
 /-- The blocks the scratch arrays' state `d` occupies, with their static cells. -/
 def dynBlocks {L : Linked} (S : NautyLink L) (n : Nat) (d : Dyns) : List BlockId :=
   (dynTable n d).flatMap fun e => [S.blk e.1 e.2.1, S.blk e.1 e.2.2.1] ++ (e.2.2.2.2.2.map (·.1)).toList
-
-/-- The blocks of the ghost heap. -/
-def heapBlocks (H : Heap) : List BlockId :=
-  [H.lab, H.ptn, H.orbits, H.canong, H.stats, H.active, H.fixedpts, H.firstcode, H.canoncode, H.firsttc,
-    H.firstlab, H.canonlab, H.workperm, H.work] ++ H.tcells.flatMap fun p => [p.1, p.2]
 
 /-- The population count of a byte. -/
 def popc8 (j : Nat) : Nat := (List.range 8).countP fun k => j.testBit k
