@@ -3,3 +3,9 @@ import LvccNautyProofs.Math.Canon
 import LvccNautyProofs.Reduce
 import LvccNautyProofs.Model.Words
 import LvccNautyProofs.Model.Start
+import LvccNautyProofs.Model.Next
+import LvccNautyProofs.C.CondEval
+import LvccNautyProofs.C.IncCmpV
+import LvccNautyProofs.C.NextBody
+import LvccNautyProofs.C.NextFacts
+import LvccNautyProofs.C.Nextelement
