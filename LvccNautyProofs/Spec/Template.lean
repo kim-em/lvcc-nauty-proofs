@@ -62,6 +62,27 @@ def SilentSpec (L : Linked) (E : EnvSpec) (u : Nat) (d : FunctionDecl) (b : Func
       Post args m r (m₂.freeAll k.scopes) → Exec L E log Q (.ret r k a' stk m₂)) →
     Exec L E log Q (entryState L u d b m args stk)
 
+/-- The memory of a state that has one (copy of VCG PR3's `memOf`). -/
+def memOf : State → Option Mem
+  | .stmt _ _ _ _ m => some m
+  | .expr _ _ _ _ _ m => some m
+  | .ret _ _ _ _ m => some m
+  | .wait _ m => some m
+  | .emit _ s => memOf s
+  | _ => none
+
+/-- **`m'` keeps the protected blocks `K` and the addresses of `m`** (copy of
+VCG PR3's `Kept`, to become an abbrev of it). -/
+def Kept (K : BlockId → Prop) (m m' : Mem) : Prop :=
+  ∀ b blk', m'.blocks b = some blk' →
+    (blk'.addr = none ∧ ¬ K b) ∨ ∃ blk, m.blocks b = some blk ∧ blk'.addr = blk.addr ∧ (K b → blk'.contents = blk.contents)
+
+/-- **`I` is kept by every change of memory that keeps `K`** (copy of VCG
+PR3's `IKeep`). -/
+def IKeep (I : State × List Event → Prop) (K : BlockId → Prop) : Prop :=
+  ∀ (s s' : State) (log : List Event) (m m' : Mem), memOf s = some m → memOf s' = some m' → Kept K m m' →
+    I (s, log) → I (s', log)
+
 /-- **An open specification** (module documentation), with the invariant `I`
 of states and traces (v6b: a trace part and a state part such as stdout's
 bytes kept) and the waiting states `W`. -/

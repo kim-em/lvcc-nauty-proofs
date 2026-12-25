@@ -182,6 +182,15 @@ def constBlocks : List BlockId :=
   ((List.range 3).flatMap fun u => ["bit", "leftbit", "bytecount"].map (S.blk u)) ++
     [S.blk uNauty "nauty_kill_request", S.blk uNauty "stdout"]
 
+/-- **The invariants every specification is proved for** (v6d): `I` is kept
+by every change of memory that keeps some protected blocks `K` (`IKeep`), the
+protected blocks are constant ones (so no nauty store reaches them: its targets
+are apart from `constBlocks`), and they are below `next` wherever `I` holds.
+Each package proves its statements as `IFits S I → Spec … I W`. -/
+def IFits (I : State × List Event → Prop) : Prop :=
+  ∃ K : BlockId → Prop, IKeep I K ∧ (∀ b, K b → b ∈ constBlocks S) ∧
+    ∀ s log m, I (s, log) → memOf s = some m → ∀ b, K b → b < m.next
+
 /-- The ghost heap's blocks (with the graph's) are distinct, and none is a
 static or a constant block. -/
 def HeapApart (H : Heap) : Prop :=
