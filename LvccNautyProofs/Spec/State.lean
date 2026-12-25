@@ -18,25 +18,73 @@ to (the ghost record `H`) hold each field of `st`.
 | `active`, `fixedpts` | `active`, `fixedpts` (`DYNALLSTAT` sets) |
 | `orbits` | `*orbits` (the caller's array, `H.orbits`) |
 | `autos`, `wsCap` | the workspace `workspace .. worktop`, `fmptr` (pair `i` at words `2mi`, `2mi+m`) |
-| `firstcode`, `canoncode` | `firstcode`, `canoncode` (`short`) |
-| `firsttc` | `firsttc` (`int`) |
-| `firstlab`, `canonlab` | `firstlab`, `canonlab` (`int`) |
+| `firstcode`, `canoncode` | `firstcode`, `canoncode` (`short`), entries `1 ≤ i < H.dfn.firstcode` (`canoncode`) only |
+| `firsttc` | `firsttc` (`int`), entries `1 ≤ i < H.dfn.firsttc` only |
+| `firstlab`, `canonlab` | `firstlab`, `canonlab` (`int`), once `H.dfn.leaf` |
 | `workperm` | none: `workperm` (`int`) is scratch, only its room is held |
-| `canong` | the caller's `canong` rows (`H.canong`) |
+| `canong` | the caller's `canong` rows (`H.canong`), rows `i < samerows` only |
 | `samerows` … `stabvertex` | the `int` statics of the same names |
 | `numnodes`, `tctotal`, `canupdates`, `numbadleaves` | `stats->`, `unsigned long`, mod `2^64` |
-| `numorbits`, `numgenerators`, `maxlevel` | `stats->`, `int` |
+| `numorbits`, `numgenerators`, `maxlevel` | `stats->`, `int` (`maxlevel` once `H.dfn.leaf`) |
 | `order`, `genTrace`, `emitted` | none (HexGraphIso's own traces) |
 
 `statsblk` on x86-64: `grpsize1` 0 (double), `grpsize2` 8, `numorbits` 12,
 `numgenerators` 16, `errstatus` 20, `numnodes` 24, `numbadleaves` 32,
 `maxlevel` 40, `tctotal` 48, `canupdates` 56, `invapplics` 64,
 `invsuccesses` 72, `invarsuclevel` 80; size 88.
+
+## What nauty() leaves unwritten (v7 draft)
+
+`nauty()` allocates `firstlab`, `canonlab`, `firstcode`, `canoncode` and
+`firsttc` (nauty.c:359-363, `DYNALLOC1`, uninitialised) and writes none of
+them, nor `stats->maxlevel` (written at 327 only when `n == 0`), nor the
+caller's `canong` rows. Hex's `initial` gives them values. So `NautyState`
+holds them only where the C has written them, recorded in the ghost
+`H.dfn : Defined`; elsewhere it holds the block's room.
+
+* `firstcode[level]` is written at nauty.c:594 and `firsttc[level]` at 616 on
+  each first-path level; `firstterminal` writes `firstcode[level+1]` and
+  `firsttc[level+1]` (873-874). Index 0 is never written. `firstterminal`'s
+  copy `canoncode[i] = firstcode[i]` for `i ≤ level` (884) reads index 0, an
+  indeterminate `short` of an allocated block: C-SEMANTICS.md's
+  uninitialised-read rule picks a value (`Mem.LoadV.wide`), no UB. So the
+  codes and `firsttc` are held from index 1: `[1, H.dfn.firstcode)`.
+* `canoncode[level]` is written at 787 (`comp_canon > 0`), 884-885 and 1023;
+  `H.dfn.canoncode` grows with the writes that extend its prefix.
+* `firstlab`, `canonlab` (876, 883) and `stats->maxlevel` (871) are written
+  whole by `firstterminal`: `H.dfn.leaf`.
+* `canong`: `updatecan(g,canong,canonlab,samerows)` writes rows
+  `samerows .. n-1` (954, 511), and `samerows` is 0 until the first call
+  (static 0, then 880). `testcanlab` (957) and canonio's output read the rows
+  only after an `updatecan`. Rows `i < samerows` are held; no ghost is needed.
 -/
 
 namespace LvccNautyProofs.Spec
 
 open VerifiedCC VerifiedCC.C VerifiedCC.C.Mem VerifiedCC.Logic Hex.GraphIso.Nauty
+
+/-- **What the search has written** of the arrays `nauty()` leaves
+unwritten (ghost; module documentation). The default is the root's. -/
+structure Defined where
+  /-- `firstterminal` has run (nauty.c:871-876, 883): `firstlab`, `canonlab`
+  and `stats->maxlevel` hold values. -/
+  leaf : Bool := false
+  /-- `firstcode[i]` is held for `1 ≤ i < firstcode` (594, 873). -/
+  firstcode : Nat := 1
+  /-- `firsttc[i]` is held for `1 ≤ i < firsttc` (616, 874). -/
+  firsttc : Nat := 1
+  /-- `canoncode[i]` is held for `1 ≤ i < canoncode` (787, 884-885, 1023). -/
+  canoncode : Nat := 1
+deriving DecidableEq
+
+/-- `firstterminal` at `level` (nauty.c:867-888): everything it writes. -/
+def Defined.leafAt (level : Nat) : Defined :=
+  { leaf := true, firstcode := level + 2, firsttc := level + 2, canoncode := level + 2 }
+
+/-- A write of `canoncode[i]` (787, 1023): the held prefix grows when the
+write is at its end. -/
+def Defined.canonWrite (d : Defined) (i : Nat) : Defined :=
+  if i = d.canoncode then { d with canoncode := i + 1 } else d
 
 /-- The blocks nauty.c's pointers point to during a run (ghost). -/
 structure Heap where
@@ -57,6 +105,8 @@ structure Heap where
   work : BlockId
   /-- The `tcnode` chain: level `l`'s node and its `tcell` (nauty.c:559-587). -/
   tcells : List (BlockId × BlockId)
+  /-- What the search has written of the unwritten arrays (v7). -/
+  dfn : Defined := {}
 
 /-- `statsblk` offsets. -/
 def stOff : String → Nat
@@ -70,6 +120,21 @@ def StoreAt (m : Mem) (n : Nat) (b : BlockId) (autos : Array (VSet n × VSet n))
   ∀ i (h : i < autos.size),
     SetAt m n b (8 * 2 * TrackerTheorems.Graphs.words n * i) autos[i].1 ∧
     SetAt m n b (8 * (2 * TrackerTheorems.Graphs.words n * i + TrackerTheorems.Graphs.words n)) autos[i].2
+
+/-- **Cells `1 ≤ i < hi`** of `w` bytes, signed, of a block of room for
+`room` of them hold `a`'s entries; the rest is room. -/
+def CellsFrom (m : Mem) (b : BlockId) (w room hi : Nat) (a : Array Int) : Prop :=
+  LiveAt m b (w * room) w ∧ a.size = room ∧ hi ≤ room ∧
+    ∀ i, 1 ≤ i → i < hi → CellsAt m b (w * i) w true [a[i]!]
+
+/-- **An `int` array once written**: `a` when `def`, else the room for `a.size` cells. -/
+def NatsIf (m : Mem) (b : BlockId) (room : Nat) («def» : Bool) (a : Array Nat) : Prop :=
+  if «def» then NatsAt m b 0 a else LiveAt m b (4 * room) 4
+
+/-- **`canong`'s rows `i < samerows`**, in a block of room for `n` rows. -/
+def RowsBelow (m : Mem) (n : Nat) (b : BlockId) (sr : Nat) (g : Array (VSet n)) : Prop :=
+  LiveAt m b (8 * TrackerTheorems.Graphs.words n * n) 8 ∧ g.size = n ∧ sr ≤ n ∧
+    ∀ i (h : i < g.size), i < sr → SetAt m n b (8 * TrackerTheorems.Graphs.words n * i) g[i]
 
 section
 variable {L : Linked} (S : NautyLink L)
@@ -149,18 +214,24 @@ structure NautyState {L : Linked} (S : NautyLink L) (m : Mem) (H : Heap) (inf : 
   n_eq : IntAt m (S.blk 0 "n") 0 n
   m_eq : IntAt m (S.blk 0 "m") 0 (TrackerTheorems.Graphs.words n)
   g : PtrAt m (S.blk 0 "g") 0 (.blk H.g 0 .whole) ∧ RowsAt m n H.g 0 ctx.g
-  canong : PtrAt m (S.blk 0 "canong") 0 (.blk H.canong 0 .whole) ∧ RowsAt m n H.canong 0 st.canong
+  canong : PtrAt m (S.blk 0 "canong") 0 (.blk H.canong 0 .whole) ∧ RowsBelow m n H.canong st.samerows st.canong
   orbits : PtrAt m (S.blk 0 "orbits") 0 (.blk H.orbits 0 .whole) ∧ NatsAt m H.orbits 0 st.orbits
   stats : PtrAt m (S.blk 0 "stats") 0 (.blk H.stats 0 .whole)
   lab : NatsAt m H.lab 0 st.lab
   ptn : PtnAt m inf H.ptn 0 st.ptn
   active : PtrAt m (S.blk 0 "active") 0 (.blk H.active 0 .whole) ∧ SetAt m n H.active 0 st.active
   fixedpts : PtrAt m (S.blk 0 "fixedpts") 0 (.blk H.fixedpts 0 .whole) ∧ SetAt m n H.fixedpts 0 st.fixedpts
-  firstcode : PtrAt m (S.blk 0 "firstcode") 0 (.blk H.firstcode 0 .whole) ∧ CodesAt m H.firstcode 0 st.firstcode
-  canoncode : PtrAt m (S.blk 0 "canoncode") 0 (.blk H.canoncode 0 .whole) ∧ CodesAt m H.canoncode 0 st.canoncode
-  firsttc : PtrAt m (S.blk 0 "firsttc") 0 (.blk H.firsttc 0 .whole) ∧ IntsAt m H.firsttc 0 st.firsttc.toList
-  firstlab : PtrAt m (S.blk 0 "firstlab") 0 (.blk H.firstlab 0 .whole) ∧ NatsAt m H.firstlab 0 st.firstlab
-  canonlab : PtrAt m (S.blk 0 "canonlab") 0 (.blk H.canonlab 0 .whole) ∧ NatsAt m H.canonlab 0 st.canonlab
+  /-- `short`; held from index 1 (module documentation). -/
+  firstcode : PtrAt m (S.blk 0 "firstcode") 0 (.blk H.firstcode 0 .whole) ∧
+    CellsFrom m H.firstcode 2 (n + 2) H.dfn.firstcode (st.firstcode.map Int.ofNat)
+  canoncode : PtrAt m (S.blk 0 "canoncode") 0 (.blk H.canoncode 0 .whole) ∧
+    CellsFrom m H.canoncode 2 (n + 2) H.dfn.canoncode (st.canoncode.map Int.ofNat)
+  firsttc : PtrAt m (S.blk 0 "firsttc") 0 (.blk H.firsttc 0 .whole) ∧
+    CellsFrom m H.firsttc 4 (n + 2) H.dfn.firsttc st.firsttc
+  firstlab : PtrAt m (S.blk 0 "firstlab") 0 (.blk H.firstlab 0 .whole) ∧
+    NatsIf m H.firstlab n H.dfn.leaf st.firstlab
+  canonlab : PtrAt m (S.blk 0 "canonlab") 0 (.blk H.canonlab 0 .whole) ∧
+    NatsIf m H.canonlab n H.dfn.leaf st.canonlab
   /-- `workperm`'s room only: `doref` hands it to `refine` as scratch, and
   processnode's scatter (nauty.c:935, 961) writes it whole before each read. -/
   workperm : PtrAt m (S.blk 0 "workperm") 0 (.blk H.workperm 0 .whole) ∧ LiveAt m H.workperm (4 * n) 4
@@ -185,7 +256,8 @@ structure NautyState {L : Linked} (S : NautyLink L) (m : Mem) (H : Heap) (inf : 
   numbadleaves : ULongAt m H.stats (stOff "numbadleaves") (st.numbadleaves % 2 ^ 64)
   numorbits : IntAt m H.stats (stOff "numorbits") st.numorbits
   numgenerators : IntAt m H.stats (stOff "numgenerators") st.numgenerators
-  maxlevel : IntAt m H.stats (stOff "maxlevel") st.maxlevel
+  /-- Written first by `firstterminal` (871). -/
+  maxlevel : H.dfn.leaf = true → IntAt m H.stats (stOff "maxlevel") st.maxlevel
   /-- No one asks the search to stop (nautil.c:95; only dreadnaut writes it).
   The volatile reads at nauty.c:640 and 751 see the modelled memory. -/
   kill : VolIntAt m (S.blk 0 "nauty_kill_request") 0 0
