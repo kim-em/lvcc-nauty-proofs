@@ -82,3 +82,4 @@ import LvccNautyProofs.Top.NoSqueeze
 import LvccNautyProofs.Top.Dispatch
 import LvccNautyProofs.Top.StaticApart
 import LvccNautyProofs.Top.Unshared
+import LvccNautyProofs.Top.NonVacuous
