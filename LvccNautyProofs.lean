@@ -50,3 +50,14 @@ import LvccNautyProofs.Model.FmpermLoop
 import LvccNautyProofs.Model.IsautomLoop
 import LvccNautyProofs.Model.CanlabLoop
 import LvccNautyProofs.Model.BestcellLoop
+import LvccNautyProofs.Model.DorefC
+import LvccNautyProofs.Model.Refine1C
+import LvccNautyProofs.Model.Refine1CEq
+import LvccNautyProofs.Model.RefineC
+import LvccNautyProofs.Model.RefineCBasic
+import LvccNautyProofs.Model.RefineCCell
+import LvccNautyProofs.Model.RefineCCount
+import LvccNautyProofs.Model.RefineCEq
+import LvccNautyProofs.Model.RefineCPlace
+import LvccNautyProofs.Model.RefineCScan
+import LvccNautyProofs.Model.RefineCWalk
