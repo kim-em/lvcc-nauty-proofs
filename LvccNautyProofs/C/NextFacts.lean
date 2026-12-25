@@ -73,7 +73,7 @@ theorem nLV_setwd (hT : L.target = Target.x86_64_linux) : ObjVar L.target (nLV "
 
 theorem nextBody_params : ∃ p₁ p₂ p₃, nextBody.params.toList = [p₁, p₂, p₃] ∧ PtrParam Target.x86_64_linux p₁ ∧
     IntParam Target.x86_64_linux p₂ 4 true ∧ IntParam Target.x86_64_linux p₃ 4 true :=
-  ⟨_, _, _, rfl, PtrParam.x86 rfl rfl (by intro _ _ _ h; cases h) rfl, IntParam.x86 rfl rfl rfl (by simp [x86Ints]),
+  ⟨_, _, _, rfl, PtrParam.x86 rfl rfl rfl, IntParam.x86 rfl rfl rfl (by simp [x86Ints]),
     IntParam.x86 rfl rfl rfl (by simp [x86Ints])⟩
 
 theorem nextBody_names : nextBody.params.toList.map (·.var.name) = ["set1", "m", "pos"] := by rfl

@@ -35,6 +35,6 @@ theorem nextelementSpec {L : Linked} {E : EnvSpec} {u bl : Nat} (hL : NextLink L
     NextelementSpec L E u bl n ws s pos bs off := by
   rintro log Q m stk args hm ⟨rfl, hr, hp0, hp1, hn, hS, hLB⟩ hk
   exact nextSpec hL log Q n ws s pos bs off m stk hr hp0 hp1 hn hm hS hLB
-    (fun k m₂ a' hf hkeep hok => hk k m₂ a' _ hf hok ⟨rfl, hkeep⟩)
+    (fun k m₂ a' hf hu hkeep hok => hk k m₂ a' _ hf hu hok ⟨rfl, hkeep⟩)
 
 end LvccNautyProofs.Spec
