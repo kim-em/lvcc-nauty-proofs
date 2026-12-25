@@ -71,3 +71,4 @@ import LvccNautyProofs.Top.Link
 import LvccNautyProofs.Top.StartupFacts
 import LvccNautyProofs.Top.StartupMem
 import LvccNautyProofs.Top.NoSqueeze
+import LvccNautyProofs.Top.Dispatch
