@@ -1,0 +1,37 @@
+name = "lvcc-nauty-proofs"
+version = "0.1.0"
+defaultTargets = ["LvccNautyProofs"]
+
+[leanOptions]
+autoImplicit = false
+relaxedAutoImplicit = false
+
+[[require]]
+name = "verified-c-compiler"
+git = "https://github.com/kim-em/lean-verified-c-compiler"
+rev = "f3e560e7b508e12e206a29f09dd99394a365fecc"
+
+[[require]]
+name = "hex-graph-iso"
+git = "https://github.com/leanprover/hex-graph-iso"
+rev = "dbd9e4b758345280fdbc46486f4f8c0e815afad9"
+
+[[lean_lib]]
+name = "LvccNautyProofs"
+
+# HexGraphIso's own dependencies, pinned by commit (its manifest's pins
+# for v0.17.0), so that no package is resolved through a tag.
+[[require]]
+name = "HexBasic"
+git = "https://github.com/leanprover/hex-basic.git"
+rev = "7ed79ac92e4296dd43dd9f8ee989b8e719372464"
+
+[[require]]
+name = "HexMatrix"
+git = "https://github.com/leanprover/hex-matrix.git"
+rev = "8efe7c13318449af5eed4776641f47bb36c4472c"
+
+[[require]]
+name = "HexPermGroup"
+git = "https://github.com/leanprover/hex-perm-group.git"
+rev = "3105a89b065d6d5821e2b93aae952522d8beba7f"
