@@ -540,9 +540,9 @@ theorem leafExit_put (leaf : Leaf) (level : Nat) (st j : Search n) (hm : j.maxle
           canonlab := (leafExit leaf level st).2.canonlab
           canoncode := leafCode leaf level j.canoncode }) := by
   cases leaf <;> unfold leafExit <;>
-    simp only [put, hm, hcl, Id.run_pure, Id.run_bind, pruneReturn, admit, install, pushAuto_eq', leafCode]
+    simp only [put, hm, hcl, Id.run_pure, pruneReturn, admit, install, pushAuto_eq', leafCode]
   all_goals repeat' split
-  all_goals (try simp only [Id.run_pure, Id.run_bind])
+  all_goals (try simp only [Id.run_pure])
   all_goals (repeat' split)
   all_goals first | rfl | contradiction | (exfalso; simp_all; done) | (exfalso; omega) | (simp only [*, ite_true, ite_false]; done) | skip
 
@@ -561,9 +561,9 @@ theorem leafExit_frame (leaf : Leaf) (level : Nat) (st : Search n) :
     (leafExit leaf level st).2.canoncode = leafCode leaf level st.canoncode ∧
     (leafExit leaf level st).2.samerows = leafSR leaf st.samerows := by
   cases leaf <;> unfold leafExit <;>
-    simp only [Id.run_pure, Id.run_bind, pruneReturn, admit, install, pushAuto_eq', leafCode, leafSR]
+    simp only [Id.run_pure, pruneReturn, admit, install, pushAuto_eq', leafCode, leafSR]
   all_goals repeat' split
-  all_goals (try simp only [Id.run_pure, Id.run_bind])
+  all_goals (try simp only [Id.run_pure])
   all_goals (repeat' split)
   all_goals first | exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ | simp
 
@@ -639,9 +639,9 @@ set_option maxHeartbeats 1000000 in
 theorem leafExit_canonlevel (leaf : Leaf) (level : Nat) (st : Search n) :
     (leafExit leaf level st).2.canonlevel = leafLevel leaf level st.canonlevel := by
   cases leaf <;> unfold leafExit <;>
-    simp only [Id.run_pure, Id.run_bind, pruneReturn, admit, install, pushAuto_eq', leafLevel]
+    simp only [Id.run_pure, pruneReturn, admit, install, pushAuto_eq', leafLevel]
   all_goals repeat' split
-  all_goals (try simp only [Id.run_pure, Id.run_bind])
+  all_goals (try simp only [Id.run_pure])
   all_goals (repeat' split)
   all_goals first | rfl | simp
 
