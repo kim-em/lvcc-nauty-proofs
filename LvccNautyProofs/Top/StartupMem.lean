@@ -48,7 +48,7 @@ theorem SBlk.cell {m : Mem} {b : BlockId} {n al : Nat} {bs : List AByte} (h : SB
     (hb : slice bs off w = (bytesOfInt w v).map .int) (s : Bool) :
     cellValAt m b off w s w = some (wrapInt s w v) := by
   obtain ⟨blk, hget, hal, hobj, hsz, halign, hvol, hc⟩ := h
-  have hok : ReadOK blk off w w := ⟨hw, hal, hobj, hsz ▸ hn, Nat.dvd_trans hwal halign, hoff, hw, hvol⟩
+  have hok : ReadOK blk off w w := ⟨hw, hal, hobj, hsz ▸ hn, .inl (Nat.dvd_trans hwal halign), hoff, hw, hvol⟩
   simp only [cellValAt, hget, ite_eq_left hok, getBytes_of hc, hb, intsOf_map, Option.map_some,
     intOfBytes_bytesOfInt]
 
@@ -58,7 +58,7 @@ theorem SBlk.ptr {m : Mem} {b : BlockId} {n al : Nat} {bs : List AByte} (h : SBl
     (hb : slice bs off 8 = (List.range 8).map fun i => (.frag p i : AByte)) :
     ptrCellAt m b off 8 = some p := by
   obtain ⟨blk, hget, hal, hobj, hsz, halign, hvol, hc⟩ := h
-  have hok : ReadOK blk off 8 8 := ⟨by decide, hal, hobj, hsz ▸ hn, Nat.dvd_trans hal8 halign, hoff, by decide, hvol⟩
+  have hok : ReadOK blk off 8 8 := ⟨by decide, hal, hobj, hsz ▸ hn, .inl (Nat.dvd_trans hal8 halign), hoff, by decide, hvol⟩
   simp only [ptrCellAt, hget, ite_eq_left hok, getBytes_of hc, hb]
   rw [show (List.range 8).map (fun i => (AByte.frag p i)) =
     [.frag p 0, .frag p 1, .frag p 2, .frag p 3, .frag p 4, .frag p 5, .frag p 6, .frag p 7] from rfl]
@@ -369,7 +369,7 @@ theorem lbTab {u : Nat} (hu : u < 3) : LvccNautyProofs.C.LbTab (S.blk u "leftbit
     (by simp only [tabList, List.mem_flatMap, List.mem_range]; exact ⟨u, hu, by simp⟩)
   refine ⟨?_, fun j hj => ?_⟩
   · obtain ⟨blk, hget, hal, hobj, hsz, halign, -, -⟩ := hb
-    exact ⟨blk, hget, ⟨hal, hobj, by omega, halign⟩, by omega⟩
+    exact ⟨blk, hget, ⟨hal, hobj, by omega, .inl halign⟩, by omega⟩
   · rw [hb.cell (by decide) (Nat.dvd_refl _) ⟨j, rfl⟩ (by omega) (slice_intTab hj) true]
     exact congrArg some (wrap4 (lbN_le j hj))
 

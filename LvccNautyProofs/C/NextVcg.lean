@@ -60,7 +60,7 @@ theorem nextR {L : Linked} {E : EnvSpec} {u bl : Nat} (hT : L.target = Target.x8
     (ws : List (BitVec 64)) (mN : Nat) (pos : Int) (bs : BlockId) (off : Nat) (m : Mem) (stk : List Frame)
     (hlen : ws.length = mN) (hm1 : 1 ≤ mN) (hm : 64 * mN < 2 ^ 31) (hp0 : -1 ≤ pos) (hp1 : pos < 64 * mN)
     (hok : MemOK m) (hK : ∀ b, K b → b < m.next) (hS : IntsAt m bs off 8 false mN (fun i => (Examples.wordN ws i : Int)))
-    (hLB : IntsAt m bl 0 4 true 256 (fun j => (VCG.lbN j : Int))) (hLBa : ∀ blk, m.blocks bl = some blk → 4 ∣ blk.align)
+    (hLB : IntsAt m bl 0 4 true 256 (fun j => (VCG.lbN j : Int))) (hLBa : ∀ blk, m.blocks bl = some blk → VerifiedCC.Logic.BlkAligned blk 4)
     (hk : ∀ (k : Cont) m₂ (a' : Act), a'.fn = Examples.nextDecl → a'.unit = u → Keeps m (m₂.freeAll k.scopes) →
       MemOK (m₂.freeAll k.scopes) → I (.ret (.int (Examples.nextC ws mN pos)) k a' stk m₂, log) →
       Reach (openLTS L E) I W Q (.ret (.int (Examples.nextC ws mN pos)) k a' stk m₂, log))

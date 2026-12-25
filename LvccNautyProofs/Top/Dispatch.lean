@@ -54,7 +54,7 @@ the block's metadata, which `setBytes` keeps). -/
 theorem readOK_copy {blk : Block} {off w al : Nat} (hok : ReadOK blk 0 n 8) (h : off + w ≤ n) (hw : 0 < w)
     (hal : al ∣ off) (ha8 : al ∣ 8) (hal0 : 0 < al) : ReadOK (Mem.setBytes blk 0 bs) off w al := by
   obtain ⟨-, h2, h3, h4, h5, -, -, h8'⟩ := hok
-  refine ⟨hw, h2, h3, ?_, Nat.dvd_trans ha8 h5, hal, hal0, h8'⟩
+  refine ⟨hw, h2, h3, ?_, h5.mono ha8, hal, hal0, h8'⟩
   simp only [Mem.setBytes]; omega
 
 /-- **A pointer cell of the source reads back in the copy**: `n` bytes of
@@ -91,7 +91,7 @@ theorem liveAt_copy (hs : SlotAt m b 0 n 8) {sz al : Nat} (hsz : sz ≤ n) (hal 
     LiveAt (setMem m b 0 bs) b sz al := by
   obtain ⟨blk, hblk, hok, -⟩ := hs
   obtain ⟨-, h2, h3, h4, h5, -⟩ := hok
-  exact ⟨_, setMem_blocks_self hblk, h2, h3, by simp only [Mem.setBytes]; omega, .inl (Nat.dvd_trans hal h5)⟩
+  exact ⟨_, setMem_blocks_self hblk, h2, h3, by simp only [Mem.setBytes]; omega, h5.mono hal⟩
 
 /-- A `NULL` cell of the source is one in the copy. -/
 theorem nullAt_copy (hs : SlotAt m b 0 n 8) (hbs : bytesAt m b' 0 n = some bs) {off : Nat}
