@@ -143,4 +143,55 @@ theorem recover_frame {κ : Type} (inf level : Nat) (st : SearchState n κ) :
   unfold Hex.GraphIso.Nauty.recover
   rw [recoverLevels_eq, recoverPtn_eq]
 
+/-! ## The C loop, one cell at a time -/
+
+/-- One pass of nauty.c:1073 at `i`. -/
+def cRecStep (level : Int) (cs : List Int) (i : Nat) : List Int :=
+  if cs[i]! > level then cs.set i nautyInfinity else cs
+
+/-- **The loop's invariant**: after `i` passes, the first `i` cells are
+reopened and the rest are as at entry. -/
+def cRecPrefix (level : Int) (i : Nat) (cs : List Int) : List Int :=
+  (cs.take i).map (fun c => if c > level then nautyInfinity else c) ++ cs.drop i
+
+theorem cRecPrefix_zero (level : Int) (cs : List Int) : cRecPrefix level 0 cs = cs := by
+  simp [cRecPrefix]
+
+theorem cRecPrefix_length (level : Int) (i : Nat) (cs : List Int) :
+    (cRecPrefix level i cs).length = cs.length := by
+  simp only [cRecPrefix, List.length_append, List.length_map, List.length_take, List.length_drop]; omega
+
+theorem cRecPrefix_full (level : Int) {i : Nat} {cs : List Int} (h : cs.length ≤ i) :
+    cRecPrefix level i cs = cRecoverPtn level cs := by
+  simp [cRecPrefix, cRecoverPtn, List.take_of_length_le h, List.drop_of_length_le h]
+
+/-- The cell a pass reads is still the entry's. -/
+theorem cRecPrefix_split (level : Int) {i : Nat} {cs : List Int} (hi : i < cs.length) :
+    cRecPrefix level i cs = (cs.take i).map (fun c => if c > level then nautyInfinity else c) ++
+      cs[i] :: cs.drop (i + 1) := by
+  unfold cRecPrefix; rw [List.drop_eq_getElem_cons hi]
+
+theorem cRecPrefix_get (level : Int) {i : Nat} {cs : List Int} (hi : i < cs.length) :
+    (cRecPrefix level i cs)[i]! = cs[i]! := by
+  rw [cRecPrefix_split level hi]
+  have hl : ((cs.take i).map (fun c => if c > level then nautyInfinity else c)).length = i := by
+    simp; omega
+  rw [getElem!_def, getElem!_def, List.getElem?_append_right (by omega), hl, Nat.sub_self]
+  simp [hi]
+
+theorem cRecPrefix_succ (level : Int) {i : Nat} {cs : List Int} (hi : i < cs.length) :
+    cRecPrefix level (i + 1) cs = cRecStep level (cRecPrefix level i cs) i := by
+  unfold cRecStep
+  rw [cRecPrefix_get level hi]
+  have hl : ((cs.take i).map (fun c => if c > level then nautyInfinity else c)).length = i := by
+    simp; omega
+  have hcs : cs[i]! = cs[i] := by simp [hi]
+  rw [hcs, cRecPrefix_split level hi]
+  unfold cRecPrefix
+  rw [List.take_succ_eq_append_getElem hi, List.map_append, List.append_assoc]
+  split <;> rename_i hc
+  · rw [List.set_append_right _ _ (by omega), hl, Nat.sub_self]
+    simp only [List.map_cons, List.map_nil, List.set_cons_zero, hc, ite_true, List.cons_append, List.nil_append]
+  · simp only [List.map_cons, List.map_nil, hc, ite_false, List.cons_append, List.nil_append]
+
 end LvccNautyProofs.Search
