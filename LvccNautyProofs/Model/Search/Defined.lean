@@ -26,17 +26,21 @@ open Hex.GraphIso Hex.GraphIso.Nauty LvccNautyProofs.Spec
 
 variable {n : Nat}
 
+/-- `st` with the unwritten arrays (and `maxlevel`) of `j`. -/
+def put (st j : Search n) : Search n :=
+  { st with
+    firstcode := j.firstcode
+    canoncode := j.canoncode
+    firsttc := j.firsttc
+    firstlab := j.firstlab
+    canonlab := j.canonlab
+    canong := j.canong
+    maxlevel := j.maxlevel }
+
 /-- **`st'` agrees with `st` on what `d` holds**: every other field is
 equal, and the unwritten arrays agree on their held entries. -/
 def Agree (d : Defined) (st st' : Search n) : Prop :=
-  { st' with
-      firstcode := st.firstcode
-      canoncode := st.canoncode
-      firsttc := st.firsttc
-      firstlab := st.firstlab
-      canonlab := st.canonlab
-      canong := st.canong
-      maxlevel := st.maxlevel } = st ∧
+  put st' st = st ∧
   st'.firstcode.size = st.firstcode.size ∧ st'.canoncode.size = st.canoncode.size ∧
   st'.firsttc.size = st.firsttc.size ∧ st'.canong.size = st.canong.size ∧
   (∀ i, 1 ≤ i → i < d.firstcode → st'.firstcode[i]! = st.firstcode[i]!) ∧
@@ -156,9 +160,16 @@ theorem compareCodes_pos (level code : Nat) (st : Search n) :
     split <;> split <;> simp_all <;> split <;> simp_all
     all_goals intro h; exact h
 
-/-- **`ReadsCovered` holds.** -/
-theorem readsCovered : ReadsCovered (n := n) := by
-  intro ctx level numcells fuel d st _ hd r s
+/-- `ReadsCovered`'s content, from `DefinedInv` alone. -/
+theorem reads_of {ctx : Ctx n} {level numcells : Nat} {d : Defined} {st : Search n}
+    (hd : DefinedInv false ctx level d st) :
+    let r := visit ctx level numcells st
+    let s := compareCodes level r.2.1 r.2.2
+    (r.2.2.eqlevFirst = level - 1 → level < d.firstcode) ∧
+    (r.2.2.eqlevCanon = Int.ofNat level - 1 → level < d.canoncode) ∧
+    (0 < s.compCanon → level ≤ d.canoncode) ∧
+    (s.compCanon < 0 → s.eqlevFirst = level → level < d.firsttc) := by
+  intro r s
   simp only [DefinedInv, Bool.false_eq_true, ↓reduceIte] at hd
   obtain ⟨-, htc, -, cs, bs, fs, hlen, hc, hfc, hbc, hwin⟩ := hd
   have hcv := hc.visit level numcells
@@ -181,6 +192,10 @@ theorem readsCovered : ReadsCovered (n := n) := by
       exact h0
     have he' : (compareCodes level r.2.1 r.2.2).eqlevFirst = level := he
     omega
+
+/-- **`ReadsCovered` holds.** -/
+theorem readsCovered : ReadsCovered (n := n) :=
+  fun _ _ _ _ _ _ _ hd => reads_of hd
 
 /-! ## Index 0 of the codes
 
