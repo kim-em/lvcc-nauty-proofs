@@ -6,6 +6,7 @@ import LvccNautyProofs.Spec.Specs
 import LvccNautyProofs.Model.CheapLoop
 import TrackerTheorems.VCG.ReachIncIdx
 import TrackerTheorems.VCG.ReachEngines
+import TrackerTheorems.VCG.FrameObs
 
 /-!
 # `cheapautom`'s body on `Reach` (naugraph.c:490-515)
@@ -16,7 +17,7 @@ invariant `I` kept by `IKeep` returns `ofBool (cheapautom ptn level n)`, the
 memory changed only in the call's own blocks (`ChangesOnly … []`). The loops
 go by `c_loop` on the ghost state of `Model.CheapLoop` (`OutInv`, `InInv`);
 the return `k <= nnt + 1 || k <= 4` by `reach_retC`, whose observed memory
-`freeAll_observed` carries to the caller.
+`Fr.observed` carries to the caller.
 
 `reach_vcg_incStmt` and `reach_vcg_nullForInc` are local copies, in the
 split-conversion shape, of the rules lvcc's `ReachIncStmt` now has; moving
@@ -121,48 +122,6 @@ theorem condVal_logOr_pure {X : Ctx} {m : Mem} {a b : Ast.Expr} {ty : QualType} 
     condVal X m (.mk (.logOr a b) ty cat loc) = some (if x = 0 then (if y = 0 then 0 else 1) else 1) := by
   simp only [condVal, condVal_eq_pureVal hca, condVal_eq_pureVal hcb, ha, hb, opTruth_some]
   split <;> simp
-
-theorem freeAll_cons_next : ∀ (m : Mem) (bs : List BlockId),
-    (m.freeAll bs).constraints = m.constraints ∧ (m.freeAll bs).next = m.next
-  | m, [] => ⟨rfl, rfl⟩
-  | m, b :: bs => by
-    simp only [Mem.freeAll]
-    split
-    · next blk _ =>
-      have := freeAll_cons_next (m.free b blk) bs
-      exact ⟨this.1.trans rfl, this.2.trans rfl⟩
-    · exact freeAll_cons_next m bs
-
-/-- **The frees of a return after an observation**: the freed memory of an
-observed memory keeps the invariants, and its blocks are those of the
-freed original. -/
-theorem freeAll_observed {M m' : Mem} {ks : List BlockId} (hok : MemOK M) (hokf : MemOK (M.freeAll ks))
-    (ho : Observed M m') :
-    MemOK (m'.freeAll ks) ∧ (m'.freeAll ks).blocks = (M.freeAll ks).blocks ∧
-      (m'.freeAll ks).next = (M.freeAll ks).next := by
-  obtain ⟨cs, rfl, hcs⟩ := ho
-  rw [freeAll_setCons]
-  obtain ⟨hc, hn⟩ := freeAll_cons_next M ks
-  refine ⟨?_, rfl, rfl⟩
-  refine
-    { minv := ⟨hokf.minv.bounded, hokf.minv.died, ?_⟩
-      clocked := hokf.clocked
-      cons := ?_
-      exposed := hokf.exposed
-      words := hokf.words
-      frags := hokf.frags }
-  · obtain ⟨pl, h₁, h₂, h₃⟩ := hokf.minv.consistent
-    refine ⟨pl, h₁, h₂, fun c hc' => ?_⟩
-    rcases List.mem_append.mp hc' with hc' | hc'
-    · exact Observed.sameBlockCon_holds (hcs c hc') pl
-    · exact h₃ c (hc ▸ hc')
-  · intro c hcm
-    rcases List.mem_append.mp hcm with hcm | hcm
-    · obtain ⟨b, o₁, o₂, hal, rfl⟩ := hcs c hcm
-      have := Observed.lt_next hok.fresh hal
-      have : b < (M.freeAll ks).next := hn ▸ this
-      exact ⟨this, this⟩
-    · exact hokf.cons c (hc ▸ hcm)
 
 macro_rules
   | `(tactic| c_side_ext) =>
@@ -275,11 +234,10 @@ theorem cheapBody {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_linu
            all_goals (have := hO.i_le; have h31 : (2:Int) ^ (32 - 1) = 2147483648 := rfl; omega)
          case h =>
            intro m' ho hI'
-           obtain ⟨hKp, hOKp⟩ := hF.ret (k := Cont.seq [] (Cont.endBlock (List.range' M.next 3)
+           obtain ⟨cs, hF'⟩ := hF.observed ho
+           obtain ⟨hKp, hOKp⟩ := hF'.ret (k := Cont.seq [] (Cont.endBlock (List.range' M.next 3)
              (Cont.endBlock (List.range' m.next 4) Cont.stop))) (by simp [Cont.scopes, scopes, lS, cS])
-           obtain ⟨hOK', hbl, hnx⟩ := freeAll_observed hF.base.ok hOKp ho
-           refine hk _ m' A _ (hA.fn.trans rfl) ⟨by rw [hnx]; exact hKp.next_le, fun b hb _ => by rw [hbl]; exact hKp.old b hb⟩
-             hOK' ?_ hI'
+           refine hk _ m' A _ (hA.fn.trans rfl) ⟨hKp.next_le, fun b hb _ => hKp.old b hb⟩ hOKp ?_ hI'
            have e := hO.exit (by omega)
            rw [← cheapC_value hPC.1]
            unfold cheapResult ofBool
