@@ -5,6 +5,7 @@ Released under the Apache License 2.0.
 import LvccNautyProofs.Spec.State
 import LvccNautyProofs.Spec.Nautil
 import LvccNautyProofs.Spec.Trace
+import LvccNautyProofs.Spec.Search
 
 /-!
 # Every function's specification statement (WP0, frozen)
@@ -62,7 +63,10 @@ def staticBlocks {L : Linked} (S : NautyLink L) : List BlockId :=
     "comp_canon", "samerows", "canonlevel", "stabvertex", "cosetindex", "needshortprune", "defltwork",
     "defltwork_sz", "workperm", "workperm_sz", "fixedpts", "fixedpts_sz", "firstlab", "firstlab_sz", "canonlab",
     "canonlab_sz", "firstcode", "firstcode_sz", "canoncode", "canoncode_sz", "firsttc", "firsttc_sz", "active",
-    "active_sz", "tcnode0", "alloc_m", "workspace", "worktop", "fmptr", "gp", "gens"].map (S.blk 0)) ++
+    "active_sz", "tcnode0", "alloc_m", "workspace", "worktop", "fmptr", "gp", "gens", "getcanon", "digraph",
+    "writeautoms", "domarkers", "cartesian", "doschreier", "linelength", "tc_level", "mininvarlevel",
+    "maxinvarlevel", "invararg", "usernodeproc", "userautomproc", "userlevelproc", "usercanonproc",
+    "invarproc"].map (S.blk 0)) ++
   (["workperm", "workperm_sz"].map (S.blk 1)) ++
   (["workset", "workset_sz", "workperm", "workperm_sz", "bucket", "bucket_sz", "dnwork", "dnwork_sz"].map (S.blk 2))
 
@@ -254,18 +258,21 @@ def RefineSpec (f : String) (n inf : Nat) (ctx : Ctx n) (lab ptn : Array Nat) (a
       NatsAt M bl 0 rs.lab ∧ PtnAt M inf bpt 0 rs.ptn ∧ SetAt M n ba 0 rs.active ∧ IntAt M bn 0 rs.numcells ∧
       IntAt M bcode 0 rs.longcode ∧ ChangesOnly m M (dynBlocks S n d ++ [bl, bpt, bn, bc, ba, bcode]))
 
-/-- `doref` with no invariant: `refproc` (`dispatch.refine`, `refine` or
-`refine1` by `m`) then the code. -/
+/-- `doref` with no invariant (`invarproc` `NULL`, nautil.c:504): `refproc`
+(`dispatch.refine`, `refine` or `refine1` by `m`) then the code; `*qinvar`
+is 0 (nautil.c:542-543). -/
 def DorefSpec (n inf : Nat) (ctx : Ctx n) (lab ptn : Array Nat) (active : VSet n) (level numcells : Nat)
     (bg bl bpt bn bq binv ba bcode bref : BlockId) (d : Dyns) : Prop :=
   ASpec S E P W uNautil (fd uNautil "doref") (fb uNautil "doref") n d
-    (fun args m => AllTables S m ∧ (∃ rest, args = [pb bg, pb bl, pb bpt, iv level, pb bn, pb bq, pb binv, pb ba, pb bcode, pb bref]
-        ++ rest) ∧ n ≤ nMax ∧ RowsAt m n bg 0 ctx.g ∧ NatsAt m bl 0 lab ∧ PtnAt m inf bpt 0 ptn ∧
-      SetAt m n ba 0 active ∧ IntAt m bn 0 numcells ∧ level < inf ∧ inf ≤ n + 2 ∧
-      bref = S.blk uNautil (if n ≤ 64 then "refine1" else "refine"))
+    (fun args m => AllTables S m ∧ (∃ mi ma ia : Int, args = [pb bg, pb bl, pb bpt, iv level, pb bn, pb bq, pb binv, pb ba,
+        pb bcode, pb bref, .ptr (.addr 0), iv mi, iv ma, iv ia, iv 0, iv (mw n), iv n]) ∧ n ≤ nMax ∧
+      RowsAt m n bg 0 ctx.g ∧ NatsAt m bl 0 lab ∧ PtnAt m inf bpt 0 ptn ∧
+      SetAt m n ba 0 active ∧ IntAt m bn 0 numcells ∧ LiveObj m bq 4 ∧ LiveObj m binv (4 * n) ∧
+      LiveObj m bcode 4 ∧ level < inf ∧ inf ≤ n + 2 ∧ [bl, bpt, bn, bq, binv, ba, bcode].Nodup ∧
+      bg ∉ [bl, bpt, bn, bq, binv, ba, bcode] ∧ bref = S.blk uNaugraph (if n ≤ 64 then "refine1" else "refine"))
     (fun _ m _ M => let rs := refine ctx level lab ptn active numcells
       NatsAt M bl 0 rs.lab ∧ PtnAt M inf bpt 0 rs.ptn ∧ SetAt M n ba 0 rs.active ∧ IntAt M bn 0 rs.numcells ∧
-      IntAt M bcode 0 rs.longcode ∧ ChangesOnly m M (dynBlocks S n d ++ [bl, bpt, bn, bq, binv, ba, bcode]))
+      IntAt M bcode 0 rs.longcode ∧ IntAt M bq 0 0 ∧ ChangesOnly m M (dynBlocks S n d ++ [bl, bpt, bn, bq, binv, ba, bcode]))
 
 /-! ## WP3: naugraph.c -/
 
@@ -363,47 +370,63 @@ def FreedynSpec (u : Nat) (f : String) (n : Nat) (d : Dyns) (dw : Option (BlockI
 /-! ## WP4: the search (nauty.c), on `NautyState` -/
 
 /-- `firstpathnode0`/`othernode0` (`first`): Hex's `node first` with fuel
-`fuel`, which does not run out (`≠ .fuel`). The recursion's measure is `fuel`
-(Hex's `node` gives each child `fuel - 1`). The return value is the exit's
-level, `needshortprune` its flag; the `tcnode` chain may grow (`H'`). -/
+`fuel`, which does not run out (`≠ .fuel`), from a state with `SearchInv`.
+The recursion's measure is `fuel` (Hex's `node` gives each child `fuel - 1`).
+`tcnode_parent` is `parentNode H level`. The return value is the exit's level,
+`needshortprune` its flag; the `tcnode` chain may grow (`H'`). The frame is
+`nodeFrame H level`: the ancestors' `tcell`s are kept. -/
 def NodeSpec (first : Bool) (n inf : Nat) (ctx : Ctx n) (st : Search n) (H : Heap) (level numcells fuel : Nat)
-    (btp : BlockId) (otp : Nat) (d : Dyns) : Prop :=
+    (d : Dyns) : Prop :=
   ASpecD S E P W uNauty (fd uNauty (if first then "firstpathnode0" else "othernode0"))
       (fb uNauty (if first then "firstpathnode0" else "othernode0")) n d
-    (fun args m => AllTables S m ∧ args = [pb H.lab, pb H.ptn, iv level, iv numcells, .ptr (.blk btp otp .whole)] ∧ n ≤ nMax ∧
-      inf = n + 2 ∧ 1 ≤ level ∧ level ≤ n ∧ NautyState S m H inf ctx st ∧ HeapApart S H ∧ DynApart S n d H ∧
-      IntAt m (S.blk uNauty "needshortprune") 0 0 ∧
+    (fun args m => AllTables S m ∧
+      args = [pb H.lab, pb H.ptn, iv level, iv numcells, .ptr (.blk (parentNode S H level) 0 .whole)] ∧
+      n ≤ nMax ∧ inf = n + 2 ∧ 1 ≤ level ∧ level ≤ n ∧ level - 1 ≤ H.tcells.length ∧
+      NautyState S m H inf ctx st ∧
+      HeapApart S H ∧ DynApart S n d H ∧ IntAt m (S.blk uNauty "needshortprune") 0 0 ∧
+      SearchInv first ctx level numcells fuel st ∧
       (node first ctx inf 100 fuel level numcells st).1 ≠ .fuel)
     (fun d' _ m r M => let res := node first ctx inf 100 fuel level numcells st
       ∃ H' : Heap, { H' with tcells := H.tcells } = H ∧ H.tcells <+: H'.tcells ∧ NautyState S M H' inf ctx res.2 ∧
         HeapApart S H' ∧ DynApart S n d' H' ∧
         r = iv (exitLevel level res.1) ∧
         IntAt M (S.blk uNauty "needshortprune") 0 (match res.1 with | .unwind _ true => 1 | _ => 0) ∧
-        ChangesOnly m M (dynBlocks S n d ++ heapBlocks H ++ staticBlocks S))
+        ChangesOnly m M (dynBlocks S n d ++ nodeFrame H level ++ staticBlocks S))
 
-def FirstterminalSpec (n inf : Nat) (ctx : Ctx n) (st : Search n) (H : Heap) (level : Nat) (d : Dyns) : Prop :=
-  ASpecD S E P W uNauty (fd uNauty "firstterminal") (fb uNauty "firstterminal") n d
-    (fun args m => AllTables S m ∧ args = [pb H.lab, iv level] ∧ n ≤ nMax ∧ inf = n + 2 ∧ level ≤ n ∧
-      NautyState S m H inf ctx st ∧ HeapApart S H ∧ DynApart S n d H)
-    (fun d' _ m _ M => NautyState S M H inf ctx (firstterminal level st) ∧ DynApart S n d' H ∧ ChangesOnly m M (dynBlocks S n d ++ heapBlocks H ++ staticBlocks S))
-
-/-- `processnode`: Hex's `classify` then `leafExit`. -/
+/-- `processnode`, v5. It is called in the state `offMid` of an
+off-path node's entry state `st₀` satisfying `SearchInv false`, at that
+node's level, and the frame excludes the `tcnode` chain. -/
 def ProcessnodeSpec (n inf : Nat) (ctx : Ctx n) (st : Search n) (H : Heap) (level numcells : Nat) (d : Dyns) :
     Prop :=
   ASpecD S E P W uNauty (fd uNauty "processnode") (fb uNauty "processnode") n d
     (fun args m => AllTables S m ∧ args = [pb H.lab, pb H.ptn, iv level, iv numcells] ∧ n ≤ nMax ∧ inf = n + 2 ∧
-      NautyState S m H inf ctx st ∧ HeapApart S H ∧ DynApart S n d H ∧ IntAt m (S.blk uNauty "needshortprune") 0 0)
+      NautyState S m H inf ctx st ∧ HeapApart S H ∧ DynApart S n d H ∧
+      IntAt m (S.blk uNauty "needshortprune") 0 0 ∧
+      ∃ nc₀ fuel st₀, SearchInv false ctx level nc₀ fuel st₀ ∧ offMid ctx level nc₀ st₀ = (numcells, st))
     (fun d' _ m r M => let c := classify ctx level numcells st; let e := leafExit c.1 level c.2
       NautyState S M H inf ctx e.2 ∧ DynApart S n d' H ∧ r = iv (exitLevel level e.1) ∧
       IntAt M (S.blk uNauty "needshortprune") 0 (match e.1 with | .unwind _ true => 1 | _ => 0) ∧
-      ChangesOnly m M (dynBlocks S n d ++ heapBlocks H ++ staticBlocks S))
+      ChangesOnly m M (dynBlocks S n d ++ heapCore H ++ staticBlocks S))
 
+/-- `firstterminal`, v5: the five array sizes it relies on (the
+copies over `n` and `level + 1` entries), and the frame without the chain. -/
+def FirstterminalSpec (n inf : Nat) (ctx : Ctx n) (st : Search n) (H : Heap) (level : Nat) (d : Dyns) : Prop :=
+  ASpecD S E P W uNauty (fd uNauty "firstterminal") (fb uNauty "firstterminal") n d
+    (fun args m => AllTables S m ∧ args = [pb H.lab, iv level] ∧ n ≤ nMax ∧ inf = n + 2 ∧ level ≤ n ∧
+      st.lab.size = n ∧ st.firstlab.size = n ∧ st.canonlab.size = n ∧ st.firstcode.size = n + 2 ∧
+      st.canoncode.size = n + 2 ∧ n < st.firsttc.size ∧
+      NautyState S m H inf ctx st ∧ HeapApart S H ∧ DynApart S n d H)
+    (fun d' _ m _ M => NautyState S M H inf ctx (firstterminal level st) ∧ DynApart S n d' H ∧
+      ChangesOnly m M (dynBlocks S n d ++ heapCore H ++ staticBlocks S))
+
+/-- `recover`, v5: `ptn` has `n` entries, and the frame is `ptn`
+and the statics. -/
 def RecoverSpec (n inf : Nat) (ctx : Ctx n) (st : Search n) (H : Heap) (level : Nat) : Prop :=
   SilentSpec L E uNauty (fd uNauty "recover") (fb uNauty "recover")
     (fun args m => AllTables S m ∧ args = [pb H.ptn, iv level] ∧ n ≤ nMax ∧ inf = n + 2 ∧ level ≤ n ∧
-      NautyState S m H inf ctx st ∧ HeapApart S H)
+      st.ptn.size = n ∧ NautyState S m H inf ctx st ∧ HeapApart S H)
     (fun _ m _ M => NautyState S M H inf ctx (Hex.GraphIso.Nauty.recover inf level st) ∧
-      ChangesOnly m M (heapBlocks H ++ staticBlocks S))
+      ChangesOnly m M (H.ptn :: staticBlocks S))
 
 /-! ## WP5: the top. `main`'s statement is `LvccNautyProofs.IOConjunct`. -/
 

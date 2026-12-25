@@ -45,9 +45,11 @@ structure NautyLink (L : Linked) where
   /-- The block of the symbol `name` as unit `u` resolves it. -/
   blk : Nat → String → BlockId
   resolve : ∀ u name b, L.resolve u name = some b → blk u name = b
-  /-- Every symbol any unit's code names resolves. -/
-  resolves : ∀ u p name, unitProg u = some p → (∃ g ∈ p.globals.toList, g.symbol = name) ∨
-      (∃ f ∈ p.functions.toList, f.symbol = name) → L.resolve u name = some (blk u name)
+  /-- Every symbol a unit defines or uses resolves (an unused declaration
+  adds no symbol: `unitSyms`, `usedSyms`). -/
+  resolves : ∀ u p name, unitProg u = some p →
+      (name ∈ usedSyms p ∨ (∃ g ∈ p.globals.toList, g.symbol = name ∧ g.status ≠ .declaration) ∨
+        (∃ f ∈ p.functions.toList, f.symbol = name ∧ f.body.isSome)) → L.resolve u name = some (blk u name)
   /-- Each defined function is its unit's. -/
   defn : ∀ u p f, unitProg u = some p → (declIn p f).body.isSome →
     L.funDefIn u f = some (declIn p f, bodyIn p f)

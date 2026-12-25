@@ -71,6 +71,77 @@ def StoreAt (m : Mem) (n : Nat) (b : BlockId) (autos : Array (VSet n × VSet n))
     SetAt m n b (8 * 2 * TrackerTheorems.Graphs.words n * i) autos[i].1 ∧
     SetAt m n b (8 * (2 * TrackerTheorems.Graphs.words n * i + TrackerTheorems.Graphs.words n)) autos[i].2
 
+section
+variable {L : Linked} (S : NautyLink L)
+
+/-- An 8-byte pointer cell holding `NULL`: either stored as a pointer value,
+or zero bytes from a static initialiser. -/
+def NullAt (m : Mem) (b : BlockId) (off : Nat) : Prop :=
+  PtrAt m b off (.addr 0) ∨ CellsAt m b off 8 false [0]
+
+/-- A `next` field: the start of `c`'s node, or `NULL`. -/
+def NextAt (m : Mem) (b : BlockId) (off : Nat) : Option BlockId → Prop
+  | some c => PtrAt m b off (.blk c 0 .whole)
+  | none => NullAt m b off
+
+/-- **The `tcnode` chain** (`struct tcnode_struct { next; tcellptr; }`,
+`next` at 0 and `tcellptr` at 8). `tcnode0.next` is the first node or
+`NULL`. Node `i` (level `i + 1`'s node) links to node `i + 1` or `NULL`,
+and its `tcellptr` is its `tcell`, `tcs[i].2`. -/
+def ChainAt (m : Mem) (tcs : List (BlockId × BlockId)) : Prop :=
+  NextAt m (S.blk 0 "tcnode0") 0 (tcs.head?.map (·.1)) ∧
+  ∀ i (h : i < tcs.length), NextAt m tcs[i].1 0 (tcs[i + 1]?.map (·.1)) ∧
+    PtrAt m tcs[i].1 8 (.blk tcs[i].2 0 .whole)
+
+/-- The node block a level-`level` call receives as `tcnode_parent`:
+`&tcnode0` at level 1 (nauty.c:500), else level `level - 1`'s node. -/
+def parentNode (H : Heap) (level : Nat) : BlockId :=
+  if level ≤ 1 then S.blk 0 "tcnode0" else (H.tcells.getD (level - 2) (0, 0)).1
+
+/-- **The dispatch copy** (`dispatchvec`, 8 bytes a field): `isautom` 0,
+`testcanlab` 8, `updatecan` 16, `refine` 24 (`refine1` when `m == 1`, that
+is `n ≤ 64`; nauty.c:276-277), `cheapautom` 40, `targetcell` 48. The
+functions are naugraph.c's (unit 2). `NautyLink.ext` makes each block the
+one units 0 and 1 resolve. -/
+def DispatchAt (m : Mem) (n : Nat) : Prop :=
+  let fp := fun (f : String) => Ptr.blk (S.blk uNaugraph f) 0 .whole
+  let d := S.blk uNauty "dispatch"
+  PtrAt m d 0 (fp "isautom") ∧ PtrAt m d 8 (fp "testcanlab") ∧ PtrAt m d 16 (fp "updatecan") ∧
+    PtrAt m d 24 (fp (if n ≤ 64 then "refine1" else "refine")) ∧ PtrAt m d 40 (fp "cheapautom") ∧
+    PtrAt m d 48 (fp "targetcell")
+
+/-- **The option copies the search reads** (nauty.c:99-110, set by `nauty()`
+from canonio's options):
+- `getcanon` 1, `digraph` 0, `writeautoms` 0, `domarkers` 0, `doschreier` 0;
+- `tc_level` 100;
+- every callback, and `invarproc`, `NULL`;
+- `mininvarlevel`, `maxinvarlevel` and `invararg` are some `int`s: they go to
+  `doref` as arguments, which it does not use when `invarproc` is `NULL`.
+`boolean` is `int`. -/
+def OptionsAt (m : Mem) : Prop :=
+  let s := S.blk uNauty
+  IntAt m (s "getcanon") 0 1 ∧ IntAt m (s "digraph") 0 0 ∧ IntAt m (s "writeautoms") 0 0 ∧
+    IntAt m (s "domarkers") 0 0 ∧ IntAt m (s "doschreier") 0 0 ∧ IntAt m (s "tc_level") 0 100 ∧
+    NullAt m (s "invarproc") 0 ∧ NullAt m (s "usernodeproc") 0 ∧ NullAt m (s "userautomproc") 0 ∧
+    NullAt m (s "userlevelproc") 0 ∧ NullAt m (s "usercanonproc") 0 ∧
+    (∃ v, IntAt m (s "mininvarlevel") 0 v) ∧ (∃ v, IntAt m (s "maxinvarlevel") 0 v) ∧
+    (∃ v, IntAt m (s "invararg") 0 v)
+
+/-- The heap without the `tcnode` chain. The leaf functions and `recover`
+write none of the chain's blocks. -/
+def heapCore (H : Heap) : List BlockId :=
+  [H.lab, H.ptn, H.orbits, H.canong, H.stats, H.active, H.fixedpts, H.firstcode, H.canoncode, H.firsttc,
+    H.firstlab, H.canonlab, H.workperm, H.work]
+
+/-- What a level-`level` node call may write besides the core heap: the
+parent's node (its `next`, nauty.c:579) and every deeper node, its own
+`tcell` and every deeper `tcell`. The ancestors' `tcell`s are kept: their
+sweeps read them after the call returns. -/
+def nodeFrame (H : Heap) (level : Nat) : List BlockId :=
+  heapCore H ++ (H.tcells.drop (level - 2)).map (·.1) ++ (H.tcells.drop (level - 1)).map (·.2)
+
+end
+
 /-- **The search state** (module documentation). `S` is the link, `inf` the
 `ptn` bound. Every static is read from unit 0's resolution. -/
 structure NautyState {L : Linked} (S : NautyLink L) (m : Mem) (H : Heap) (inf : Nat) {n : Nat}
@@ -118,6 +189,12 @@ structure NautyState {L : Linked} (S : NautyLink L) (m : Mem) (H : Heap) (inf : 
   /-- No one asks the search to stop (nautil.c:95; only dreadnaut writes it).
   The volatile reads at nauty.c:640 and 751 see the modelled memory. -/
   kill : IntAt m (S.blk 0 "nauty_kill_request") 0 0
+  /-- The `tcnode` chain's links (nauty.c:568-583). -/
+  chain : ChainAt S m H.tcells
+  /-- The dispatch copy the search calls through. -/
+  dispatch : DispatchAt S m n
+  /-- The option copies the search reads. -/
+  options : OptionsAt S m
   /-- The `tcnode` chain: each level's node block and `tcell` block live, the
   cell of room for `words n` words (its contents are each level's own). -/
   tcells : ∀ p ∈ H.tcells, LiveObj m p.1 16 ∧ LiveObj m p.2 (8 * TrackerTheorems.Graphs.words n)

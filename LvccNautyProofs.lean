@@ -16,4 +16,5 @@ import LvccNautyProofs.Spec.Nautil
 import LvccNautyProofs.Spec.Link
 import LvccNautyProofs.Spec.Trace
 import LvccNautyProofs.Spec.State
+import LvccNautyProofs.Spec.Search
 import LvccNautyProofs.Spec.Specs
