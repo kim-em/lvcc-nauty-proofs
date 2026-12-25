@@ -34,6 +34,12 @@ again. A store or a `true` commit keeps it under conditions PR3d's
 def PtrsFrame (m M : Mem) (X : List BlockId) : Prop :=
   ∀ slot o b off, slot ∉ X → PtrToAt m slot o b off → PtrToAt M slot o b off
 
+/-- **Every block of `M` was a block of `m` with the same sharing, kind and
+type**: what a store (`setMem`) and a commit keep, on every block. -/
+def AttrsFrame (m M : Mem) : Prop :=
+  ∀ b blk', M.blocks b = some blk' →
+    ∃ blk, m.blocks b = some blk ∧ blk'.shared = blk.shared ∧ blk'.kind = blk.kind ∧ blk'.ty = blk.ty
+
 section
 variable {m M : Mem} {X : List BlockId} (hF : BlocksFrame m M X)
 include hF
@@ -240,7 +246,7 @@ pointer cell outside them still points where it did (`hP`). -/
 theorem NautyState.frameRecover {m M : Mem} {H : Heap} {inf n : Nat} {ctx : Hex.GraphIso.Nauty.Ctx n}
     {st : Hex.GraphIso.Nauty.Search n} (hs : NautyState S m H inf ctx st) (hap : HeapApart S H)
     (hF : BlocksFrame m M (H.ptn :: recNames.map (S.blk 0)))
-    (hP : PtrsFrame m M (H.ptn :: recNames.map (S.blk 0))) {p : Array Nat} {nc ef gc : Nat} {ec cc : Int}
+    (hP : PtrsFrame m M (H.ptn :: recNames.map (S.blk 0))) (hA : AttrsFrame m M) {p : Array Nat} {nc ef gc : Nat} {ec cc : Int}
     (hp : PtnAt M inf H.ptn 0 p) (hnc : IntAt M (S.blk 0 "noncheaplevel") 0 nc)
     (hef : IntAt M (S.blk 0 "eqlev_first") 0 ef) (hgc : IntAt M (S.blk 0 "gca_canon") 0 gc)
     (hec : IntAt M (S.blk 0 "eqlev_canon") 0 ec) (hcc : IntAt M (S.blk 0 "comp_canon") 0 cc) :
@@ -318,7 +324,15 @@ theorem NautyState.frameRecover {m M : Mem} {H : Heap} {inf n : Nat} {ctx : Hex.
       dispatch := DispatchAt.frame S hF (hS "dispatch" (by decide) (by decide)) hs.dispatch
       options := OptionsAt.frame S hF (fun s hs' => hS s (by revert s; decide) (by revert s; decide)) hs.options
       tcells := fun q hq => ⟨LiveAt.frame hF (hH _ (hmem q hq).1 (n15 q hq).1) (hs.tcells q hq).1,
-        LiveAt.frame hF (hH _ (hmem q hq).2 (n15 q hq).2) (hs.tcells q hq).2⟩ }
+        LiveAt.frame hF (hH _ (hmem q hq).2 (n15 q hq).2) (hs.tcells q hq).2⟩
+      unshared := fun b hb blk' h => by
+        obtain ⟨blk, h1, h2, -, -⟩ := hA b blk' h
+        rw [h2]; exact hs.unshared b hb blk h1
+      writable := fun b hb blk' h => by
+        obtain ⟨blk, h1, -, h3, h4⟩ := hA b blk' h
+        have := hs.writable b hb blk h1
+        simp only [blockConstFree] at this ⊢
+        rw [h3, h4]; exact this }
 end
 
 end LvccNautyProofs.C
