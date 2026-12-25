@@ -46,3 +46,7 @@ import LvccNautyProofs.Model.PermsetLoop
 import LvccNautyProofs.Model.BreakoutLoop
 import LvccNautyProofs.Model.OrbjoinLoop
 import LvccNautyProofs.Model.FmptnLoop
+import LvccNautyProofs.Model.FmpermLoop
+import LvccNautyProofs.Model.IsautomLoop
+import LvccNautyProofs.Model.CanlabLoop
+import LvccNautyProofs.Model.BestcellLoop
