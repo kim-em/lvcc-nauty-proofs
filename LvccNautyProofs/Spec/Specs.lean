@@ -126,12 +126,22 @@ def BitTab (m : Mem) (b : BlockId) : Prop :=
 def CountTab (m : Mem) (b : BlockId) : Prop :=
   LiveObj m b (4 * 256) ∧ ∀ j, j < 256 → cellValAt m b (4 * j) 4 true 4 = some (popc8 j : Int)
 
+/-- The blocks no call into nauty writes: each unit's tables,
+`nauty_kill_request`, and glibc's `stdout` object (read at nauty.c:393; its
+bytes are `I`'s state part, v6b). -/
+def constBlocks {L : Linked} (S : NautyLink L) : List BlockId :=
+  ((List.range 3).flatMap fun u => ["bit", "leftbit", "bytecount"].map (S.blk u)) ++
+    [S.blk uNauty "nauty_kill_request", S.blk uNauty "stdout"]
+
 /-- **The tables**: with `OLDEXTDEFS` undefined, `EXTDEF_CLASS` is `static`
 (nauty.h:1314-1325), so each unit has its own `static const` copy of `bit`,
-`bytecount` and `leftbit`; they hold their values in units 0, 1 and 2. -/
+`bytecount` and `leftbit`; they hold their values in units 0, 1 and 2. Every
+constant block is below the caller's `next` (v6g), so no block the call
+creates, its parameters included, is protected (`IFits`). -/
 def AllTables {L : Linked} (S : NautyLink L) (m : Mem) : Prop :=
-  ∀ u, u < 3 → BitTab m (S.blk u "bit") ∧ LvccNautyProofs.C.LbTab (S.blk u "leftbit") m ∧
-    CountTab m (S.blk u "bytecount")
+  (∀ u, u < 3 → BitTab m (S.blk u "bit") ∧ LvccNautyProofs.C.LbTab (S.blk u "leftbit") m ∧
+    CountTab m (S.blk u "bytecount")) ∧
+  ∀ b ∈ constBlocks S, b < m.next
 
 /-- `a` is a permutation of `0, …, n-1`. -/
 def IsPerm (n : Nat) (a : Array Nat) : Prop :=
@@ -174,13 +184,6 @@ the Reach layer: VCG PR3's `IKeep`). -/
 def OSpec (u : Nat) (fd₀ : FunctionDecl) (fb₀ : FunctionBody)
     (Pre : List Val → Mem → Prop) (Post : List Val → Mem → Val → Mem → Prop) : Prop :=
   OpenSpec L E I W u fd₀ fb₀ (fun _ args m => Pre args m) (fun log args m r log' M => log' = log ∧ Post args m r M)
-
-/-- The blocks no call into nauty writes: each unit's tables,
-`nauty_kill_request`, and glibc's `stdout` object (read at nauty.c:393; its
-bytes are `I`'s state part, v6b). -/
-def constBlocks : List BlockId :=
-  ((List.range 3).flatMap fun u => ["bit", "leftbit", "bytecount"].map (S.blk u)) ++
-    [S.blk uNauty "nauty_kill_request", S.blk uNauty "stdout"]
 
 /-- **The invariants every specification is proved for** (v6d): `I` is kept
 by every change of memory that keeps some protected blocks `K` (`IKeep`), the
