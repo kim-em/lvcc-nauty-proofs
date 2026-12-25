@@ -1,0 +1,277 @@
+/-
+Copyright (c) 2026 Lean FRO, LLC.
+Released under the Apache License 2.0.
+-/
+import LvccNautyProofs.Spec.State
+import LvccNautyProofs.Spec.Nautil
+
+/-!
+# Every function's specification statement (WP0, frozen)
+
+One definition per reachable C function, each a `SilentSpec` or `OpenSpec`
+family over its logical data, with the Hex function it computes. These are
+the interfaces between the work packages: a package proves its own
+functions' statements (for every `NautyLink`) and uses the others'
+statements as hypotheses. A statement changes only through the WP0 owner.
+
+Conventions:
+- `pb b` is a pointer to the start of block `b`; `iv v` an `int` argument.
+- `ChangesOnly m M bs`: the return memory `M` differs from the call's `m`
+  only in the blocks `bs` (and blocks allocated during the call).
+- Each `Pre` fixes the argument list. Sizes: `n ≤ nMax = 2^23`, so
+  `m = words n` and every index fits an `int`.
+- Every function is called with `digraph = FALSE` (densenauty's check on a
+  loopless graph), `tc_level = 100`, no invariant procedure.
+- For the search functions (WP4), `NautyState S m H inf ctx st` is the state.
+-/
+
+namespace LvccNautyProofs.Spec
+
+open VerifiedCC VerifiedCC.C VerifiedCC.C.Mem VerifiedCC.Sem VerifiedCC.Logic LeanCFrontend LeanCFrontend.Ast
+  Hex.GraphIso.Nauty TrackerTheorems.NautyCanonIO
+
+/-- A pointer to the start of block `b`. -/
+abbrev pb (b : BlockId) : Val := .ptr (.blk b 0 .whole)
+/-- An `int` argument. -/
+abbrev iv (v : Int) : Val := .int v
+/-- The `int` of a `Bool` (nauty's `boolean`). -/
+def ofBool (b : Bool) : Int := if b then 1 else 0
+/-- `m` for `n` vertices. -/
+abbrev mw (n : Nat) : Int := TrackerTheorems.Graphs.words n
+
+/-- The return memory changes only the blocks `bs` of the call's memory. -/
+def ChangesOnly (m M : Mem) (bs : List BlockId) : Prop :=
+  m.next ≤ M.next ∧ ∀ b, b < m.next → b ∉ bs → M.blocks b = m.blocks b
+
+/-- The image of a set under `perm` (nautil.c's `permset`): `perm[i]` for each `i`. -/
+def permImage {n : Nat} (s : VSet n) (perm : Array Nat) : VSet n :=
+  VSet.ofFn fun j => (List.range n).any fun i => s.mem i && perm[i]! == j
+
+/-- The vertices of the cell starting at position `cp` of the partition at `level`. -/
+def cellSet {n : Nat} (lab ptn : Array Nat) (level cp : Nat) : VSet n :=
+  VSet.ofList ((lab.extract cp (cellEnd ptn level cp + 1)).toList)
+
+/-- The statics of nauty.c, nautil.c and naugraph.c (with `MAXN` 0), as their
+units resolve them: what a call into nauty may change besides its arguments. -/
+def staticBlocks {L : Linked} (S : NautyLink L) : List BlockId :=
+  (["outfile", "dispatch", "m", "n", "g", "canong", "orbits", "stats", "invapplics", "invsuccesses",
+    "invarsuclevel", "gca_first", "gca_canon", "noncheaplevel", "allsamelevel", "eqlev_first", "eqlev_canon",
+    "comp_canon", "samerows", "canonlevel", "stabvertex", "cosetindex", "needshortprune", "defltwork",
+    "defltwork_sz", "workperm", "workperm_sz", "fixedpts", "fixedpts_sz", "firstlab", "firstlab_sz", "canonlab",
+    "canonlab_sz", "firstcode", "firstcode_sz", "canoncode", "canoncode_sz", "firsttc", "firsttc_sz", "active",
+    "active_sz", "tcnode0", "alloc_m", "workspace", "worktop", "fmptr", "gp", "gens"].map (S.blk 0)) ++
+  (["workperm", "workperm_sz"].map (S.blk 1)) ++
+  (["workset", "workset_sz", "workperm", "workperm_sz", "bucket", "bucket_sz", "dnwork", "dnwork_sz"].map (S.blk 2))
+
+/-- The level a search function returns for an exit (`.done` is processnode's
+"carry on at this node", returned as `level`). -/
+def exitLevel (level : Nat) : Exit → Int
+  | .done => level
+  | .unwind t _ => t
+  | .fuel => 0
+
+/-- The function of unit `u` named `f`, from the link's unit. -/
+abbrev fd (u : Nat) (f : String) : FunctionDecl := declIn ((unitProg u).getD nautil) f
+abbrev fb (u : Nat) (f : String) : FunctionBody := bodyIn ((unitProg u).getD nautil) f
+
+variable {L : Linked} (S : NautyLink L) (E : EnvSpec)
+
+/-! ## WP1: nautil.c -/
+
+def PermsetSpec (n : Nat) (s : VSet n) (perm : Array Nat) (b1 b2 bp : BlockId) : Prop :=
+  SilentSpec L E uNautil (fd uNautil "permset") (fb uNautil "permset")
+    (fun args m => args = [pb b1, pb b2, iv (mw n), pb bp] ∧ n ≤ nMax ∧ SetAt m n b1 0 s ∧
+      NatsAt m bp 0 perm ∧ perm.size = n ∧ (∀ i (_h : i < n), perm[i]! < n) ∧
+      LiveObj m b2 (8 * TrackerTheorems.Graphs.words n) ∧ b2 ≠ b1 ∧ b2 ≠ bp)
+    (fun _ m _ M => SetAt M n b2 0 (permImage s perm) ∧ ChangesOnly m M [b2])
+
+def OrbjoinSpec (n : Nat) (orbits map : Array Nat) (bo bm : BlockId) : Prop :=
+  SilentSpec L E uNautil (fd uNautil "orbjoin") (fb uNautil "orbjoin")
+    (fun args m => args = [pb bo, pb bm, iv n] ∧ n ≤ nMax ∧ NatsAt m bo 0 orbits ∧ NatsAt m bm 0 map ∧
+      orbits.size = n ∧ map.size = n ∧ (∀ i (_h : i < n), orbits[i]! < n ∧ map[i]! < n) ∧ bo ≠ bm)
+    (fun _ m r M => r = iv (orbjoin orbits map n).2 ∧ NatsAt M bo 0 (orbjoin orbits map n).1 ∧ ChangesOnly m M [bo])
+
+def FmpermSpec (n : Nat) (perm : Array Nat) (bp bf bmcr : BlockId) : Prop :=
+  SilentSpec L E uNautil (fd uNautil "fmperm") (fb uNautil "fmperm")
+    (fun args m => args = [pb bp, pb bf, pb bmcr, iv (mw n), iv n] ∧ n ≤ nMax ∧ NatsAt m bp 0 perm ∧
+      perm.size = n ∧ (∀ i (_h : i < n), perm[i]! < n) ∧ LiveObj m bf (8 * TrackerTheorems.Graphs.words n) ∧
+      LiveObj m bmcr (8 * TrackerTheorems.Graphs.words n) ∧ bf ≠ bmcr ∧ bf ≠ bp ∧ bmcr ≠ bp)
+    (fun _ m _ M => SetAt M n bf 0 (fmperm perm n).1 ∧ SetAt M n bmcr 0 (fmperm perm n).2 ∧ ChangesOnly m M [bf, bmcr])
+
+/-- `fix` and `mcr` may be inside the workspace block, at word offsets. -/
+def FmptnSpec (n inf : Nat) (lab ptn : Array Nat) (level : Nat) (bl bpt bw : BlockId) (ofix omcr : Nat) : Prop :=
+  SilentSpec L E uNautil (fd uNautil "fmptn") (fb uNautil "fmptn")
+    (fun args m => args = [pb bl, pb bpt, iv level, .ptr (.blk bw ofix .whole), .ptr (.blk bw omcr .whole),
+        iv (mw n), iv n] ∧ n ≤ nMax ∧ NatsAt m bl 0 lab ∧ PtnAt m inf bpt 0 ptn ∧ level < inf ∧
+      LiveObj m bw (max ofix omcr + 8 * TrackerTheorems.Graphs.words n) ∧ bw ≠ bl ∧ bw ≠ bpt ∧
+      (ofix + 8 * TrackerTheorems.Graphs.words n ≤ omcr ∨ omcr + 8 * TrackerTheorems.Graphs.words n ≤ ofix))
+    (fun _ m _ M => SetAt M n bw ofix (fmptn lab ptn level n).1 ∧ SetAt M n bw omcr (fmptn lab ptn level n).2 ∧
+      ChangesOnly m M [bw])
+
+def BreakoutSpec (n inf : Nat) (lab ptn : Array Nat) (level tc tv : Nat) (bl bpt ba : BlockId) : Prop :=
+  SilentSpec L E uNautil (fd uNautil "breakout") (fb uNautil "breakout")
+    (fun args m => args = [pb bl, pb bpt, iv level, iv tc, iv tv, pb ba, iv (mw n)] ∧ n ≤ nMax ∧
+      NatsAt m bl 0 lab ∧ PtnAt m inf bpt 0 ptn ∧ level < inf ∧ tc < n ∧ tv < n ∧
+      LiveObj m ba (8 * TrackerTheorems.Graphs.words n) ∧ bl ≠ bpt ∧ ba ≠ bl ∧ ba ≠ bpt)
+    (fun _ m _ M => NatsAt M bl 0 (breakout n lab ptn level tc tv).1 ∧
+      PtnAt M inf bpt 0 (breakout n lab ptn level tc tv).2.1 ∧ SetAt M n ba 0 (breakout n lab ptn level tc tv).2.2 ∧
+      ChangesOnly m M [bl, bpt, ba])
+
+/-- `set2` may be inside the workspace block (the last pair's `mcr`). -/
+def ShortpruneSpec (n : Nat) (s1 s2 : VSet n) (b1 b2 : BlockId) (o2 : Nat) : Prop :=
+  SilentSpec L E uNautil (fd uNautil "shortprune") (fb uNautil "shortprune")
+    (fun args m => args = [pb b1, .ptr (.blk b2 o2 .whole), iv (mw n)] ∧ n ≤ nMax ∧ SetAt m n b1 0 s1 ∧
+      SetAt m n b2 o2 s2 ∧ b1 ≠ b2)
+    (fun _ m _ M => SetAt M n b1 0 (s1.inter s2) ∧ ChangesOnly m M [b1])
+
+def LongpruneSpec (n : Nat) (tcell fixedpts : VSet n) (autos : Array (VSet n × VSet n)) (bt bf bw : BlockId) :
+    Prop :=
+  SilentSpec L E uNautil (fd uNautil "longprune") (fb uNautil "longprune")
+    (fun args m => args = [pb bt, pb bf, pb bw, .ptr (.blk bw (8 * 2 * TrackerTheorems.Graphs.words n * autos.size) .whole),
+        iv (mw n)] ∧ n ≤ nMax ∧ SetAt m n bt 0 tcell ∧ SetAt m n bf 0 fixedpts ∧ StoreAt m n bw autos ∧
+      autos.size ≤ 500 ∧ bt ≠ bf ∧ bt ≠ bw)
+    (fun _ m _ M => SetAt M n bt 0 (longprune tcell fixedpts autos) ∧ ChangesOnly m M [bt, bf])
+
+/-! ## WP2: refinement -/
+
+/-- `refine` (m > 1) and `refine1` (m = 1) have the one statement: Hex's
+`refine`. `bc` is the `count` scratch, `bn` and `bcode` the result cells. The
+code written is `CLEANUP` of the long code, as Hex's `RefineSt.longcode`
+holds it after `refine` (WP2 to confirm against naugraph.c:323/473). -/
+def RefineSpec (f : String) (n inf : Nat) (ctx : Ctx n) (lab ptn : Array Nat) (active : VSet n) (level numcells : Nat)
+    (bg bl bpt bn bc ba bcode : BlockId) : Prop :=
+  SilentSpec L E uNaugraph (fd uNaugraph f) (fb uNaugraph f)
+    (fun args m => args = [pb bg, pb bl, pb bpt, iv level, pb bn, pb bc, pb ba, pb bcode, iv (mw n), iv n] ∧
+      n ≤ nMax ∧ (f = "refine1" → n ≤ 64) ∧ RowsAt m n bg 0 ctx.g ∧ NatsAt m bl 0 lab ∧ PtnAt m inf bpt 0 ptn ∧
+      SetAt m n ba 0 active ∧ IntAt m bn 0 numcells ∧ LiveObj m bc (4 * n) ∧ LiveObj m bcode 4 ∧
+      level < inf ∧ inf ≤ n + 2 ∧ [bl, bpt, bn, bc, ba, bcode].Nodup ∧ bg ∉ [bl, bpt, bn, bc, ba, bcode])
+    (fun _ m _ M => let rs := refine ctx level lab ptn active numcells
+      NatsAt M bl 0 rs.lab ∧ PtnAt M inf bpt 0 rs.ptn ∧ SetAt M n ba 0 rs.active ∧ IntAt M bn 0 rs.numcells ∧
+      IntAt M bcode 0 rs.longcode ∧ ChangesOnly m M [bl, bpt, bn, bc, ba, bcode])
+
+/-- `doref` with no invariant: `refproc` (`dispatch.refine`, `refine` or
+`refine1` by `m`) then the code. -/
+def DorefSpec (n inf : Nat) (ctx : Ctx n) (lab ptn : Array Nat) (active : VSet n) (level numcells : Nat)
+    (bg bl bpt bn bq binv ba bcode bref : BlockId) : Prop :=
+  SilentSpec L E uNautil (fd uNautil "doref") (fb uNautil "doref")
+    (fun args m => (∃ rest, args = [pb bg, pb bl, pb bpt, iv level, pb bn, pb bq, pb binv, pb ba, pb bcode, pb bref]
+        ++ rest) ∧ n ≤ nMax ∧ RowsAt m n bg 0 ctx.g ∧ NatsAt m bl 0 lab ∧ PtnAt m inf bpt 0 ptn ∧
+      SetAt m n ba 0 active ∧ IntAt m bn 0 numcells ∧ level < inf ∧ inf ≤ n + 2 ∧
+      bref = S.blk uNautil (if n ≤ 64 then "refine1" else "refine"))
+    (fun _ m _ M => let rs := refine ctx level lab ptn active numcells
+      NatsAt M bl 0 rs.lab ∧ PtnAt M inf bpt 0 rs.ptn ∧ SetAt M n ba 0 rs.active ∧ IntAt M bn 0 rs.numcells ∧
+      IntAt M bcode 0 rs.longcode ∧ ChangesOnly m M [bl, bpt, bn, bq, binv, ba, bcode])
+
+/-! ## WP3: naugraph.c -/
+
+def CheapautomSpec (n inf : Nat) (ptn : Array Nat) (level : Nat) (bpt : BlockId) : Prop :=
+  SilentSpec L E uNaugraph (fd uNaugraph "cheapautom") (fb uNaugraph "cheapautom")
+    (fun args m => args = [pb bpt, iv level, iv 0, iv n] ∧ n ≤ nMax ∧ PtnAt m inf bpt 0 ptn ∧ level < inf)
+    (fun _ m r M => r = iv (ofBool (cheapautom ptn level n)) ∧ ChangesOnly m M [])
+
+def BestcellSpec (n inf : Nat) (ctx : Ctx n) (lab ptn : Array Nat) (level : Nat) (bg bl bpt : BlockId) : Prop :=
+  SilentSpec L E uNaugraph (fd uNaugraph "bestcell") (fb uNaugraph "bestcell")
+    (fun args m => args = [pb bg, pb bl, pb bpt, iv level, iv 100, iv (mw n), iv n] ∧ n ≤ nMax ∧
+      RowsAt m n bg 0 ctx.g ∧ NatsAt m bl 0 lab ∧ PtnAt m inf bpt 0 ptn ∧ level < inf)
+    (fun _ m r M => r = iv (bestcell ctx lab ptn level) ∧ ChangesOnly m M [])
+
+def TargetcellSpec (n inf : Nat) (ctx : Ctx n) (lab ptn : Array Nat) (level : Nat) (hint : Int) (bg bl bpt : BlockId) :
+    Prop :=
+  SilentSpec L E uNaugraph (fd uNaugraph "targetcell") (fb uNaugraph "targetcell")
+    (fun args m => args = [pb bg, pb bl, pb bpt, iv level, iv 100, iv 0, iv hint, iv (mw n), iv n] ∧ n ≤ nMax ∧
+      RowsAt m n bg 0 ctx.g ∧ NatsAt m bl 0 lab ∧ PtnAt m inf bpt 0 ptn ∧ level < inf ∧ -1 ≤ hint ∧ hint < n)
+    (fun _ m r M => r = iv (targetcell ctx lab ptn level 100 hint) ∧ ChangesOnly m M [])
+
+/-- `maketargetcell` (nautil.c, but WP3's): the cell `targetcell` picks, as a
+set, its size and its position. -/
+def MaketargetcellSpec (n inf : Nat) (ctx : Ctx n) (lab ptn : Array Nat) (level : Nat) (hint : Int)
+    (bg bl bpt bt bsz bpos btc : BlockId) : Prop :=
+  SilentSpec L E uNautil (fd uNautil "maketargetcell") (fb uNautil "maketargetcell")
+    (fun args m => args = [pb bg, pb bl, pb bpt, iv level, pb bt, pb bsz, pb bpos, iv 100, iv 0, iv hint, pb btc,
+        iv (mw n), iv n] ∧ n ≤ nMax ∧ RowsAt m n bg 0 ctx.g ∧ NatsAt m bl 0 lab ∧ PtnAt m inf bpt 0 ptn ∧
+      level < inf ∧ -1 ≤ hint ∧ hint < n ∧ LiveObj m bt (8 * TrackerTheorems.Graphs.words n) ∧
+      LiveObj m bsz 4 ∧ LiveObj m bpos 4 ∧ btc = S.blk uNautil "targetcell" ∧ [bt, bsz, bpos].Nodup)
+    (fun _ m _ M => let cp := targetcell ctx lab ptn level 100 hint
+      IntAt M bpos 0 cp ∧ IntAt M bsz 0 (cellEnd ptn level cp + 1 - cp) ∧ SetAt M n bt 0 (cellSet lab ptn level cp) ∧
+      ChangesOnly m M [bt, bsz, bpos])
+
+def IsautomSpec (n : Nat) (ctx : Ctx n) (perm : Array Nat) (bg bp : BlockId) : Prop :=
+  SilentSpec L E uNaugraph (fd uNaugraph "isautom") (fb uNaugraph "isautom")
+    (fun args m => args = [pb bg, pb bp, iv 0, iv (mw n), iv n] ∧ n ≤ nMax ∧ RowsAt m n bg 0 ctx.g ∧
+      NatsAt m bp 0 perm ∧ perm.size = n ∧ ∀ i (_h : i < n), perm[i]! < n)
+    (fun _ m r M => r = iv (ofBool (isautom ctx perm)) ∧ ChangesOnly m M [])
+
+/-- `testcanlab` and `updatecan` use naugraph.c's `workperm` (`DYNALLOC1`, size
+`n`): the precondition has it allocated (`wp`), so the call is silent. -/
+def TestcanlabSpec (n : Nat) (ctx : Ctx n) (canong : Array (VSet n)) (lab : Array Nat) (bg bc bl bsr bwp : BlockId) :
+    Prop :=
+  SilentSpec L E uNaugraph (fd uNaugraph "testcanlab") (fb uNaugraph "testcanlab")
+    (fun args m => args = [pb bg, pb bc, pb bl, pb bsr, iv (mw n), iv n] ∧ n ≤ nMax ∧ RowsAt m n bg 0 ctx.g ∧
+      RowsAt m n bc 0 canong ∧ NatsAt m bl 0 lab ∧ lab.size = n ∧ LiveObj m bsr 4 ∧
+      (∃ cap, n ≤ cap ∧ DynAt m (S.blk uNaugraph "workperm") (S.blk uNaugraph "workperm_sz") 4 (some (bwp, cap))))
+    (fun _ m r M => r = iv (testcanlab ctx canong lab).1 ∧ IntAt M bsr 0 (testcanlab ctx canong lab).2 ∧
+      ChangesOnly m M [bsr, bwp])
+
+def UpdatecanSpec (n : Nat) (ctx : Ctx n) (canong : Array (VSet n)) (lab : Array Nat) (samerows : Nat)
+    (bg bc bl bwp : BlockId) : Prop :=
+  SilentSpec L E uNaugraph (fd uNaugraph "updatecan") (fb uNaugraph "updatecan")
+    (fun args m => args = [pb bg, pb bc, pb bl, iv samerows, iv (mw n), iv n] ∧ n ≤ nMax ∧ RowsAt m n bg 0 ctx.g ∧
+      RowsAt m n bc 0 canong ∧ NatsAt m bl 0 lab ∧ lab.size = n ∧ samerows ≤ n ∧
+      (∃ cap, n ≤ cap ∧ DynAt m (S.blk uNaugraph "workperm") (S.blk uNaugraph "workperm_sz") 4 (some (bwp, cap))))
+    (fun _ m _ M => RowsAt M n bc 0 (updatecan ctx canong lab samerows) ∧ ChangesOnly m M [bc, bwp])
+
+/-! ## WP4: the search (nauty.c), on `NautyState` -/
+
+/-- `firstpathnode0`/`othernode0` (`first`): Hex's `node first` with fuel
+`fuel`, which does not run out (`≠ .fuel`). The return value is the exit's
+level, `needshortprune` its flag; the `tcnode` chain may grow (`H'`). -/
+def NodeSpec (first : Bool) (n inf : Nat) (ctx : Ctx n) (st : Search n) (H : Heap) (level numcells fuel : Nat)
+    (btp : BlockId) (otp : Nat) : Prop :=
+  SilentSpec L E uNauty (fd uNauty (if first then "firstpathnode0" else "othernode0"))
+      (fb uNauty (if first then "firstpathnode0" else "othernode0"))
+    (fun args m => args = [pb H.lab, pb H.ptn, iv level, iv numcells, .ptr (.blk btp otp .whole)] ∧ n ≤ nMax ∧
+      inf = n + 2 ∧ 1 ≤ level ∧ level ≤ n ∧ NautyState S m H inf ctx st ∧
+      (node first ctx inf 100 fuel level numcells st).1 ≠ .fuel)
+    (fun _ m r M => let res := node first ctx inf 100 fuel level numcells st
+      ∃ H' : Heap, { H' with tcells := H.tcells } = H ∧ H.tcells <+: H'.tcells ∧ NautyState S M H' inf ctx res.2 ∧
+        r = iv (exitLevel level res.1) ∧
+        IntAt M (S.blk uNauty "needshortprune") 0 (match res.1 with | .unwind _ true => 1 | _ => 0))
+
+def FirstterminalSpec (n inf : Nat) (ctx : Ctx n) (st : Search n) (H : Heap) (level : Nat) : Prop :=
+  SilentSpec L E uNauty (fd uNauty "firstterminal") (fb uNauty "firstterminal")
+    (fun args m => args = [pb H.lab, iv level] ∧ n ≤ nMax ∧ inf = n + 2 ∧ NautyState S m H inf ctx st)
+    (fun _ m _ M => NautyState S M H inf ctx (firstterminal level st))
+
+/-- `processnode`: Hex's `classify` then `leafExit`. -/
+def ProcessnodeSpec (n inf : Nat) (ctx : Ctx n) (st : Search n) (H : Heap) (level numcells : Nat) : Prop :=
+  SilentSpec L E uNauty (fd uNauty "processnode") (fb uNauty "processnode")
+    (fun args m => args = [pb H.lab, pb H.ptn, iv level, iv numcells] ∧ n ≤ nMax ∧ inf = n + 2 ∧
+      NautyState S m H inf ctx st)
+    (fun _ m r M => let c := classify ctx level numcells st; let e := leafExit c.1 level c.2
+      NautyState S M H inf ctx e.2 ∧ r = iv (exitLevel level e.1) ∧
+      IntAt M (S.blk uNauty "needshortprune") 0 (match e.1 with | .unwind _ true => 1 | _ => 0))
+
+def RecoverSpec (n inf : Nat) (ctx : Ctx n) (st : Search n) (H : Heap) (level : Nat) : Prop :=
+  SilentSpec L E uNauty (fd uNauty "recover") (fb uNauty "recover")
+    (fun args m => args = [pb H.ptn, iv level] ∧ n ≤ nMax ∧ inf = n + 2 ∧ NautyState S m H inf ctx st)
+    (fun _ m _ M => NautyState S M H inf ctx (Hex.GraphIso.Nauty.recover inf level st))
+
+/-! ## WP5: the top. `main`'s statement is `LvccNautyProofs.IOConjunct`. -/
+
+/-- `densenauty(g, lab, ptn, orbits, &options, &stats, m, n, h)` with canonio's
+options (`bopt`, `DEFAULTOPTIONS_GRAPH` and `getcanon`, a block WP5 describes,
+`OptsAt`): the canonical labelling into `lab`, the canonical graph into `h`,
+`stats.errstatus = 0`. Open: it allocates. -/
+def DensenautySpec (P : List Event → Prop) (W : State × List Event → Prop) (OptsAt : Mem → BlockId → Prop)
+    (n : Nat) (G : TrackerTheorems.Graphs.Graph n) (bg bl bpt bo bopt bst bh : BlockId) : Prop :=
+  OpenSpec L E P W uNaugraph (fd uNaugraph "densenauty") (fb uNaugraph "densenauty")
+    (fun _ args m => args = [pb bg, pb bl, pb bpt, pb bo, pb bopt, pb bst, iv (mw n), iv n, pb bh] ∧
+      1 ≤ n ∧ n ≤ nMax ∧ (∀ i : Fin n, WordsAt m bg (8 * TrackerTheorems.Graphs.words n * i.val) (row G i)) ∧
+      OptsAt m bopt ∧ LiveObj m bl (4 * n) ∧ LiveObj m bpt (4 * n) ∧ LiveObj m bo (4 * n) ∧ LiveObj m bst 88 ∧
+      LiveObj m bh (8 * TrackerTheorems.Graphs.words n * n) ∧ [bg, bl, bpt, bo, bopt, bst, bh].Nodup)
+    (fun _ _ m _ _ M => ∃ (h : 0 < n),
+      let res := run n (rowsOf ((toHex G).singleColor h)) (List.range n).toArray [n - 1]
+      NatsAt M bl 0 res.canonlab ∧ RowsAt M n bh 0 res.canong ∧ IntAt M bst (stOff "errstatus") 0 ∧
+      ChangesOnly m M ([bl, bpt, bo, bst, bh] ++ staticBlocks S))
+
+end LvccNautyProofs.Spec

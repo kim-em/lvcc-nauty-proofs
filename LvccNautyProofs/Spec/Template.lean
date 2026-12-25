@@ -1,0 +1,91 @@
+/-
+Copyright (c) 2026 Lean FRO, LLC.
+Released under the Apache License 2.0.
+-/
+import TrackerTheorems.Logic.Open
+import TrackerTheorems.Logic.Frame
+import TrackerTheorems.Logic.Keeps
+import TrackerTheorems.Logic.MemOK
+import LvccNautyProofs.C.Nextelement
+
+/-!
+# The shape of every function specification (WP0, frozen)
+
+Every C function of the nauty link gets its specification in one of two
+shapes. Both depend only on lvcc's semantics (`Exec`, `Reach`, `openLTS`),
+not on any tactic.
+
+- `SilentSpec`: from the function's entry, with arguments `args` pushed
+  in the caller's memory `m` (`entryState`), every execution takes silent
+  steps only and returns some value `r`, in a memory whose frame-freed
+  form `M` is sound and satisfies `Post args m r M`. It is for the
+  functions that make no external call under their precondition: no
+  `malloc` (their `DYNALLOC1` arrays already big enough) and no output.
+- `OpenSpec`: the same in the open semantics with events (`Reach` on
+  `openLTS`), with an invariant `P` of the trace and waiting states `W`. It
+  is for the functions that may call `malloc` or `free` (the first call
+  of a `DYNALLOC1`, the `*_freedyn` functions, `nauty`, `densenauty` and
+  `main`).
+
+`SilentSpec.open` turns the first into the second, so a caller in the open
+semantics can use either.
+
+The postcondition is continuation-passing, as in lvcc's tracker proofs
+(`TrackerTheorems.Heapsort.SiftSpec`): the specification holds for every
+continuation that accepts every return the postcondition allows.
+-/
+
+namespace LvccNautyProofs.Spec
+
+open VerifiedCC VerifiedCC.C VerifiedCC.C.Mem VerifiedCC.Sem VerifiedCC.Logic LeanCFrontend LeanCFrontend.Ast
+  TrackerTheorems.Run
+
+/-- The names of a function's parameters, in order. -/
+def paramNames (b : FunctionBody) : List String := b.params.toList.map (·.var.name)
+
+/-- **A function's entry**: unit `u`'s function `d` with body `b`, called from
+the caller's memory `m` with the arguments `args` (one cell each, at
+`m.next`, `m.next + 1`, …, `pushArgs`), the frame stack `stk` and the
+return continuation `.stop` (the caller's continuation is in `stk`). -/
+def entryState (L : Linked) (u : Nat) (d : FunctionDecl) (b : FunctionBody) (m : Mem) (args : List Val)
+    (stk : List Frame) : State :=
+  .stmt b.body (.endBlock (List.range' m.next b.params.size) .stop)
+    (bindFrom (Act.start u d b) (paramNames b) m.next) stk
+    (pushArgs (L.declTy u) m b.params.toList args)
+
+/-- **A silent specification** (module documentation). -/
+def SilentSpec (L : Linked) (E : EnvSpec) (u : Nat) (d : FunctionDecl) (b : FunctionBody)
+    (Pre : List Val → Mem → Prop) (Post : List Val → Mem → Val → Mem → Prop) : Prop :=
+  ∀ (log : List Event) (Q : State → Prop) (m : Mem) (stk : List Frame) (args : List Val),
+    MemOK m → Pre args m →
+    (∀ (k : Cont) (m₂ : Mem) (a' : Act) (r : Val), a'.fn = d → MemOK (m₂.freeAll k.scopes) →
+      Post args m r (m₂.freeAll k.scopes) → Exec L E log Q (.ret r k a' stk m₂)) →
+    Exec L E log Q (entryState L u d b m args stk)
+
+/-- **An open specification** (module documentation), with the trace
+invariant `P` and the waiting states `W`. -/
+def OpenSpec (L : Linked) (E : EnvSpec) (P : List Event → Prop) (W : State × List Event → Prop)
+    (u : Nat) (d : FunctionDecl) (b : FunctionBody)
+    (Pre : List Event → List Val → Mem → Prop) (Post : List Event → List Val → Mem → Val → List Event → Mem → Prop) :
+    Prop :=
+  ∀ (log : List Event) (Q : State × List Event → Prop) (m : Mem) (stk : List Frame) (args : List Val),
+    P log → MemOK m → Pre log args m →
+    (∀ (k : Cont) (m₂ : Mem) (a' : Act) (r : Val) (log' : List Event), P log' → a'.fn = d →
+      MemOK (m₂.freeAll k.scopes) → Post log args m r log' (m₂.freeAll k.scopes) →
+      Reach (openLTS L E) (fun c => P c.2) W Q (.ret r k a' stk m₂, log')) →
+    Reach (openLTS L E) (fun c => P c.2) W Q (entryState L u d b m args stk, log)
+
+/-- A silent specification is an open one, with the trace unchanged. -/
+theorem SilentSpec.open {L : Linked} {E : EnvSpec} {u : Nat} {d : FunctionDecl} {b : FunctionBody}
+    {Pre : List Val → Mem → Prop} {Post : List Val → Mem → Val → Mem → Prop}
+    (h : SilentSpec L E u d b Pre Post) (P : List Event → Prop) (W : State × List Event → Prop) :
+    OpenSpec L E P W u d b (fun _ => Pre) (fun log args m r log' M => log' = log ∧ Post args m r M) := by
+  intro log Q m stk args hP hm hpre hk
+  let R : State → Prop := fun t => ∃ (k : Cont) (m₂ : Mem) (a' : Act) (r : Val), a'.fn = d ∧
+    MemOK (m₂.freeAll k.scopes) ∧ Post args m r (m₂.freeAll k.scopes) ∧ t = .ret r k a' stk m₂
+  refine Exec.reach (R := R) (h log R m stk args hm hpre
+    (fun k m₂ a' r hf hok hpost => .done ⟨k, m₂, a', r, hf, hok, hpost, rfl⟩)) hP ?_
+  rintro t ⟨k, m₂, a', r, hf, hok, hpost, rfl⟩
+  exact hk k m₂ a' r log hP hf hok ⟨rfl, hpost⟩
+
+end LvccNautyProofs.Spec

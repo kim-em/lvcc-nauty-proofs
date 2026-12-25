@@ -1,0 +1,60 @@
+/-
+Copyright (c) 2026 Lean FRO, LLC.
+Released under the Apache License 2.0.
+-/
+import LvccNautyProofs.Spec.Mem
+import TrackerTheorems.NautyCanonIO.Canon
+
+/-!
+# The six-unit link (WP0, frozen)
+
+`TrackerTheorems.NautyCanonIO.General.units` in link order: unit 0 `nauty`,
+1 `nautil`, 2 `naugraph`, 3 `schreier`, 4 `rngstub`, 5 `canonio`. A
+`NautyLink L` names the block every symbol resolves to (`blk u name`, from
+unit `u`), with the function definitions each unit has. WP5 proves
+`NautyLink (linkOf General.units os)` for every `os`, and every other
+package takes a `NautyLink` as its only assumption about the link.
+-/
+
+namespace LvccNautyProofs.Spec
+
+open VerifiedCC VerifiedCC.C VerifiedCC.C.Mem VerifiedCC.Logic LeanCFrontend LeanCFrontend.Ast
+  TrackerTheorems.NautyCanonIO
+
+/-- Unit indices. -/
+def uNauty : Nat := 0
+def uNautil : Nat := 1
+def uNaugraph : Nat := 2
+def uCanonio : Nat := 5
+
+/-- A unit's program. -/
+def unitProg : Nat → Option Ast.Program
+  | 0 => some nauty | 1 => some nautil | 2 => some naugraph | 3 => some schreier
+  | 4 => some rngstub | 5 => some canonio | _ => none
+
+/-- A unit's function declaration by name (`get!`, as the pilot's `nextDecl`). -/
+def declIn (p : Ast.Program) (f : String) : FunctionDecl := (p.functions.toList.find? (·.symbol == f)).get!
+
+/-- Its body. -/
+def bodyIn (p : Ast.Program) (f : String) : FunctionBody := (declIn p f).body.get!
+
+/-- **What every package assumes of the link.** -/
+structure NautyLink (L : Linked) where
+  target : L.target = Target.x86_64_linux
+  units : ∀ u p, unitProg u = some p → L.units[u]? = some p
+  /-- The block of the symbol `name` as unit `u` resolves it. -/
+  blk : Nat → String → BlockId
+  resolve : ∀ u name b, L.resolve u name = some b → blk u name = b
+  /-- Every symbol any unit's code names resolves. -/
+  resolves : ∀ u p name, unitProg u = some p → (∃ g ∈ p.globals.toList, g.symbol = name) ∨
+      (∃ f ∈ p.functions.toList, f.symbol = name) → L.resolve u name = some (blk u name)
+  /-- Each defined function is its unit's. -/
+  defn : ∀ u p f, unitProg u = some p → (declIn p f).body.isSome →
+    L.funDefIn u f = some (declIn p f, bodyIn p f)
+  /-- An external symbol resolves to the same block from every unit (C17 6.2.2p2). -/
+  ext : ∀ u₁ u₂ name p₁ p₂, unitProg u₁ = some p₁ → unitProg u₂ = some p₂ →
+    L.resolve u₁ name = some (blk u₁ name) → L.resolve u₂ name = some (blk u₂ name) →
+    (∀ g ∈ p₁.globals.toList, g.symbol = name → g.linkage ≠ .internal) →
+    (∀ g ∈ p₂.globals.toList, g.symbol = name → g.linkage ≠ .internal) → blk u₁ name = blk u₂ name
+
+end LvccNautyProofs.Spec

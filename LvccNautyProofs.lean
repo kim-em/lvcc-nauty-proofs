@@ -10,3 +10,9 @@ import LvccNautyProofs.C.NextBody
 import LvccNautyProofs.C.NextFacts
 import LvccNautyProofs.C.Nextelement
 import LvccNautyProofs.Model.Arrays
+import LvccNautyProofs.Spec.Template
+import LvccNautyProofs.Spec.Mem
+import LvccNautyProofs.Spec.Nautil
+import LvccNautyProofs.Spec.Link
+import LvccNautyProofs.Spec.State
+import LvccNautyProofs.Spec.Specs
