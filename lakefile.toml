@@ -9,7 +9,7 @@ relaxedAutoImplicit = false
 [[require]]
 name = "verified-c-compiler"
 git = "/var/tmp/vcg-reach-wt"
-rev = "ef89caefee654ad93acd425183303e3ba21b5f44"
+rev = "2bb66c8c9b0662797ea84d7dd65533305f784e3a"
 
 [[require]]
 name = "hex-graph-iso"
