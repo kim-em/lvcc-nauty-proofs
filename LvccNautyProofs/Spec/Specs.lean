@@ -195,9 +195,12 @@ def IFits (I : State × List Event → Prop) : Prop :=
     ∀ s log m, I (s, log) → memOf s = some m → ∀ b, K b → b < m.next
 
 /-- The ghost heap's blocks (with the graph's) are distinct, and none is a
-static or a constant block. -/
+static or a constant block. The statics' blocks are distinct too, and none
+is a constant block (v9): a store to one static (`recover`'s
+`noncheaplevel`, …) keeps every other. -/
 def HeapApart (H : Heap) : Prop :=
-  (H.g :: heapBlocks H).Nodup ∧ ∀ b ∈ H.g :: heapBlocks H, b ∉ staticBlocks S ∧ b ∉ constBlocks S
+  (H.g :: heapBlocks H).Nodup ∧ (∀ b ∈ H.g :: heapBlocks H, b ∉ staticBlocks S ∧ b ∉ constBlocks S) ∧
+    (staticBlocks S).Nodup ∧ ∀ b ∈ staticBlocks S, b ∉ constBlocks S
 
 /-- No ghost heap block is a scratch array's. -/
 def DynApart (n : Nat) (d : Dyns) (H : Heap) : Prop :=
