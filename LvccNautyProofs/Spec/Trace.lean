@@ -17,11 +17,11 @@ namespace LvccNautyProofs.Spec
 
 open VerifiedCC.C TrackerTheorems.Common
 
-/-- Volatile reads and answered calls of non-output functions. -/
+/-- Volatile reads, and answered calls of `malloc` and `free`. -/
 inductive Quiet : List Event → Prop
   | nil : Quiet []
   | vol {a v rest} : Quiet rest → Quiet (.vol false a v :: rest)
-  | call {f args sp} {steps : List (List EnvOp)} {v ops rest} : isOutName f = false → Quiet rest →
+  | call {f args sp} {steps : List (List EnvOp)} {v ops rest} : (f = "malloc" ∨ f = "free") → Quiet rest →
       Quiet (.extCall f args sp :: steps.map .envStep ++ .extRet v ops :: rest)
 
 theorem Quiet.append {a b : List Event} (ha : Quiet a) (hb : Quiet b) : Quiet (a ++ b) := by
@@ -29,6 +29,9 @@ theorem Quiet.append {a b : List Event} (ha : Quiet a) (hb : Quiet b) : Quiet (a
   | nil => simpa
   | vol _ ih => exact .vol ih
   | call hf _ ih => simpa using Quiet.call hf ih
+
+private theorem isOutName_of_alloc {f : String} (h : f = "malloc" ∨ f = "free") : isOutName f = false := by
+  rcases h with rfl | rfl <;> decide
 
 private theorem scan_steps {f : String} {pend : List String} (hf : isOutName f = false)
     (steps : List (List EnvOp)) (tr : List Event) :
@@ -46,6 +49,7 @@ theorem scan_quiet {evs : List Event} (h : Quiet evs) (pend : List String) (tr :
     simp only [List.cons_append]
     cases pend <;> simpa [scan] using ih _
   | @call f args sp steps v ops rest hf _ ih =>
+    replace hf := isOutName_of_alloc hf
     simp only [List.cons_append, List.append_assoc]
     rw [scan, scan_steps hf]
     simp [scan, hf, ih]

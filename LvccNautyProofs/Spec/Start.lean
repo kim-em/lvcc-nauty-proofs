@@ -1,0 +1,104 @@
+/-
+Copyright (c) 2026 Lean FRO, LLC.
+Released under the Apache License 2.0.
+-/
+import LvccNautyProofs.Spec.Specs
+
+/-!
+# The statics at `densenauty`'s entry (WP0 v6, frozen; drafted by WP5)
+
+canonio's `main` calls `densenauty` once, and nothing before that call
+writes a static of units 0–2. So when `densenauty` is entered, the statics
+still hold their startup values (the units' AST initialisers, `flat`):
+- every `DYNALLSTAT` size is 0: nauty.c's nine `*_sz` (`size_t`, `= 0`),
+  nautil.c's `workperm_sz`, and naugraph.c's four, `dnwork_sz` among them.
+  For units 1 and 2 this is `DynsAt S m n` with every entry `none`;
+- `nauty_kill_request` (nautil.c, `int`, external) is 0;
+- `tcnode0.next` (nauty.c, offset 0) is `NULL`, and `alloc_m` (`int`) is 0;
+- `dispatch_graph` (naugraph.c, external, a `dispatchvec` of 11 pointers,
+  8 bytes each) is `{isautom, testcanlab, updatecan, refine, refine1,
+  cheapautom, targetcell, naugraph_freedyn, naugraph_check, NULL, NULL}`,
+  each of unit 2's resolution;
+- canonio's `options` (`OptsAt`) is `DEFAULTOPTIONS_GRAPH` with `getcanon`
+  set to 1 (`optionblk`, 128 bytes): see `CanonOpts`.
+
+The argument blocks are apart from every static and constant block, so
+`ChangesOnly` and `AllTables` carry across the call.
+-/
+
+namespace LvccNautyProofs.Spec
+
+open VerifiedCC VerifiedCC.C VerifiedCC.C.Mem VerifiedCC.Sem VerifiedCC.Logic LeanCFrontend LeanCFrontend.Ast
+  Hex.GraphIso.Nauty TrackerTheorems.NautyCanonIO
+
+variable {L : Linked} (S : NautyLink L)
+
+/-- nauty.c's `DYNALLSTAT` arrays (their `_sz` cells are `size_t`). -/
+def nautyDyns : List String :=
+  ["defltwork", "workperm", "fixedpts", "firstlab", "canonlab", "firstcode", "canoncode", "firsttc", "active"]
+
+/-- No scratch array of units 1 and 2 is allocated. -/
+def Dyns.none : Dyns := ⟨Option.none, Option.none, Option.none, Option.none⟩
+
+/-- **`dispatch_graph`** (naugraph.c), at block `b`. -/
+def DispatchGraphAt (m : Mem) (b : BlockId) : Prop :=
+  let fp := fun (f : String) => Ptr.blk (S.blk uNaugraph f) 0 .whole
+  PtrAt m b 0 (fp "isautom") ∧ PtrAt m b 8 (fp "testcanlab") ∧ PtrAt m b 16 (fp "updatecan") ∧
+    PtrAt m b 24 (fp "refine") ∧ PtrAt m b 32 (fp "refine1") ∧ PtrAt m b 40 (fp "cheapautom") ∧
+    PtrAt m b 48 (fp "targetcell") ∧ PtrAt m b 56 (fp "naugraph_freedyn") ∧ PtrAt m b 64 (fp "naugraph_check") ∧
+    NullAt m b 72 ∧ NullAt m b 80
+
+/-- **canonio's options** (`static DEFAULTOPTIONS_GRAPH(options)`, then
+`options.getcanon = TRUE`), at block `b`. `optionblk` on x86-64:
+`getcanon` 0, `digraph` 4, `writeautoms` 8, `writemarkers` 12,
+`defaultptn` 16, `cartesian` 20, `linelength` 24, then the pointers
+`outfile` 32, `userrefproc` 40, `userautomproc` 48, `userlevelproc` 56,
+`usernodeproc` 64, `usercanonproc` 72, `invarproc` 80; `tc_level` 88,
+`mininvarlevel` 92, `maxinvarlevel` 96, `invararg` 100, `dispatch` 104,
+`schreier` 112, `extra_options` 120; 128 bytes (the initialiser's `flat`). -/
+def CanonOpts (m : Mem) (b : BlockId) : Prop :=
+  LiveObj m b 128 ∧
+  IntAt m b 0 1 ∧ IntAt m b 4 0 ∧ IntAt m b 8 0 ∧ IntAt m b 12 0 ∧ IntAt m b 16 1 ∧ IntAt m b 20 0 ∧
+    IntAt m b 24 78 ∧
+  NullAt m b 32 ∧ NullAt m b 40 ∧ NullAt m b 48 ∧ NullAt m b 56 ∧ NullAt m b 64 ∧ NullAt m b 72 ∧ NullAt m b 80 ∧
+  IntAt m b 88 100 ∧ IntAt m b 92 0 ∧ IntAt m b 96 1 ∧ IntAt m b 100 0 ∧
+  PtrAt m b 104 (.blk (S.blk uNaugraph "dispatch_graph") 0 .whole) ∧ IntAt m b 112 0 ∧ NullAt m b 120
+
+/-- **The statics at `densenauty`'s entry**, for `n` vertices. -/
+structure StartStatics (m : Mem) (n : Nat) : Prop where
+  nautySz : ∀ a ∈ nautyDyns, ULongAt m (S.blk uNauty (a ++ "_sz")) 0 0
+  dyns : DynsAt S m n Dyns.none
+  dnwork : ULongAt m (S.blk uNaugraph "dnwork_sz") 0 0
+  kill : IntAt m (S.blk uNauty "nauty_kill_request") 0 0
+  tcnode0 : NullAt m (S.blk uNauty "tcnode0") 0
+  allocM : IntAt m (S.blk uNauty "alloc_m") 0 0
+  dispatch : DispatchGraphAt S m (S.blk uNaugraph "dispatch_graph")
+
+/-- The argument blocks of the call are distinct from each other and from every
+static, constant and `dispatch_graph` block. -/
+def ArgsApart (bs : List BlockId) : Prop :=
+  bs.Nodup ∧ ∀ b ∈ bs, b ∉ staticBlocks S ∧ b ∉ constBlocks S ∧ b ≠ S.blk uNaugraph "dispatch_graph" ∧
+    b ∉ dynBlocks S 0 Dyns.none
+
+variable (E : EnvSpec)
+
+/-! ## WP5: the top. `main`'s statement is `LvccNautyProofs.IOConjunct`. -/
+
+/-- `densenauty(g, lab, ptn, orbits, &options, &stats, m, n, h)` with canonio's
+options (`bopt`, `CanonOpts`), from the statics' startup values
+(`StartStatics`): the canonical labelling into `lab`, the canonical graph into
+`h`, `stats.errstatus = 0`. Open: it allocates. -/
+def DensenautySpec (P : List Event → Prop) (W : State × List Event → Prop)
+    (n : Nat) (G : TrackerTheorems.Graphs.Graph n) (bg bl bpt bo bopt bst bh : BlockId) : Prop :=
+  OpenSpec L E P W uNaugraph (fd uNaugraph "densenauty") (fb uNaugraph "densenauty")
+    (fun _ args m => AllTables S m ∧ args = [pb bg, pb bl, pb bpt, pb bo, pb bopt, pb bst, iv (mw n), iv n, pb bh] ∧
+      1 ≤ n ∧ n ≤ nMax ∧ (∀ i : Fin n, WordsAt m bg (8 * TrackerTheorems.Graphs.words n * i.val) (row G i)) ∧
+      StartStatics S m n ∧ ArgsApart S [bg, bl, bpt, bo, bopt, bst, bh] ∧ CanonOpts S m bopt ∧
+      LiveObj m bl (4 * n) ∧ LiveObj m bpt (4 * n) ∧ LiveObj m bo (4 * n) ∧ LiveObj m bst 88 ∧
+      LiveObj m bh (8 * TrackerTheorems.Graphs.words n * n))
+    (fun log _ m _ log' M => (∃ evs, log' = log ++ evs ∧ Quiet evs) ∧ ∃ (h : 0 < n),
+      let res := run n (rowsOf ((toHex G).singleColor h)) (List.range n).toArray [n - 1]
+      NatsAt M bl 0 res.canonlab ∧ RowsAt M n bh 0 res.canong ∧ IntAt M bst (stOff "errstatus") 0 ∧
+      ChangesOnly m M ([bl, bpt, bo, bst, bh] ++ staticBlocks S))
+
+end LvccNautyProofs.Spec
