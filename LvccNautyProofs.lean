@@ -9,6 +9,7 @@ import LvccNautyProofs.C.IncCmpV
 import LvccNautyProofs.C.NextBody
 import LvccNautyProofs.C.NextFacts
 import LvccNautyProofs.C.Nextelement
+import LvccNautyProofs.C.CheapBody
 import LvccNautyProofs.Model.Arrays
 import LvccNautyProofs.Spec.Template
 import LvccNautyProofs.Spec.Mem
