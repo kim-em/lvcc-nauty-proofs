@@ -174,7 +174,9 @@ theorem plainOf_initBytes (L : Linked) (u : Nat) {g : GlobalVar} {n : Nat} {bs :
 accepts has size `n` and holds `bs` (and the undefined byte past it). -/
 theorem startObj_block {L : Linked} {u : Nat} {s : Sym} {n : Nat} {bs : List AByte}
     (ht : L.target = Target.x86_64_linux) (h : startObjB L.units u s n bs = true) {blk : Block}
-    (hb : InitBlock L s blk) : blk.size = n ∧ ∀ i, blk.contents i = bs.getD i .undef := by
+    (hb : InitBlock L s blk) : blk.size = n ∧ (∀ i, blk.contents i = bs.getD i .undef) ∧
+      ∃ g, objDefsU L.units s = [(u, g)] ∧ blk.align = g.align ∧ blk.kind = .object true ∧
+        blk.ty = L.declTy u g.type := by
   unfold startObjB at h
   rw [Bool.and_eq_true] at h
   obtain ⟨hf, h⟩ := h
@@ -183,7 +185,7 @@ theorem startObj_block {L : Linked} {u : Nat} {s : Sym} {n : Nat} {bs : List ABy
   | fnUnit hd => rw [Linked.funDefs, hf'] at hd; cases hd
   | fnEnv hd => exact absurd hf' hd
   | objEnv _ hd => rw [objDefs_eq] at hd; rw [hd] at h; cases h
-  | @objUnit u₀ g n₀ bs₀ _ hd hsz hib hsize _ _ _ hc _ =>
+  | @objUnit u₀ g n₀ bs₀ _ hd hsz hib hsize halign hkind _ hc hty =>
     rw [objDefs_eq] at hd
     rw [hd] at h
     cases hu : L.units[u]? with
@@ -198,7 +200,7 @@ theorem startObj_block {L : Linked} {u : Nat} {s : Sym} {n : Nat} {bs : List ABy
       subst hn₀
       rw [plainOf_initBytes L u₀ hp] at hib
       cases hib
-      exact ⟨hsize, hc⟩
+      exact ⟨hsize, hc, g, hd, halign, hkind, hty⟩
 
 /-- nauty.c's internal symbol `x`. -/
 abbrev sNauty (x : String) : Sym := ⟨some 0, x⟩
