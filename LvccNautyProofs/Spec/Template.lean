@@ -62,24 +62,26 @@ def SilentSpec (L : Linked) (E : EnvSpec) (u : Nat) (d : FunctionDecl) (b : Func
       Post args m r (m₂.freeAll k.scopes) → Exec L E log Q (.ret r k a' stk m₂)) →
     Exec L E log Q (entryState L u d b m args stk)
 
-/-- **An open specification** (module documentation), with the trace
-invariant `P` and the waiting states `W`. -/
-def OpenSpec (L : Linked) (E : EnvSpec) (P : List Event → Prop) (W : State × List Event → Prop)
+/-- **An open specification** (module documentation), with the invariant `I`
+of states and traces (v6b: a trace part and a state part such as stdout's
+bytes kept) and the waiting states `W`. -/
+def OpenSpec (L : Linked) (E : EnvSpec) (I : State × List Event → Prop) (W : State × List Event → Prop)
     (u : Nat) (d : FunctionDecl) (b : FunctionBody)
     (Pre : List Event → List Val → Mem → Prop) (Post : List Event → List Val → Mem → Val → List Event → Mem → Prop) :
     Prop :=
   ∀ (log : List Event) (Q : State × List Event → Prop) (m : Mem) (stk : List Frame) (args : List Val),
-    P log → MemOK m → Pre log args m →
-    (∀ (k : Cont) (m₂ : Mem) (a' : Act) (r : Val) (log' : List Event), P log' → a'.fn = d →
+    I (entryState L u d b m args stk, log) → MemOK m → Pre log args m →
+    (∀ (k : Cont) (m₂ : Mem) (a' : Act) (r : Val) (log' : List Event), I (.ret r k a' stk m₂, log') → a'.fn = d →
       MemOK (m₂.freeAll k.scopes) → Post log args m r log' (m₂.freeAll k.scopes) →
-      Reach (openLTS L E) (fun c => P c.2) W Q (.ret r k a' stk m₂, log')) →
-    Reach (openLTS L E) (fun c => P c.2) W Q (entryState L u d b m args stk, log)
+      Reach (openLTS L E) I W Q (.ret r k a' stk m₂, log')) →
+    Reach (openLTS L E) I W Q (entryState L u d b m args stk, log)
 
-/-- A silent specification is an open one, with the trace unchanged. -/
+/-- A silent specification is an open one, with the trace unchanged, for an
+invariant of the trace alone. -/
 theorem SilentSpec.open {L : Linked} {E : EnvSpec} {u : Nat} {d : FunctionDecl} {b : FunctionBody}
     {Pre : List Val → Mem → Prop} {Post : List Val → Mem → Val → Mem → Prop}
     (h : SilentSpec L E u d b Pre Post) (P : List Event → Prop) (W : State × List Event → Prop) :
-    OpenSpec L E P W u d b (fun _ => Pre) (fun log args m r log' M => log' = log ∧ Post args m r M) := by
+    OpenSpec L E (fun c => P c.2) W u d b (fun _ => Pre) (fun log args m r log' M => log' = log ∧ Post args m r M) := by
   intro log Q m stk args hP hm hpre hk
   let R : State → Prop := fun t => ∃ (k : Cont) (m₂ : Mem) (a' : Act) (r : Val), a'.fn = d ∧
     MemOK (m₂.freeAll k.scopes) ∧ Post args m r (m₂.freeAll k.scopes) ∧ t = .ret r k a' stk m₂

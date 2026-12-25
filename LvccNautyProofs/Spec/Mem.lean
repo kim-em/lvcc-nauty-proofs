@@ -17,13 +17,23 @@ namespace LvccNautyProofs.Spec
 
 open VerifiedCC VerifiedCC.C VerifiedCC.C.Mem VerifiedCC.Logic Hex.GraphIso.Nauty
 
+/-- The block is placed at a multiple of `al`: by its recorded alignment
+(statics, locals) or its revealed address (`malloc`'s, 16-aligned). A copy of
+VerifiedCCLogic's `BlkAligned` (branch heap-align), to become an abbrev of it. -/
+def BlkAligned (blk : Block) (al : Nat) : Prop := al ∣ blk.align ∨ ∃ a, blk.addr = some a ∧ al ∣ a
+
 /-- Block `b` is a live object block of at least `sz` bytes. -/
 def LiveObj (m : Mem) (b : BlockId) (sz : Nat) : Prop :=
   ∃ blk, m.blocks b = some blk ∧ blk.alive = true ∧ blk.isObject = true ∧ sz ≤ blk.size
 
+/-- A live object of at least `sz` bytes placed at a multiple of `al`: room
+for `al`-byte cells (v6b; `malloc`'s blocks are 16-aligned). -/
+def LiveAt (m : Mem) (b : BlockId) (sz al : Nat) : Prop :=
+  ∃ blk, m.blocks b = some blk ∧ blk.alive = true ∧ blk.isObject = true ∧ sz ≤ blk.size ∧ BlkAligned blk al
+
 /-- Cells of `w` bytes, signed `sg`, aligned `w`, from offset `off` of `b`, hold `cs`. -/
 def CellsAt (m : Mem) (b : BlockId) (off w : Nat) (sg : Bool) (cs : List Int) : Prop :=
-  LiveObj m b (off + w * cs.length) ∧ ∀ i (h : i < cs.length), cellValAt m b (off + w * i) w sg w = some cs[i]
+  LiveAt m b (off + w * cs.length) w ∧ ∀ i (h : i < cs.length), cellValAt m b (off + w * i) w sg w = some cs[i]
 
 /-- `int` cells. -/
 abbrev IntsAt (m : Mem) (b : BlockId) (off : Nat) (cs : List Int) : Prop := CellsAt m b off 4 true cs
@@ -69,6 +79,6 @@ call when `need ≤ cap`. -/
 def DynAt (m : Mem) (bp bsz : BlockId) (w : Nat) (st : Option (BlockId × Nat)) : Prop :=
   match st with
   | none => ULongAt m bsz 0 0
-  | some (blk, cap) => 0 < cap ∧ ULongAt m bsz 0 cap ∧ PtrAt m bp 0 (.blk blk 0 .whole) ∧ LiveObj m blk (w * cap)
+  | some (blk, cap) => 0 < cap ∧ ULongAt m bsz 0 cap ∧ PtrAt m bp 0 (.blk blk 0 .whole) ∧ LiveAt m blk (w * cap) w
 
 end LvccNautyProofs.Spec

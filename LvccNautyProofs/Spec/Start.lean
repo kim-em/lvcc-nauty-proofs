@@ -57,7 +57,7 @@ def DispatchGraphAt (m : Mem) (b : BlockId) : Prop :=
 `mininvarlevel` 92, `maxinvarlevel` 96, `invararg` 100, `dispatch` 104,
 `schreier` 112, `extra_options` 120; 128 bytes (the initialiser's `flat`). -/
 def CanonOpts (m : Mem) (b : BlockId) : Prop :=
-  LiveObj m b 128 ∧
+  LiveAt m b 128 8 ∧
   IntAt m b 0 1 ∧ IntAt m b 4 0 ∧ IntAt m b 8 0 ∧ IntAt m b 12 0 ∧ IntAt m b 16 1 ∧ IntAt m b 20 0 ∧
     IntAt m b 24 78 ∧
   NullAt m b 32 ∧ NullAt m b 40 ∧ NullAt m b 48 ∧ NullAt m b 56 ∧ NullAt m b 64 ∧ NullAt m b 72 ∧ NullAt m b 80 ∧
@@ -88,14 +88,14 @@ variable (E : EnvSpec)
 options (`bopt`, `CanonOpts`), from the statics' startup values
 (`StartStatics`): the canonical labelling into `lab`, the canonical graph into
 `h`, `stats.errstatus = 0`. Open: it allocates. -/
-def DensenautySpec (P : List Event → Prop) (W : State × List Event → Prop)
+def DensenautySpec (I : State × List Event → Prop) (W : State × List Event → Prop)
     (n : Nat) (G : TrackerTheorems.Graphs.Graph n) (bg bl bpt bo bopt bst bh : BlockId) : Prop :=
-  OpenSpec L E P W uNaugraph (fd uNaugraph "densenauty") (fb uNaugraph "densenauty")
+  OpenSpec L E I W uNaugraph (fd uNaugraph "densenauty") (fb uNaugraph "densenauty")
     (fun _ args m => AllTables S m ∧ args = [pb bg, pb bl, pb bpt, pb bo, pb bopt, pb bst, iv (mw n), iv n, pb bh] ∧
       1 ≤ n ∧ n ≤ nMax ∧ (∀ i : Fin n, WordsAt m bg (8 * TrackerTheorems.Graphs.words n * i.val) (row G i)) ∧
       StartStatics S m n ∧ ArgsApart S [bg, bl, bpt, bo, bopt, bst, bh] ∧ CanonOpts S m bopt ∧
-      LiveObj m bl (4 * n) ∧ LiveObj m bpt (4 * n) ∧ LiveObj m bo (4 * n) ∧ LiveObj m bst 88 ∧
-      LiveObj m bh (8 * TrackerTheorems.Graphs.words n * n))
+      LiveAt m bl (4 * n) 4 ∧ LiveAt m bpt (4 * n) 4 ∧ LiveAt m bo (4 * n) 4 ∧ LiveAt m bst 88 8 ∧
+      LiveAt m bh (8 * TrackerTheorems.Graphs.words n * n) 8)
     (fun log _ m _ log' M => (∃ evs, log' = log ++ evs ∧ Quiet evs) ∧ ∃ (h : 0 < n),
       let res := run n (rowsOf ((toHex G).singleColor h)) (List.range n).toArray [n - 1]
       NatsAt M bl 0 res.canonlab ∧ RowsAt M n bh 0 res.canong ∧ IntAt M bst (stOff "errstatus") 0 ∧

@@ -163,7 +163,7 @@ structure NautyState {L : Linked} (S : NautyLink L) (m : Mem) (H : Heap) (inf : 
   canonlab : PtrAt m (S.blk 0 "canonlab") 0 (.blk H.canonlab 0 .whole) ∧ NatsAt m H.canonlab 0 st.canonlab
   /-- `workperm`'s room only: `doref` hands it to `refine` as scratch, and
   processnode's scatter (nauty.c:935, 961) writes it whole before each read. -/
-  workperm : PtrAt m (S.blk 0 "workperm") 0 (.blk H.workperm 0 .whole) ∧ LiveObj m H.workperm (4 * n)
+  workperm : PtrAt m (S.blk 0 "workperm") 0 (.blk H.workperm 0 .whole) ∧ LiveAt m H.workperm (4 * n) 4
   store : PtrAt m (S.blk 0 "workspace") 0 (.blk H.work 0 .whole) ∧
     PtrAt m (S.blk 0 "worktop") 0 (.blk H.work (8 * 2 * TrackerTheorems.Graphs.words n * st.wsCap) .whole) ∧
     PtrAt m (S.blk 0 "fmptr") 0 (.blk H.work (8 * 2 * TrackerTheorems.Graphs.words n * st.autos.size) .whole) ∧
@@ -197,6 +197,6 @@ structure NautyState {L : Linked} (S : NautyLink L) (m : Mem) (H : Heap) (inf : 
   options : OptionsAt S m
   /-- The `tcnode` chain: each level's node block and `tcell` block live, the
   cell of room for `words n` words (its contents are each level's own). -/
-  tcells : ∀ p ∈ H.tcells, LiveObj m p.1 16 ∧ LiveObj m p.2 (8 * TrackerTheorems.Graphs.words n)
+  tcells : ∀ p ∈ H.tcells, LiveAt m p.1 16 8 ∧ LiveAt m p.2 (8 * TrackerTheorems.Graphs.words n) 8
 
 end LvccNautyProofs.Spec
