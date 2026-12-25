@@ -1,0 +1,31 @@
+lvcc-nauty-proofs
+Copyright 2026 Lean FRO, LLC
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The documentation comments of this repository quote short excerpts of the
+source of nauty 2.9.3 (https://users.cecs.anu.edu.au/~bdm/nauty/), from
+nauty.c, nautil.c, naugraph.c and nauty.h, with their line numbers. No
+source file of nauty is included; the programs the proofs are about are
+lean-verified-c-compiler's parse trees of them, a dependency (see that
+repository's NOTICE). Those files are in category A of the release's
+COPYRIGHT file:
+
+  nauty and Traces
+  A. All files not listed as B-G below, copyright Brendan McKay (1984-)
+
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this software except in compliance with the License.
+  A copy of the License is included in the package and can also
+  be viewed at
+
+      https://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+
+The release has no NOTICE file. The Apache License 2.0 text is this
+repository's LICENSE.
