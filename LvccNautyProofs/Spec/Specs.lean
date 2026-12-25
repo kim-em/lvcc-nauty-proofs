@@ -389,7 +389,9 @@ The recursion's measure is `fuel` (Hex's `node` gives each child `fuel - 1`).
 `tcnode_parent` is `parentNode H level`. The return value is the exit's level,
 `needshortprune` its flag; the `tcnode` chain may grow (`H'`), and so may
 what is written (`H'.dfn`, v7: `DefinedRet` holds on return, on the path
-too, the first leaf being installed). The frame is
+too, the first leaf being installed). v12: `H.dfn.mults`, the
+`MULTIPLY`s run (693), stays at most `n - level`, and is 0 on the first
+path's way down (State, *The group size*). The frame is
 `nodeFrame H level`: the ancestors' `tcell`s are kept. -/
 def NodeSpec (first : Bool) (n inf : Nat) (ctx : Ctx n) (st : Search n) (H : Heap) (level numcells fuel : Nat)
     (d : Dyns) : Prop :=
@@ -401,10 +403,11 @@ def NodeSpec (first : Bool) (n inf : Nat) (ctx : Ctx n) (st : Search n) (H : Hea
       NautyState S m H inf ctx st ∧
       HeapApart S H ∧ DynApart S n d H ∧ IntAt m (S.blk uNauty "needshortprune") 0 0 ∧
       SearchInv first ctx level numcells fuel st ∧ DefinedInv first ctx level H.dfn st ∧
+      H.dfn.mults + level ≤ n ∧ (first = true → H.dfn.mults = 0) ∧
       (node first ctx inf 100 fuel level numcells st).1 ≠ .fuel)
     (fun d' _ m r M => let res := node first ctx inf 100 fuel level numcells st
       ∃ H' : Heap, { H' with tcells := H.tcells, dfn := H.dfn } = H ∧ H.tcells <+: H'.tcells ∧
-        DefinedRet ctx level H'.dfn res.2 ∧ NautyState S M H' inf ctx res.2 ∧
+        DefinedRet ctx level H'.dfn res.2 ∧ H'.dfn.mults + level ≤ n ∧ NautyState S M H' inf ctx res.2 ∧
         HeapApart S H' ∧ DynApart S n d' H' ∧
         r = iv (exitLevel level res.1) ∧
         IntAt M (S.blk uNauty "needshortprune") 0 (match res.1 with | .unwind _ true => 1 | _ => 0) ∧
@@ -442,13 +445,13 @@ def ProcessnodeSpec (n inf : Nat) (ctx : Ctx n) (st : Search n) (H : Heap) (leve
 /-- `firstterminal`, v5: the five array sizes it relies on (the
 copies over `n` and `level + 1` entries), and the frame without the chain.
 v7: called after 594 and 616 at `level` on the first path, it writes
-`Defined.leafAt level`. -/
+`Defined.leafAt level`. v12: no `MULTIPLY` has run (`H.dfn.mults = 0`). -/
 def FirstterminalSpec (n inf : Nat) (ctx : Ctx n) (st : Search n) (H : Heap) (level : Nat) (d : Dyns) : Prop :=
   ASpecD S E I W uNauty (fd uNauty "firstterminal") (fb uNauty "firstterminal") n d
     (fun args m => AllTables S m ∧ ArgsAre m args [pb H.lab, iv level] ∧ n ≤ nMax ∧ inf = n + 2 ∧ level ≤ n ∧
       st.lab.size = n ∧ st.firstlab.size = n ∧ st.canonlab.size = n ∧ st.firstcode.size = n + 2 ∧
       st.canoncode.size = n + 2 ∧ n < st.firsttc.size ∧
-      H.dfn.leaf = false ∧ H.dfn.firstcode = level + 1 ∧ H.dfn.firsttc = level + 1 ∧
+      H.dfn.leaf = false ∧ H.dfn.firstcode = level + 1 ∧ H.dfn.firsttc = level + 1 ∧ H.dfn.mults = 0 ∧
       NautyState S m H inf ctx st ∧ HeapApart S H ∧ DynApart S n d H)
     (fun d' _ m _ M => NautyState S M { H with dfn := Defined.leafAt level } inf ctx (firstterminal level st) ∧ DynApart S n d' H ∧
       ChangesOnly m M (dynBlocks S n d ++ heapCore H ++ staticBlocks S))

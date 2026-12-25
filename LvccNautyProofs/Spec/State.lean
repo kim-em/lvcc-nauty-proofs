@@ -26,6 +26,7 @@ to (the ghost record `H`) hold each field of `st`.
 | `samerows` … `stabvertex` | the `int` statics of the same names |
 | `numnodes`, `tctotal`, `canupdates`, `numbadleaves` | `stats->`, `unsigned long`, mod `2^64` |
 | `numorbits`, `numgenerators`, `maxlevel` | `stats->`, `int` (`maxlevel` once `H.dfn.leaf`) |
+| none (v12) | `stats->grpsize1` (some `double`), `stats->grpsize2` (`int`, `0 ≤ · ≤ 10 * H.dfn.mults`) |
 | `order`, `genTrace`, `emitted` | none (HexGraphIso's own traces) |
 
 `statsblk` on x86-64: `grpsize1` 0 (double), `grpsize2` 8, `numorbits` 12,
@@ -57,6 +58,26 @@ holds them only where the C has written them, recorded in the ghost
   `samerows .. n-1` (954, 511), and `samerows` is 0 until the first call
   (static 0, then 880). `testcanlab` (957) and canonio's output read the rows
   only after an `updatecan`. Rows `i < samerows` are held; no ghost is needed.
+
+## The group size (v12)
+
+`stats->grpsize1` (`double`) and `stats->grpsize2` (`int`) hold the group
+order as `grpsize1 * 10^grpsize2`. Nothing the search returns or the
+output reads depends on them, and Hex has no counterpart. They are held
+only so that each `MULTIPLY(grpsize1, grpsize2, index)` (nauty.c:693,
+nauty.h:1147: `if ((s1 *= i) >= 1e10) {s1 /= 1e10; s2 += 10;}`) is
+defined: `grpsize1` holds some `double`, so its load is defined, and
+`grpsize2` lies in `[0, 10 * H.dfn.mults]`, where `H.dfn.mults` counts the
+`MULTIPLY`s run so far. A `MULTIPLY` runs once per first-path level, while
+the first path unwinds, so `H.dfn.mults + level ≤ n` at a node call and at
+its return (`NodeSpec`), and `grpsize2 += 10` stays below
+`10 * n ≤ 10 * 2^23 < 2^31`. nauty() sets them to `1.0` and `0` (469-470)
+before the search. The only other `MULTIPLY` in nauty.c is in
+`extra_level` (1217), a user-hook API that the harness never calls on the
+dense path. A `.flt .f64` store writes plain integer bytes
+(`encode (.flt .f64)`, VerifiedCCSpec/C/Mem.lean:1119), so `DoubleAt`
+survives the stores of `MULTIPLY`, and a `.flt .f64` load of such bytes is
+defined (`Decode.flt`, Mem.lean:1083-1084).
 -/
 
 namespace LvccNautyProofs.Spec
@@ -75,6 +96,9 @@ structure Defined where
   firsttc : Nat := 1
   /-- `canoncode[i]` is held for `1 ≤ i < canoncode` (787, 884-885, 1023). -/
   canoncode : Nat := 1
+  /-- How many `MULTIPLY`s (nauty.c:693) have run: `stats->grpsize2 ≤ 10 * mults`
+  (v12; module documentation). `firstterminal` runs before the first one. -/
+  mults : Nat := 0
 deriving DecidableEq
 
 /-- `firstterminal` at `level` (nauty.c:867-888): everything it writes. -/
@@ -278,6 +302,10 @@ structure NautyState {L : Linked} (S : NautyLink L) (m : Mem) (H : Heap) (inf : 
   numgenerators : IntAt m H.stats (stOff "numgenerators") st.numgenerators
   /-- Written first by `firstterminal` (871). -/
   maxlevel : H.dfn.leaf = true → IntAt m H.stats (stOff "maxlevel") st.maxlevel
+  /-- The group size (v12; module documentation): `grpsize1` some `double`,
+  `grpsize2` between 0 and `10 * H.dfn.mults`. -/
+  grpsize : (∃ x, DoubleAt m H.stats (stOff "grpsize1") x) ∧
+    ∃ k : Nat, k ≤ 10 * H.dfn.mults ∧ IntAt m H.stats (stOff "grpsize2") k
   /-- No one asks the search to stop (nautil.c:95; only dreadnaut writes it).
   The volatile reads at nauty.c:640 and 751 see the modelled memory. -/
   kill : VolIntAt m (S.blk 0 "nauty_kill_request") 0 0

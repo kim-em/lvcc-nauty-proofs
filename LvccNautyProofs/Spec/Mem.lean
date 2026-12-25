@@ -56,6 +56,14 @@ abbrev WordsAt (m : Mem) (b : BlockId) (off : Nat) (ws : List (BitVec 64)) : Pro
 abbrev IntAt (m : Mem) (b : BlockId) (off : Nat) (v : Int) : Prop := IntsAt m b off [v]
 /-- One unsigned 8-byte cell (`unsigned long`, `size_t`). -/
 abbrev ULongAt (m : Mem) (b : BlockId) (off : Nat) (v : Nat) : Prop := CellsAt m b off 8 false [(v : Int)]
+/-- **A `double` cell holding the bits `x`** (v12): eight integer bytes,
+aligned to 8, in a live, non-volatile object block. A `double` read of
+them (`Decode.flt`, chunk `.flt .f64`) decodes any such bytes, to
+`fltOfBytes .f64`, so the load is defined; a `double` store
+(`encode (.flt .f64)`) leaves such bytes. The same bytes as `ULongAt m b
+off x.toNat`. -/
+abbrev DoubleAt (m : Mem) (b : BlockId) (off : Nat) (x : BitVec 64) : Prop :=
+  CellsAt m b off 8 false [(x.toNat : Int)]
 /-- A pointer cell. -/
 def PtrAt (m : Mem) (b : BlockId) (off : Nat) (p : Ptr) : Prop := ptrCellAt m b off 8 = some p
 

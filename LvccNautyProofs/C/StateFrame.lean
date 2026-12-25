@@ -278,6 +278,8 @@ theorem NautyState.frameRecover {m M : Mem} {H : Heap} {inf n : Nat} {ctx : Hex.
       orbits := ⟨hP _ _ _ _ (hS "orbits" (by decide) (by decide)) hs.orbits.1,
         NatsAt.frame hF (hX _ (by simp) n3) hs.orbits.2⟩
       stats := hP _ _ _ _ (hS "stats" (by decide) (by decide)) hs.stats
+      grpsize := ⟨let ⟨x, hx⟩ := hs.grpsize.1; ⟨x, CellsAt.frame hF (hX _ (by simp) n5) hx⟩,
+        let ⟨k, hk, hi⟩ := hs.grpsize.2; ⟨k, hk, CellsAt.frame hF (hX _ (by simp) n5) hi⟩⟩
       lab := NatsAt.frame hF (hX _ (by simp) n2) hs.lab
       ptn := hp
       active := ⟨hP _ _ _ _ (hS "active" (by decide) (by decide)) hs.active.1,
