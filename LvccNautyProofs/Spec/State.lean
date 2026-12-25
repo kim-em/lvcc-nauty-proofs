@@ -188,7 +188,7 @@ structure NautyState {L : Linked} (S : NautyLink L) (m : Mem) (H : Heap) (inf : 
   maxlevel : IntAt m H.stats (stOff "maxlevel") st.maxlevel
   /-- No one asks the search to stop (nautil.c:95; only dreadnaut writes it).
   The volatile reads at nauty.c:640 and 751 see the modelled memory. -/
-  kill : IntAt m (S.blk 0 "nauty_kill_request") 0 0
+  kill : VolIntAt m (S.blk 0 "nauty_kill_request") 0 0
   /-- The `tcnode` chain's links (nauty.c:568-583). -/
   chain : ChainAt S m H.tcells
   /-- The dispatch copy the search calls through. -/

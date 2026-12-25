@@ -35,6 +35,15 @@ def LiveAt (m : Mem) (b : BlockId) (sz al : Nat) : Prop :=
 def CellsAt (m : Mem) (b : BlockId) (off w : Nat) (sg : Bool) (cs : List Int) : Prop :=
   LiveAt m b (off + w * cs.length) w ∧ ∀ i (h : i < cs.length), cellValAt m b (off + w * i) w sg w = some cs[i]
 
+/-- **The `int` of a volatile object** at offset `off` of `b` is `v` (v6i): the
+bytes a volatile read decodes (`VolStep.load`'s `Mem.LoadV`), in a live
+object with room for the cell, aligned to 4. Unlike `IntsAt` it does not
+ask `ReadOK`'s `blockVolFree`, which a volatile object's block never meets
+(`nauty_kill_request`, nautil.c:95, is `volatile int`). -/
+def VolIntAt (m : Mem) (b : BlockId) (off : Nat) (v : Int) : Prop :=
+  LiveAt m b (off + 4) 4 ∧ 4 ∣ off ∧
+    ∃ blk, m.blocks b = some blk ∧ (intsOf (Mem.getBytes blk off 4)).map (intOfBytes true) = some v
+
 /-- `int` cells. -/
 abbrev IntsAt (m : Mem) (b : BlockId) (off : Nat) (cs : List Int) : Prop := CellsAt m b off 4 true cs
 /-- `short` cells. -/
