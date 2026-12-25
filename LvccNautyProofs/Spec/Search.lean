@@ -25,6 +25,14 @@ def offMid {n : Nat} (ctx : Ctx n) (level numcells : Nat) (st : Search n) : Nat 
   let (nc, code, s) := visit ctx level numcells st
   (nc, (chooseTarget false ctx 100 level nc (compareCodes level code s)).2.2.2)
 
+/-- Simple bounds every reachable node call keeps (WP4 proves preservation):
+`newlevel ≥ 0` at nauty.c:1051-1052, `maketargetcell`'s hint, and the sizes
+the C indexes at `level`, `level + 1` and `tv`. -/
+def SearchBounds {n : Nat} (first : Bool) (st : Search n) : Prop :=
+  1 ≤ st.noncheaplevel ∧ (first = false → 1 ≤ st.allsamelevel) ∧ st.orbits.size = n ∧
+  st.firstcode.size = n + 2 ∧ st.canoncode.size = n + 2 ∧ st.firsttc.size = n + 2 ∧
+  ∀ i, i < n + 2 → -1 ≤ st.firsttc[i]! ∧ st.firsttc[i]! < n
+
 /-- **The search invariant at a node call**, for `firstpathnode0`
 (`first`) or `othernode0`, at fuel `fuel`:
 
@@ -65,6 +73,6 @@ def SearchInv {n : Nat} (first : Bool) (ctx : Ctx n) (level numcells fuel : Nat)
   (∃ (k : Nat) (G : Colored n k), ctx = { g := rowsOf G } ∧
     if first then FirstPre G ctx level numcells st ∧ ∀ v, v < n → st.orbits[v]! = v
     else NodePre G ctx 100 level numcells st) ∧
-  st.numgenerators + st.numorbits ≤ n
+  st.numgenerators + st.numorbits ≤ n ∧ SearchBounds first st
 
 end LvccNautyProofs.Spec
