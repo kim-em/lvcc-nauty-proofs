@@ -309,7 +309,7 @@ def DorefSpec (n inf : Nat) (ctx : Ctx n) (lab ptn : Array Nat) (active : VSet n
 
 def CheapautomSpec (n inf : Nat) (ptn : Array Nat) (level : Nat) (bpt : BlockId) : Prop :=
   OSpec (L := L) E I W uNaugraph (fd uNaugraph "cheapautom") (fb uNaugraph "cheapautom")
-    (fun args m => AllTables S m ∧ args = [pb bpt, iv level, iv 0, iv n] ∧ n ≤ nMax ∧ PtnAt m inf bpt 0 ptn ∧ level < inf ∧
+    (fun args m => AllTables S m ∧ args = [pb bpt, iv level, iv 0, iv n] ∧ n ≤ nMax ∧ PtnAt m inf bpt 0 ptn ∧ level < inf ∧ inf ≤ n + 2 ∧
       PtnClosed n ptn level)
     (fun _ m r M => r = iv (ofBool (cheapautom ptn level n)) ∧ ChangesOnly m M [])
 

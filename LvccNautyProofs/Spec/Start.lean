@@ -13,7 +13,7 @@ still hold their startup values (the units' AST initialisers, `flat`):
 - every `DYNALLSTAT` size is 0: nauty.c's nine `*_sz` (`size_t`, `= 0`),
   nautil.c's `workperm_sz`, and naugraph.c's four, `dnwork_sz` among them.
   For units 1 and 2 this is `DynsAt S m n` with every entry `none`;
-- `nauty_kill_request` (nautil.c, `int`, external) is 0;
+- `nauty_kill_request` (nautil.c, `volatile int`, external) is 0 (`VolIntAt`);
 - `tcnode0.next` (nauty.c, offset 0) is `NULL`, and `alloc_m` (`int`) is 0;
 - `dispatch_graph` (naugraph.c, external, a `dispatchvec` of 11 pointers,
   8 bytes each) is `{isautom, testcanlab, updatecan, refine, refine1,
@@ -69,7 +69,7 @@ structure StartStatics (m : Mem) (n : Nat) : Prop where
   nautySz : ∀ a ∈ nautyDyns, ULongAt m (S.blk uNauty (a ++ "_sz")) 0 0
   dyns : DynsAt S m n Dyns.none
   dnwork : ULongAt m (S.blk uNaugraph "dnwork_sz") 0 0
-  kill : IntAt m (S.blk uNauty "nauty_kill_request") 0 0
+  kill : VolIntAt m (S.blk uNauty "nauty_kill_request") 0 0
   tcnode0 : NullAt m (S.blk uNauty "tcnode0") 0
   allocM : IntAt m (S.blk uNauty "alloc_m") 0 0
   dispatch : DispatchGraphAt S m (S.blk uNaugraph "dispatch_graph")
