@@ -167,9 +167,10 @@ def ASpec (u : Nat) (fd₀ : FunctionDecl) (fb₀ : FunctionBody) (n : Nat) (d :
     (Pre : List Val → Mem → Prop) (Post : List Val → Mem → Val → Mem → Prop) : Prop :=
   ASpecD S E I W u fd₀ fb₀ n d Pre fun _ => Post
 
-/-- **A storing specification** (v6b): an `OpenSpec` that leaves the trace
-alone, for a function with no external call that stores through its pointer
-arguments (so its steps must keep `I`'s state part: VCG's store rule). -/
+/-- **A specification with no external call** (v6b): an `OpenSpec` that leaves
+the trace alone. Every function without an external call has one (an `Exec`
+proof says nothing of the states a run passes, so a state-and-trace `I` needs
+the Reach layer: VCG PR3's `IKeep`). -/
 def OSpec (u : Nat) (fd₀ : FunctionDecl) (fb₀ : FunctionBody)
     (Pre : List Val → Mem → Prop) (Post : List Val → Mem → Val → Mem → Prop) : Prop :=
   OpenSpec L E I W u fd₀ fb₀ (fun _ args m => Pre args m) (fun log args m r log' M => log' = log ∧ Post args m r M)
@@ -189,6 +190,15 @@ def HeapApart (H : Heap) : Prop :=
 /-- No ghost heap block is a scratch array's. -/
 def DynApart (n : Nat) (d : Dyns) (H : Heap) : Prop :=
   ∀ b ∈ H.g :: heapBlocks H, b ∉ dynBlocks S n d
+
+/-- `nextelement` as an `OSpec` (v6b): `NextelementSpec`'s data and Post, in the
+Reach layer. The pilot's silent proof (`nextelementSpec`) is to be redone here. -/
+def NextelementOSpec (n : Nat) (ws : List (BitVec 64)) (s : VSet n) (pos : Int) (bs : BlockId) (off : Nat) :
+    Prop :=
+  OSpec (L := L) E I W uNautil (fd uNautil "nextelement") (fb uNautil "nextelement")
+    (fun args m => AllTables S m ∧ args = [.ptr (.blk bs off .whole), .int (TrackerTheorems.Graphs.words n), .int pos] ∧
+      Rep n ws s ∧ -1 ≤ pos ∧ pos < n ∧ n ≤ nMax ∧ LvccNautyProofs.C.SetBlk bs off ws m)
+    (fun _ m r M => r = .int (LvccNautyProofs.nextResult s (if pos < 0 then none else some pos.toNat)) ∧ ChangesOnly m M [])
 
 /-! ## WP1: nautil.c -/
 
@@ -285,7 +295,7 @@ def DorefSpec (n inf : Nat) (ctx : Ctx n) (lab ptn : Array Nat) (active : VSet n
 /-! ## WP3: naugraph.c -/
 
 def CheapautomSpec (n inf : Nat) (ptn : Array Nat) (level : Nat) (bpt : BlockId) : Prop :=
-  SilentSpec L E uNaugraph (fd uNaugraph "cheapautom") (fb uNaugraph "cheapautom")
+  OSpec (L := L) E I W uNaugraph (fd uNaugraph "cheapautom") (fb uNaugraph "cheapautom")
     (fun args m => AllTables S m ∧ args = [pb bpt, iv level, iv 0, iv n] ∧ n ≤ nMax ∧ PtnAt m inf bpt 0 ptn ∧ level < inf ∧
       PtnClosed n ptn level)
     (fun _ m r M => r = iv (ofBool (cheapautom ptn level n)) ∧ ChangesOnly m M [])
@@ -320,7 +330,7 @@ def MaketargetcellSpec (n inf : Nat) (ctx : Ctx n) (lab ptn : Array Nat) (level 
       ChangesOnly m M (dynBlocks S n d ++ [bt, bsz, bpos]))
 
 def IsautomSpec (n : Nat) (ctx : Ctx n) (perm : Array Nat) (bg bp : BlockId) : Prop :=
-  SilentSpec L E uNaugraph (fd uNaugraph "isautom") (fb uNaugraph "isautom")
+  OSpec (L := L) E I W uNaugraph (fd uNaugraph "isautom") (fb uNaugraph "isautom")
     (fun args m => AllTables S m ∧ args = [pb bg, pb bp, iv 0, iv (mw n), iv n] ∧ n ≤ nMax ∧ RowsAt m n bg 0 ctx.g ∧
       NatsAt m bp 0 perm ∧ IsPerm n perm)
     (fun _ m r M => r = iv (ofBool (isautom ctx perm)) ∧ ChangesOnly m M [])
@@ -350,7 +360,7 @@ def nautyVersionId : Int := 29300
 /-- `nautil_check(WORDSIZE, m, n, NAUTYVERSIONID)` (`f = "nautil_check"`, unit 1) and
 `naugraph_check` (unit 2): with the arguments nauty passes, it returns, changing nothing. -/
 def CheckSpec (u : Nat) (f : String) (n : Nat) : Prop :=
-  SilentSpec L E u (fd u f) (fb u f)
+  OSpec (L := L) E I W u (fd u f) (fb u f)
     (fun args m => AllTables S m ∧ args = [iv 64, iv (mw n), iv n, iv nautyVersionId] ∧ 1 ≤ n ∧ n ≤ nMax)
     (fun _ m _ M => ChangesOnly m M [])
 
