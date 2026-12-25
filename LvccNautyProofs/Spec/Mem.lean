@@ -59,6 +59,34 @@ abbrev ULongAt (m : Mem) (b : BlockId) (off : Nat) (v : Nat) : Prop := CellsAt m
 /-- A pointer cell. -/
 def PtrAt (m : Mem) (b : BlockId) (off : Nat) (p : Ptr) : Prop := ptrCellAt m b off 8 = some p
 
+/-- **`q` points to offset `off` of block `b`** (v8; PR3b's `HeapPtr`, with
+an offset): as memory interprets it (`Mem.norm`), or, at offset 0, as a
+`malloc` result still ambiguous with an exposed block `b₁` ending at its
+address (`.amb b₁ b i`, no choice recorded for `i`). A use in `[0, size)`
+resolves it to `b` (PR3b's access, arithmetic and comparison lemmas). A
+literal `.blk b off .whole` satisfies it (`Mem.norm` keeps it). -/
+def PtrTo (m : Mem) (q : Ptr) (b : BlockId) (off : Nat) : Prop :=
+  m.norm q = .blk b off .whole ∨ (off = 0 ∧ ∃ b₁ i, b₁ ≠ b ∧ q = .amb b₁ b i .whole ∧ m.choiceOf i = none)
+
+/-- **A pointer cell pointing to offset `off` of `b`** (v8): the cell holds
+some `q` with `PtrTo`. Every pointer that may come from `malloc` is held so:
+a store keeps an ambiguous result's own fragments. -/
+def PtrToAt (m : Mem) (slot : BlockId) (o : Nat) (b : BlockId) (off : Nat) : Prop :=
+  ∃ q, ptrCellAt m slot o 8 = some q ∧ PtrTo m q b off
+
+/-- **An argument matching its template** (v8): a template pointer
+`.blk b off .whole` admits any `q` with `PtrTo`; every other value itself. -/
+def ArgIs (m : Mem) (v t : Val) : Prop :=
+  match t with
+  | .ptr (.blk b off .whole) => ∃ q, v = .ptr q ∧ PtrTo m q b off
+  | t => v = t
+
+/-- **The arguments match the templates**, one by one (v8). -/
+def ArgsAre (m : Mem) : List Val → List Val → Prop
+  | [], [] => True
+  | a :: as, t :: ts => ArgIs m a t ∧ ArgsAre m as ts
+  | _, _ => False
+
 /-- A set of `words n` words at `b + off`, representing `s`. -/
 def SetAt (m : Mem) (n : Nat) (b : BlockId) (off : Nat) (s : VSet n) : Prop :=
   ∃ ws, WordsAt m b off ws ∧ Rep n ws s
@@ -88,6 +116,6 @@ call when `need ≤ cap`. -/
 def DynAt (m : Mem) (bp bsz : BlockId) (w : Nat) (st : Option (BlockId × Nat)) : Prop :=
   match st with
   | none => ULongAt m bsz 0 0
-  | some (blk, cap) => 0 < cap ∧ ULongAt m bsz 0 cap ∧ PtrAt m bp 0 (.blk blk 0 .whole) ∧ LiveAt m blk (w * cap) w
+  | some (blk, cap) => 0 < cap ∧ ULongAt m bsz 0 cap ∧ PtrToAt m bp 0 blk 0 ∧ LiveAt m blk (w * cap) w
 
 end LvccNautyProofs.Spec
