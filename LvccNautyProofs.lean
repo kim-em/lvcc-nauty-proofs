@@ -9,3 +9,4 @@ import LvccNautyProofs.C.IncCmpV
 import LvccNautyProofs.C.NextBody
 import LvccNautyProofs.C.NextFacts
 import LvccNautyProofs.C.Nextelement
+import LvccNautyProofs.Model.Arrays
