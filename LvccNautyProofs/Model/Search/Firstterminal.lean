@@ -119,4 +119,99 @@ theorem firstterminal_model (level : Nat) (st : SearchState n κ) {fcs ccs labcs
         rw [hlen, show j - (level + 1) = (j - (level + 2)) + 1 by omega, List.getElem?_cons_succ,
           List.getElem?_drop, show level + 2 + (j - (level + 2)) = j by omega, hc.2 j hj']
 
+/-! ### The C copy loops' invariants
+
+nauty.c:876 and 883 copy `lab` into `firstlab` and `canonlab`, and 884 copies
+`firstcode` into `canoncode`, one cell per pass. After `i` passes the target
+holds the source's first `i` cells and its own from `i` (`cCopyPrefix`); a
+pass is one `List.set` (`cCopyPrefix_succ`); the source is a separate block,
+so it reads as before. -/
+
+/-- The target's cells after `i` passes of `for (j = 0; j < ..; ++j) dst[j] = src[j];`. -/
+def cCopyPrefix (src dst : List Int) (i : Nat) : List Int := src.take i ++ dst.drop i
+
+theorem cCopyPrefix_zero (src dst : List Int) : cCopyPrefix src dst 0 = dst := by simp [cCopyPrefix]
+
+theorem cCopyPrefix_length {src dst : List Int} {i : Nat} (hi : i ≤ src.length) :
+    (cCopyPrefix src dst i).length = max i dst.length := by
+  simp only [cCopyPrefix, List.length_append, List.length_take, List.length_drop]
+  omega
+
+/-- The full copy is the source. -/
+theorem cCopyPrefix_full {src dst : List Int} (h : dst.length = src.length) :
+    cCopyPrefix src dst src.length = src := by
+  simp [cCopyPrefix, ← h, List.take_of_length_le (Nat.le_of_eq h.symm)]
+
+/-- **A pass**: the next cell set to the source's. -/
+theorem cCopyPrefix_succ {src dst : List Int} {i : Nat} (hs : i < src.length) (hd : i < dst.length) :
+    cCopyPrefix src dst (i + 1) = (cCopyPrefix src dst i).set i src[i] := by
+  unfold cCopyPrefix
+  apply List.ext_getElem
+  · simp only [List.length_append, List.length_take, List.length_drop, List.length_set]
+    omega
+  · intro j h1 h2
+    simp only [List.length_append, List.length_take, List.length_drop, List.length_set] at h1 h2
+    rw [List.getElem_set]
+    by_cases hij : i = j
+    · subst hij
+      rw [if_pos rfl, List.getElem_append_left (by simp; omega), List.getElem_take]
+    · rw [if_neg hij]
+      by_cases hj : j < i
+      · rw [List.getElem_append_left (by simp; omega), List.getElem_append_left (by simp; omega),
+          List.getElem_take, List.getElem_take]
+      · rw [List.getElem_append_right (by simp; omega), List.getElem_append_right (by simp; omega),
+          List.getElem_drop, List.getElem_drop]
+        congr 1
+        simp only [List.length_take]
+        omega
+
+/-- The cell at the pass's index is still the target's own. -/
+theorem cCopyPrefix_get {src dst : List Int} {i : Nat} (hs : i ≤ src.length) (hd : i < dst.length) :
+    (cCopyPrefix src dst i)[i]'(by rw [cCopyPrefix_length hs]; omega) = dst[i] := by
+  rw [show (cCopyPrefix src dst i)[i]'(by rw [cCopyPrefix_length hs]; omega) =
+      (dst.drop i)[0]'(by simp; omega) from by
+    simp only [cCopyPrefix]
+    rw [List.getElem_append_right (by simp; omega)]
+    congr 1; simp; omega]
+  simp
+
+/-- **`canoncode` after 884-885**: `level + 1` passes copying `firstcode`,
+then the sentinel at `level + 1`. -/
+theorem cCopyPrefix_canoncode {level : Nat} {fcs ccs : List Int} (hf : level + 1 ≤ fcs.length)
+    (hc : level + 1 < ccs.length) :
+    (cCopyPrefix fcs ccs (level + 1)).set (level + 1) sentinelC = cCanoncode level fcs ccs := by
+  unfold cCopyPrefix cCanoncode
+  apply List.ext_getElem
+  · simp only [List.length_set, List.length_append, List.length_take, List.length_drop,
+      List.length_cons]
+    omega
+  · intro j h1 h2
+    simp only [List.length_set, List.length_append, List.length_take, List.length_drop] at h1
+    rw [List.getElem_set]
+    by_cases hij : level + 1 = j
+    · subst hij
+      rw [if_pos rfl, List.getElem_append_right (by simp; omega)]
+      simp only [List.length_take, show min (level + 1) fcs.length = level + 1 by omega, Nat.sub_self,
+        List.getElem_cons_zero]
+    · rw [if_neg hij]
+      by_cases hj : j < level + 1
+      · rw [List.getElem_append_left (by simp; omega), List.getElem_append_left (by simp; omega)]
+      · rw [List.getElem_append_right (by simp; omega), List.getElem_append_right (by simp; omega),
+          List.getElem_drop]
+        simp only [List.length_take, show min (level + 1) fcs.length = level + 1 by omega]
+        rw [List.getElem_cons, dif_neg (by omega), List.getElem_drop]
+        congr 1; omega
+
+/-- `cCanoncode` reads `firstcode` only below `level + 1`, so line 873's store
+does not change it. -/
+theorem cCanoncode_set (level : Nat) (fcs ccs : List Int) (v : Int) :
+    cCanoncode level (fcs.set (level + 1) v) ccs = cCanoncode level fcs ccs := by
+  simp only [cCanoncode]
+  congr 1
+  apply List.ext_getElem
+  · simp
+  · intro j h1 h2
+    simp only [List.length_take, List.length_set] at h1
+    rw [List.getElem_take, List.getElem_take, List.getElem_set, if_neg (by omega)]
+
 end LvccNautyProofs.Search
