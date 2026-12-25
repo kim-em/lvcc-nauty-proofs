@@ -208,7 +208,7 @@ Reach layer. The pilot's silent proof (`nextelementSpec`) is to be redone here. 
 def NextelementOSpec (n : Nat) (ws : List (BitVec 64)) (s : VSet n) (pos : Int) (bs : BlockId) (off : Nat) :
     Prop :=
   OSpec (L := L) E I W uNautil (fd uNautil "nextelement") (fb uNautil "nextelement")
-    (fun args m => AllTables S m ∧ args = [.ptr (.blk bs off .whole), .int (TrackerTheorems.Graphs.words n), .int pos] ∧
+    (fun args m => AllTables S m ∧ ArgsAre m args [.ptr (.blk bs off .whole), .int (TrackerTheorems.Graphs.words n), .int pos] ∧
       Rep n ws s ∧ -1 ≤ pos ∧ pos < n ∧ n ≤ nMax ∧ LvccNautyProofs.C.SetBlk bs off ws m)
     (fun _ m r M => r = .int (LvccNautyProofs.nextResult s (if pos < 0 then none else some pos.toNat)) ∧ ChangesOnly m M [])
 
@@ -216,20 +216,20 @@ def NextelementOSpec (n : Nat) (ws : List (BitVec 64)) (s : VSet n) (pos : Int) 
 
 def PermsetSpec (n : Nat) (s : VSet n) (perm : Array Nat) (b1 b2 bp : BlockId) : Prop :=
   OSpec (L := L) E I W uNautil (fd uNautil "permset") (fb uNautil "permset")
-    (fun args m => AllTables S m ∧ args = [pb b1, pb b2, iv (mw n), pb bp] ∧ n ≤ nMax ∧ SetAt m n b1 0 s ∧
+    (fun args m => AllTables S m ∧ ArgsAre m args [pb b1, pb b2, iv (mw n), pb bp] ∧ n ≤ nMax ∧ SetAt m n b1 0 s ∧
       NatsAt m bp 0 perm ∧ perm.size = n ∧ (∀ i (_h : i < n), perm[i]! < n) ∧
       LiveAt m b2 (8 * TrackerTheorems.Graphs.words n) 8 ∧ b2 ≠ b1 ∧ b2 ≠ bp)
     (fun _ m _ M => SetAt M n b2 0 (permImage s perm) ∧ ChangesOnly m M [b2])
 
 def OrbjoinSpec (n : Nat) (orbits map : Array Nat) (bo bm : BlockId) : Prop :=
   OSpec (L := L) E I W uNautil (fd uNautil "orbjoin") (fb uNautil "orbjoin")
-    (fun args m => AllTables S m ∧ args = [pb bo, pb bm, iv n] ∧ n ≤ nMax ∧ NatsAt m bo 0 orbits ∧ NatsAt m bm 0 map ∧
+    (fun args m => AllTables S m ∧ ArgsAre m args [pb bo, pb bm, iv n] ∧ n ≤ nMax ∧ NatsAt m bo 0 orbits ∧ NatsAt m bm 0 map ∧
       orbits.size = n ∧ map.size = n ∧ (∀ i (_h : i < n), orbits[i]! ≤ i ∧ map[i]! < n) ∧ bo ≠ bm)
     (fun _ m r M => r = iv (orbjoin orbits map n).2 ∧ NatsAt M bo 0 (orbjoin orbits map n).1 ∧ ChangesOnly m M [bo])
 
 def FmpermSpec (n : Nat) (perm : Array Nat) (bp bf bmcr : BlockId) (d : Dyns) : Prop :=
   ASpec S E I W uNautil (fd uNautil "fmperm") (fb uNautil "fmperm") n d
-    (fun args m => AllTables S m ∧ args = [pb bp, pb bf, pb bmcr, iv (mw n), iv n] ∧ n ≤ nMax ∧ NatsAt m bp 0 perm ∧
+    (fun args m => AllTables S m ∧ ArgsAre m args [pb bp, pb bf, pb bmcr, iv (mw n), iv n] ∧ n ≤ nMax ∧ NatsAt m bp 0 perm ∧
       IsPerm n perm ∧ LiveAt m bf (8 * TrackerTheorems.Graphs.words n) 8 ∧
       LiveAt m bmcr (8 * TrackerTheorems.Graphs.words n) 8 ∧ bf ≠ bmcr ∧ bf ≠ bp ∧ bmcr ≠ bp)
     (fun _ m _ M => SetAt M n bf 0 (fmperm perm n).1 ∧ SetAt M n bmcr 0 (fmperm perm n).2 ∧ ChangesOnly m M (dynBlocks S n d ++ [bf, bmcr]))
@@ -237,7 +237,7 @@ def FmpermSpec (n : Nat) (perm : Array Nat) (bp bf bmcr : BlockId) (d : Dyns) : 
 /-- `fix` and `mcr` may be inside the workspace block, at word offsets. -/
 def FmptnSpec (n inf : Nat) (lab ptn : Array Nat) (level : Nat) (bl bpt bw : BlockId) (ofix omcr : Nat) : Prop :=
   OSpec (L := L) E I W uNautil (fd uNautil "fmptn") (fb uNautil "fmptn")
-    (fun args m => AllTables S m ∧ args = [pb bl, pb bpt, iv level, .ptr (.blk bw ofix .whole), .ptr (.blk bw omcr .whole),
+    (fun args m => AllTables S m ∧ ArgsAre m args [pb bl, pb bpt, iv level, .ptr (.blk bw ofix .whole), .ptr (.blk bw omcr .whole),
         iv (mw n), iv n] ∧ n ≤ nMax ∧ NatsAt m bl 0 lab ∧ PtnAt m inf bpt 0 ptn ∧ level < inf ∧ inf ≤ n + 2 ∧ IsPerm n lab ∧ PtnClosed n ptn level ∧
       LiveAt m bw (max ofix omcr + 8 * TrackerTheorems.Graphs.words n) 8 ∧ bw ≠ bl ∧ bw ≠ bpt ∧
       (ofix + 8 * TrackerTheorems.Graphs.words n ≤ omcr ∨ omcr + 8 * TrackerTheorems.Graphs.words n ≤ ofix))
@@ -246,7 +246,7 @@ def FmptnSpec (n inf : Nat) (lab ptn : Array Nat) (level : Nat) (bl bpt bw : Blo
 
 def BreakoutSpec (n inf : Nat) (lab ptn : Array Nat) (level tc tv : Nat) (bl bpt ba : BlockId) : Prop :=
   OSpec (L := L) E I W uNautil (fd uNautil "breakout") (fb uNautil "breakout")
-    (fun args m => AllTables S m ∧ args = [pb bl, pb bpt, iv level, iv tc, iv tv, pb ba, iv (mw n)] ∧ n ≤ nMax ∧
+    (fun args m => AllTables S m ∧ ArgsAre m args [pb bl, pb bpt, iv level, iv tc, iv tv, pb ba, iv (mw n)] ∧ n ≤ nMax ∧
       NatsAt m bl 0 lab ∧ PtnAt m inf bpt 0 ptn ∧ level < inf ∧ inf ≤ n + 2 ∧ tc < n ∧ tv < n ∧ IsPerm n lab ∧
       ptn.size = n ∧ (∃ j, tc ≤ j ∧ j < n ∧ lab[j]! = tv) ∧
       LiveAt m ba (8 * TrackerTheorems.Graphs.words n) 8 ∧ bl ≠ bpt ∧ ba ≠ bl ∧ ba ≠ bpt)
@@ -257,14 +257,14 @@ def BreakoutSpec (n inf : Nat) (lab ptn : Array Nat) (level tc tv : Nat) (bl bpt
 /-- `set2` may be inside the workspace block (the last pair's `mcr`). -/
 def ShortpruneSpec (n : Nat) (s1 s2 : VSet n) (b1 b2 : BlockId) (o2 : Nat) : Prop :=
   OSpec (L := L) E I W uNautil (fd uNautil "shortprune") (fb uNautil "shortprune")
-    (fun args m => AllTables S m ∧ args = [pb b1, .ptr (.blk b2 o2 .whole), iv (mw n)] ∧ n ≤ nMax ∧ SetAt m n b1 0 s1 ∧
+    (fun args m => AllTables S m ∧ ArgsAre m args [pb b1, .ptr (.blk b2 o2 .whole), iv (mw n)] ∧ n ≤ nMax ∧ SetAt m n b1 0 s1 ∧
       SetAt m n b2 o2 s2 ∧ b1 ≠ b2)
     (fun _ m _ M => SetAt M n b1 0 (s1.inter s2) ∧ ChangesOnly m M [b1])
 
 def LongpruneSpec (n : Nat) (tcell fixedpts : VSet n) (autos : Array (VSet n × VSet n)) (bt bf bw : BlockId) :
     Prop :=
   OSpec (L := L) E I W uNautil (fd uNautil "longprune") (fb uNautil "longprune")
-    (fun args m => AllTables S m ∧ args = [pb bt, pb bf, pb bw, .ptr (.blk bw (8 * 2 * TrackerTheorems.Graphs.words n * autos.size) .whole),
+    (fun args m => AllTables S m ∧ ArgsAre m args [pb bt, pb bf, pb bw, .ptr (.blk bw (8 * 2 * TrackerTheorems.Graphs.words n * autos.size) .whole),
         iv (mw n)] ∧ n ≤ nMax ∧ SetAt m n bt 0 tcell ∧ SetAt m n bf 0 fixedpts ∧ StoreAt m n bw autos ∧
       autos.size ≤ 500 ∧ bt ≠ bf ∧ bt ≠ bw)
     (fun _ m _ M => SetAt M n bt 0 (longprune tcell fixedpts autos) ∧ ChangesOnly m M [bt, bf])
@@ -280,7 +280,7 @@ and 478-479 (settled). -/
 def RefineSpec (f : String) (n inf : Nat) (ctx : Ctx n) (lab ptn : Array Nat) (active : VSet n) (level numcells : Nat)
     (bg bl bpt bn bc ba bcode : BlockId) (d : Dyns) : Prop :=
   ASpec S E I W uNaugraph (fd uNaugraph f) (fb uNaugraph f) n d
-    (fun args m => AllTables S m ∧ args = [pb bg, pb bl, pb bpt, iv level, pb bn, pb bc, pb ba, pb bcode, iv (mw n), iv n] ∧
+    (fun args m => AllTables S m ∧ ArgsAre m args [pb bg, pb bl, pb bpt, iv level, pb bn, pb bc, pb ba, pb bcode, iv (mw n), iv n] ∧
       n ≤ nMax ∧ (f = "refine1" → n ≤ 64) ∧ RowsAt m n bg 0 ctx.g ∧ NatsAt m bl 0 lab ∧ PtnAt m inf bpt 0 ptn ∧
       SetAt m n ba 0 active ∧ IntAt m bn 0 numcells ∧ LiveAt m bc (4 * n) 4 ∧ LiveAt m bcode 4 4 ∧
       level < inf ∧ inf ≤ n + 2 ∧ IsPerm n lab ∧ PtnClosed n ptn level ∧ [bl, bpt, bn, bc, ba, bcode].Nodup ∧ bg ∉ [bl, bpt, bn, bc, ba, bcode])
@@ -294,7 +294,7 @@ is 0 (nautil.c:542-543). -/
 def DorefSpec (n inf : Nat) (ctx : Ctx n) (lab ptn : Array Nat) (active : VSet n) (level numcells : Nat)
     (bg bl bpt bn bq binv ba bcode bref : BlockId) (d : Dyns) : Prop :=
   ASpec S E I W uNautil (fd uNautil "doref") (fb uNautil "doref") n d
-    (fun args m => AllTables S m ∧ (∃ mi ma ia : Int, args = [pb bg, pb bl, pb bpt, iv level, pb bn, pb bq, pb binv, pb ba,
+    (fun args m => AllTables S m ∧ (∃ mi ma ia : Int, ArgsAre m args [pb bg, pb bl, pb bpt, iv level, pb bn, pb bq, pb binv, pb ba,
         pb bcode, pb bref, .ptr (.addr 0), iv mi, iv ma, iv ia, iv 0, iv (mw n), iv n]) ∧ n ≤ nMax ∧
       RowsAt m n bg 0 ctx.g ∧ NatsAt m bl 0 lab ∧ PtnAt m inf bpt 0 ptn ∧
       SetAt m n ba 0 active ∧ IntAt m bn 0 numcells ∧ LiveAt m bq 4 4 ∧ LiveAt m binv (4 * n) 4 ∧
@@ -309,13 +309,13 @@ def DorefSpec (n inf : Nat) (ctx : Ctx n) (lab ptn : Array Nat) (active : VSet n
 
 def CheapautomSpec (n inf : Nat) (ptn : Array Nat) (level : Nat) (bpt : BlockId) : Prop :=
   OSpec (L := L) E I W uNaugraph (fd uNaugraph "cheapautom") (fb uNaugraph "cheapautom")
-    (fun args m => AllTables S m ∧ args = [pb bpt, iv level, iv 0, iv n] ∧ n ≤ nMax ∧ PtnAt m inf bpt 0 ptn ∧ level < inf ∧ inf ≤ n + 2 ∧
+    (fun args m => AllTables S m ∧ ArgsAre m args [pb bpt, iv level, iv 0, iv n] ∧ n ≤ nMax ∧ PtnAt m inf bpt 0 ptn ∧ level < inf ∧ inf ≤ n + 2 ∧
       PtnClosed n ptn level)
     (fun _ m r M => r = iv (ofBool (cheapautom ptn level n)) ∧ ChangesOnly m M [])
 
 def BestcellSpec (n inf : Nat) (ctx : Ctx n) (lab ptn : Array Nat) (level : Nat) (bg bl bpt : BlockId) (d : Dyns) : Prop :=
   ASpec S E I W uNaugraph (fd uNaugraph "bestcell") (fb uNaugraph "bestcell") n d
-    (fun args m => AllTables S m ∧ args = [pb bg, pb bl, pb bpt, iv level, iv 100, iv (mw n), iv n] ∧ n ≤ nMax ∧
+    (fun args m => AllTables S m ∧ ArgsAre m args [pb bg, pb bl, pb bpt, iv level, iv 100, iv (mw n), iv n] ∧ n ≤ nMax ∧
       RowsAt m n bg 0 ctx.g ∧ NatsAt m bl 0 lab ∧ PtnAt m inf bpt 0 ptn ∧ level < inf ∧ inf ≤ n + 2 ∧ IsPerm n lab ∧
       PtnClosed n ptn level)
     (fun _ m r M => r = iv (bestcell ctx lab ptn level) ∧ ChangesOnly m M (dynBlocks S n d ++ []))
@@ -323,7 +323,7 @@ def BestcellSpec (n inf : Nat) (ctx : Ctx n) (lab ptn : Array Nat) (level : Nat)
 def TargetcellSpec (n inf : Nat) (ctx : Ctx n) (lab ptn : Array Nat) (level : Nat) (hint : Int) (bg bl bpt : BlockId) (d : Dyns) :
     Prop :=
   ASpec S E I W uNaugraph (fd uNaugraph "targetcell") (fb uNaugraph "targetcell") n d
-    (fun args m => AllTables S m ∧ args = [pb bg, pb bl, pb bpt, iv level, iv 100, iv 0, iv hint, iv (mw n), iv n] ∧ n ≤ nMax ∧
+    (fun args m => AllTables S m ∧ ArgsAre m args [pb bg, pb bl, pb bpt, iv level, iv 100, iv 0, iv hint, iv (mw n), iv n] ∧ n ≤ nMax ∧
       RowsAt m n bg 0 ctx.g ∧ NatsAt m bl 0 lab ∧ PtnAt m inf bpt 0 ptn ∧ level < inf ∧ inf ≤ n + 2 ∧ -1 ≤ hint ∧ hint < n ∧
       IsPerm n lab ∧ PtnClosed n ptn level ∧ (∃ i, i < n ∧ ptn[i]! > level))
     (fun _ m r M => r = iv (targetcell ctx lab ptn level 100 hint) ∧ ChangesOnly m M (dynBlocks S n d ++ []))
@@ -333,7 +333,7 @@ set, its size and its position. -/
 def MaketargetcellSpec (n inf : Nat) (ctx : Ctx n) (lab ptn : Array Nat) (level : Nat) (hint : Int)
     (bg bl bpt bt bsz bpos btc : BlockId) (d : Dyns) : Prop :=
   ASpec S E I W uNautil (fd uNautil "maketargetcell") (fb uNautil "maketargetcell") n d
-    (fun args m => AllTables S m ∧ args = [pb bg, pb bl, pb bpt, iv level, pb bt, pb bsz, pb bpos, iv 100, iv 0, iv hint, pb btc,
+    (fun args m => AllTables S m ∧ ArgsAre m args [pb bg, pb bl, pb bpt, iv level, pb bt, pb bsz, pb bpos, iv 100, iv 0, iv hint, pb btc,
         iv (mw n), iv n] ∧ n ≤ nMax ∧ RowsAt m n bg 0 ctx.g ∧ NatsAt m bl 0 lab ∧ PtnAt m inf bpt 0 ptn ∧
       level < inf ∧ inf ≤ n + 2 ∧ -1 ≤ hint ∧ hint < n ∧ IsPerm n lab ∧ PtnClosed n ptn level ∧
       (∃ i, i < n ∧ ptn[i]! > level) ∧ LiveAt m bt (8 * TrackerTheorems.Graphs.words n) 8 ∧
@@ -344,7 +344,7 @@ def MaketargetcellSpec (n inf : Nat) (ctx : Ctx n) (lab ptn : Array Nat) (level 
 
 def IsautomSpec (n : Nat) (ctx : Ctx n) (perm : Array Nat) (bg bp : BlockId) : Prop :=
   OSpec (L := L) E I W uNaugraph (fd uNaugraph "isautom") (fb uNaugraph "isautom")
-    (fun args m => AllTables S m ∧ args = [pb bg, pb bp, iv 0, iv (mw n), iv n] ∧ n ≤ nMax ∧ RowsAt m n bg 0 ctx.g ∧
+    (fun args m => AllTables S m ∧ ArgsAre m args [pb bg, pb bp, iv 0, iv (mw n), iv n] ∧ n ≤ nMax ∧ RowsAt m n bg 0 ctx.g ∧
       NatsAt m bp 0 perm ∧ IsPerm n perm)
     (fun _ m r M => r = iv (ofBool (isautom ctx perm)) ∧ ChangesOnly m M [])
 
@@ -353,7 +353,7 @@ def IsautomSpec (n : Nat) (ctx : Ctx n) (perm : Array Nat) (bg bp : BlockId) : P
 def TestcanlabSpec (n : Nat) (ctx : Ctx n) (canong : Array (VSet n)) (lab : Array Nat) (bg bc bl bsr : BlockId) (d : Dyns) :
     Prop :=
   ASpec S E I W uNaugraph (fd uNaugraph "testcanlab") (fb uNaugraph "testcanlab") n d
-    (fun args m => AllTables S m ∧ args = [pb bg, pb bc, pb bl, pb bsr, iv (mw n), iv n] ∧ n ≤ nMax ∧ RowsAt m n bg 0 ctx.g ∧
+    (fun args m => AllTables S m ∧ ArgsAre m args [pb bg, pb bc, pb bl, pb bsr, iv (mw n), iv n] ∧ n ≤ nMax ∧ RowsAt m n bg 0 ctx.g ∧
       RowsAt m n bc 0 canong ∧ NatsAt m bl 0 lab ∧ IsPerm n lab ∧ LiveAt m bsr 4 4)
     (fun _ m r M => r = iv (testcanlab ctx canong lab).1 ∧ IntAt M bsr 0 (testcanlab ctx canong lab).2 ∧
       ChangesOnly m M (dynBlocks S n d ++ [bsr]))
@@ -361,7 +361,7 @@ def TestcanlabSpec (n : Nat) (ctx : Ctx n) (canong : Array (VSet n)) (lab : Arra
 def UpdatecanSpec (n : Nat) (ctx : Ctx n) (canong : Array (VSet n)) (lab : Array Nat) (samerows : Nat)
     (bg bc bl : BlockId) (d : Dyns) : Prop :=
   ASpec S E I W uNaugraph (fd uNaugraph "updatecan") (fb uNaugraph "updatecan") n d
-    (fun args m => AllTables S m ∧ args = [pb bg, pb bc, pb bl, iv samerows, iv (mw n), iv n] ∧ n ≤ nMax ∧ RowsAt m n bg 0 ctx.g ∧
+    (fun args m => AllTables S m ∧ ArgsAre m args [pb bg, pb bc, pb bl, iv samerows, iv (mw n), iv n] ∧ n ≤ nMax ∧ RowsAt m n bg 0 ctx.g ∧
       RowsAt m n bc 0 canong ∧ NatsAt m bl 0 lab ∧ IsPerm n lab ∧ samerows ≤ n)
     (fun _ m _ M => RowsAt M n bc 0 (updatecan ctx canong lab samerows) ∧ ChangesOnly m M (dynBlocks S n d ++ [bc]))
 
@@ -374,7 +374,7 @@ def nautyVersionId : Int := 29300
 `naugraph_check` (unit 2): with the arguments nauty passes, it returns, changing nothing. -/
 def CheckSpec (u : Nat) (f : String) (n : Nat) : Prop :=
   OSpec (L := L) E I W u (fd u f) (fb u f)
-    (fun args m => AllTables S m ∧ args = [iv 64, iv (mw n), iv n, iv nautyVersionId] ∧ 1 ≤ n ∧ n ≤ nMax)
+    (fun args m => AllTables S m ∧ ArgsAre m args [iv 64, iv (mw n), iv n, iv nautyVersionId] ∧ 1 ≤ n ∧ n ≤ nMax)
     (fun _ m _ M => ChangesOnly m M [])
 
 /-- The scratch state with unit `u`'s arrays freed. -/
@@ -392,7 +392,7 @@ of the unit's arrays (free it if allocated, null the pointer, zero the size);
 unit 2's include `dnwork`, in state `dw`. -/
 def FreedynSpec (u : Nat) (f : String) (n : Nat) (d : Dyns) (dw : Option (BlockId × Nat)) : Prop :=
   OpenSpec L E I W u (fd u f) (fb u f)
-    (fun _ args m => AllTables S m ∧ args = [] ∧ DynsAt S m n d ∧
+    (fun _ args m => AllTables S m ∧ ArgsAre m args [] ∧ DynsAt S m n d ∧
       (u = uNaugraph → DynAt m (S.blk uNaugraph "dnwork") (S.blk uNaugraph "dnwork_sz") 8 dw))
     (fun log _ m _ log' M => (∃ evs, log' = log ++ evs ∧ Quiet evs) ∧ DynsAt S M n (d.clear u) ∧
       (u = uNaugraph → DynAt M (S.blk uNaugraph "dnwork") (S.blk uNaugraph "dnwork_sz") 8 none) ∧
@@ -413,7 +413,7 @@ def NodeSpec (first : Bool) (n inf : Nat) (ctx : Ctx n) (st : Search n) (H : Hea
   ASpecD S E I W uNauty (fd uNauty (if first then "firstpathnode0" else "othernode0"))
       (fb uNauty (if first then "firstpathnode0" else "othernode0")) n d
     (fun args m => AllTables S m ∧
-      args = [pb H.lab, pb H.ptn, iv level, iv numcells, .ptr (.blk (parentNode S H level) 0 .whole)] ∧
+      ArgsAre m args [pb H.lab, pb H.ptn, iv level, iv numcells, .ptr (.blk (parentNode S H level) 0 .whole)] ∧
       n ≤ nMax ∧ inf = n + 2 ∧ 1 ≤ level ∧ level ≤ n ∧ level - 1 ≤ H.tcells.length ∧
       NautyState S m H inf ctx st ∧
       HeapApart S H ∧ DynApart S n d H ∧ IntAt m (S.blk uNauty "needshortprune") 0 0 ∧
@@ -446,7 +446,7 @@ node's level, and the frame excludes the `tcnode` chain. v7: with
 def ProcessnodeSpec (n inf : Nat) (ctx : Ctx n) (st : Search n) (H : Heap) (level numcells : Nat) (d : Dyns) :
     Prop :=
   ASpecD S E I W uNauty (fd uNauty "processnode") (fb uNauty "processnode") n d
-    (fun args m => AllTables S m ∧ args = [pb H.lab, pb H.ptn, iv level, iv numcells] ∧ n ≤ nMax ∧ inf = n + 2 ∧
+    (fun args m => AllTables S m ∧ ArgsAre m args [pb H.lab, pb H.ptn, iv level, iv numcells] ∧ n ≤ nMax ∧ inf = n + 2 ∧
       NautyState S m H inf ctx st ∧ HeapApart S H ∧ DynApart S n d H ∧
       IntAt m (S.blk uNauty "needshortprune") 0 0 ∧
       ∃ nc₀ fuel st₀, ∃ d₀ : Defined, SearchInv false ctx level nc₀ fuel st₀ ∧ DefinedInv false ctx level d₀ st₀ ∧
@@ -462,7 +462,7 @@ v7: called after 594 and 616 at `level` on the first path, it writes
 `Defined.leafAt level`. -/
 def FirstterminalSpec (n inf : Nat) (ctx : Ctx n) (st : Search n) (H : Heap) (level : Nat) (d : Dyns) : Prop :=
   ASpecD S E I W uNauty (fd uNauty "firstterminal") (fb uNauty "firstterminal") n d
-    (fun args m => AllTables S m ∧ args = [pb H.lab, iv level] ∧ n ≤ nMax ∧ inf = n + 2 ∧ level ≤ n ∧
+    (fun args m => AllTables S m ∧ ArgsAre m args [pb H.lab, iv level] ∧ n ≤ nMax ∧ inf = n + 2 ∧ level ≤ n ∧
       st.lab.size = n ∧ st.firstlab.size = n ∧ st.canonlab.size = n ∧ st.firstcode.size = n + 2 ∧
       st.canoncode.size = n + 2 ∧ n < st.firsttc.size ∧
       H.dfn.leaf = false ∧ H.dfn.firstcode = level + 1 ∧ H.dfn.firsttc = level + 1 ∧
@@ -474,7 +474,7 @@ def FirstterminalSpec (n inf : Nat) (ctx : Ctx n) (st : Search n) (H : Heap) (le
 and the statics. -/
 def RecoverSpec (n inf : Nat) (ctx : Ctx n) (st : Search n) (H : Heap) (level : Nat) : Prop :=
   OSpec (L := L) E I W uNauty (fd uNauty "recover") (fb uNauty "recover")
-    (fun args m => AllTables S m ∧ args = [pb H.ptn, iv level] ∧ n ≤ nMax ∧ inf = n + 2 ∧ level ≤ n ∧
+    (fun args m => AllTables S m ∧ ArgsAre m args [pb H.ptn, iv level] ∧ n ≤ nMax ∧ inf = n + 2 ∧ level ≤ n ∧
       st.ptn.size = n ∧ NautyState S m H inf ctx st ∧ HeapApart S H)
     (fun _ m _ M => NautyState S M H inf ctx (Hex.GraphIso.Nauty.recover inf level st) ∧
       ChangesOnly m M (H.ptn :: staticBlocks S))

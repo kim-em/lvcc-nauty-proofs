@@ -96,7 +96,7 @@ options (`bopt`, `CanonOpts`), from the statics' startup values
 def DensenautySpec (I : State × List Event → Prop) (W : State × List Event → Prop)
     (n : Nat) (G : TrackerTheorems.Graphs.Graph n) (bg bl bpt bo bopt bst bh : BlockId) : Prop :=
   OpenSpec L E I W uNaugraph (fd uNaugraph "densenauty") (fb uNaugraph "densenauty")
-    (fun _ args m => AllTables S m ∧ args = [pb bg, pb bl, pb bpt, pb bo, pb bopt, pb bst, iv (mw n), iv n, pb bh] ∧
+    (fun _ args m => AllTables S m ∧ ArgsAre m args [pb bg, pb bl, pb bpt, pb bo, pb bopt, pb bst, iv (mw n), iv n, pb bh] ∧
       1 ≤ n ∧ n ≤ nMax ∧ (∀ i : Fin n, WordsAt m bg (8 * TrackerTheorems.Graphs.words n * i.val) (row G i)) ∧
       StartStatics S m n ∧ ArgsApart S [bg, bl, bpt, bo, bopt, bst, bh] ∧ CanonOpts S m bopt ∧
       LiveAt m bl (4 * n) 4 ∧ LiveAt m bpt (4 * n) 4 ∧ LiveAt m bo (4 * n) 4 ∧ LiveAt m bst 88 8 ∧
