@@ -203,7 +203,14 @@ def DispatchAt (m : Mem) (n : Nat) : Prop :=
 from canonio's options):
 - `getcanon` 1, `digraph` 0, `writeautoms` 0, `domarkers` 0, `doschreier` 0;
 - `tc_level` 100;
-- every callback, and `invarproc`, `NULL`;
+- every callback, and `invarproc`, `NULL`, held as a stored null pointer
+  (`PtrAt _ _ 0 (.addr 0)`, v13), not `NullAt`'s zero bytes: `nauty()` copies
+  each from canonio's options (394-399). That initialiser's `NULL` is zero
+  bytes (`initItemBytes`), which a function-pointer load reads as `.addr 0`
+  (`Decode.fnInts`, `IntToFunPtr.none`: no block is at address 0), and the
+  store writes that pointer's fragments (`encode .fnPtr`), which read back
+  whole (`wholePtr`). The search's tests `p != NULL` (619, 625-626, 700, 810,
+  990, 1009, 1025) then read `.addr 0` (`ptrCellAt`), which zero bytes do not;
 - `mininvarlevel`, `maxinvarlevel` and `invararg` are some `int`s: they go to
   `doref` as arguments, which it does not use when `invarproc` is `NULL`.
 `boolean` is `int`. -/
@@ -211,8 +218,9 @@ def OptionsAt (m : Mem) : Prop :=
   let s := S.blk uNauty
   IntAt m (s "getcanon") 0 1 ∧ IntAt m (s "digraph") 0 0 ∧ IntAt m (s "writeautoms") 0 0 ∧
     IntAt m (s "domarkers") 0 0 ∧ IntAt m (s "doschreier") 0 0 ∧ IntAt m (s "tc_level") 0 100 ∧
-    NullAt m (s "invarproc") 0 ∧ NullAt m (s "usernodeproc") 0 ∧ NullAt m (s "userautomproc") 0 ∧
-    NullAt m (s "userlevelproc") 0 ∧ NullAt m (s "usercanonproc") 0 ∧
+    PtrAt m (s "invarproc") 0 (.addr 0) ∧ PtrAt m (s "usernodeproc") 0 (.addr 0) ∧
+    PtrAt m (s "userautomproc") 0 (.addr 0) ∧ PtrAt m (s "userlevelproc") 0 (.addr 0) ∧
+    PtrAt m (s "usercanonproc") 0 (.addr 0) ∧
     (∃ v, IntAt m (s "mininvarlevel") 0 v) ∧ (∃ v, IntAt m (s "maxinvarlevel") 0 v) ∧
     (∃ v, IntAt m (s "invararg") 0 v)
 

@@ -138,9 +138,9 @@ theorem OptionsAt.frame (ho : ∀ s ∈ optionNames, S.blk uNauty s ∉ X) (h : 
   exact ⟨CellsAt.frame hF (hx _ (by decide)) h1, CellsAt.frame hF (hx _ (by decide)) h2,
     CellsAt.frame hF (hx _ (by decide)) h3, CellsAt.frame hF (hx _ (by decide)) h4,
     CellsAt.frame hF (hx _ (by decide)) h5, CellsAt.frame hF (hx _ (by decide)) h6,
-    NullAt.frame hF (hx _ (by decide)) h7, NullAt.frame hF (hx _ (by decide)) h8,
-    NullAt.frame hF (hx _ (by decide)) h9, NullAt.frame hF (hx _ (by decide)) h10,
-    NullAt.frame hF (hx _ (by decide)) h11, ⟨v1, CellsAt.frame hF (hx _ (by decide)) h12⟩,
+    PtrAt.frame hF (hx _ (by decide)) h7, PtrAt.frame hF (hx _ (by decide)) h8,
+    PtrAt.frame hF (hx _ (by decide)) h9, PtrAt.frame hF (hx _ (by decide)) h10,
+    PtrAt.frame hF (hx _ (by decide)) h11, ⟨v1, CellsAt.frame hF (hx _ (by decide)) h12⟩,
     ⟨v2, CellsAt.frame hF (hx _ (by decide)) h13⟩, ⟨v3, CellsAt.frame hF (hx _ (by decide)) h14⟩⟩
 end
 
