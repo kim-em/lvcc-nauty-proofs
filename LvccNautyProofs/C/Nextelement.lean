@@ -234,7 +234,7 @@ def NextSpec (L : Linked) (E : EnvSpec) (u bl : Nat) : Prop :=
   ∀ (log : List Event) (Q : State → Prop) (n : Nat) (ws : List (BitVec 64)) (s : VSet n) (pos : Int)
     (bs : BlockId) (off : Nat) (m : Mem) (stk : List Frame),
     Rep n ws s → -1 ≤ pos → pos < n → n + 64 < 2 ^ 31 → MemOK m → SetBlk bs off ws m → LbTab bl m →
-    (∀ (k : Cont) m₂ (a' : Act), a'.fn = nextDecl → Keeps m (m₂.freeAll k.scopes) → MemOK (m₂.freeAll k.scopes) →
+    (∀ (k : Cont) m₂ (a' : Act), a'.fn = nextDecl → a'.unit = u → Keeps m (m₂.freeAll k.scopes) → MemOK (m₂.freeAll k.scopes) →
       Exec L E log Q (.ret (.int (nextResult s (if pos < 0 then none else some pos.toNat))) k a' stk m₂)) →
     Exec L E log Q (.stmt nextBody.body (.endBlock (List.range' m.next 3) .stop) (nPA u m.next) stk
       (nEntry L u m (.blk bs off .whole) (TrackerTheorems.Graphs.words n) pos))
@@ -296,7 +296,7 @@ theorem nextSpec (hL : NextLink L u bl) : NextSpec L E u bl := by
     have hK := Keeps.frame hok.fresh hokE.fresh hE hF.pushed (Keeps.refl hF.ok.fresh)
     obtain ⟨pl, hpl⟩ := hF.ok.minv.consistent
     have hC := Keeps.frame_consistent hokE.fresh hE hF.pushed (Keeps.refl hF.ok.fresh) hpl
-    refine hk k' M _ rfl ?_ ?_
+    refine hk k' M _ rfl rfl ?_ ?_
     · rw [e]; exact hK
     · rw [e]; exact hok.keeps hK ⟨_, hC⟩
   -- The locals.
