@@ -59,7 +59,6 @@ theorem nautilCheck {L : Linked} (S : NautyLink L) (E : EnvSpec) (I W : State ×
       | (simp only [VerifiedCC.Logic.declVol, bindFrom_localVar]; rfl)
       | (have := hnM; unfold TrackerTheorems.NautyCanonIO.nMax at this
          simp only [Fits, mw, TrackerTheorems.Graphs.words, nautyVersionId, ite_true]; omega)
-      | (trace_state; sorry)
   case hb =>
     intro M hF hI'
     c_vcg
@@ -94,7 +93,6 @@ theorem naugraphCheck {L : Linked} (S : NautyLink L) (E : EnvSpec) (I W : State 
       | (simp only [VerifiedCC.Logic.declVol, bindFrom_localVar]; rfl)
       | (have := hnM; unfold TrackerTheorems.NautyCanonIO.nMax at this
          simp only [Fits, mw, TrackerTheorems.Graphs.words, nautyVersionId, ite_true]; omega)
-      | (trace_state; sorry)
   case hb =>
     intro M hF hI'
     c_vcg
