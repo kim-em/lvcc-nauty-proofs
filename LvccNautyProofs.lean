@@ -25,3 +25,15 @@ import LvccNautyProofs.Model.Search.Firstterminal
 import LvccNautyProofs.Model.Search.Scatter
 import LvccNautyProofs.Model.Search.Leaf
 import LvccNautyProofs.Model.Search.Inv
+import LvccNautyProofs.Model.SetOps
+import LvccNautyProofs.Model.Prune
+import LvccNautyProofs.Model.Cells
+import LvccNautyProofs.Model.Breakout
+import LvccNautyProofs.Model.Loops
+import LvccNautyProofs.Model.Orbjoin
+import LvccNautyProofs.Model.Fmperm
+import LvccNautyProofs.Model.Fmptn
+import LvccNautyProofs.Model.Permset
+import LvccNautyProofs.Model.Isautom
+import LvccNautyProofs.Model.Canlab
+import LvccNautyProofs.Model.Bestcell
