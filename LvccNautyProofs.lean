@@ -28,6 +28,7 @@ import LvccNautyProofs.Model.Search.Inv
 import LvccNautyProofs.Model.Search.Bounds
 import LvccNautyProofs.Model.Search.Chain
 import LvccNautyProofs.Model.Search.Gens
+import LvccNautyProofs.Model.Search.Defined
 import LvccNautyProofs.Model.SetOps
 import LvccNautyProofs.Model.Prune
 import LvccNautyProofs.Model.Cells
@@ -68,3 +69,5 @@ import LvccNautyProofs.Model.NautyTop
 import LvccNautyProofs.Top.LinkChecks
 import LvccNautyProofs.Top.Link
 import LvccNautyProofs.Top.StartupFacts
+import LvccNautyProofs.Top.StartupMem
+import LvccNautyProofs.Top.NoSqueeze
