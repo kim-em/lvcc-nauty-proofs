@@ -95,11 +95,6 @@ def DynsNext (n : Nat) (d d' : Dyns) : Prop :=
 def dynBlocks {L : Linked} (S : NautyLink L) (n : Nat) (d : Dyns) : List BlockId :=
   (dynTable n d).flatMap fun e => [S.blk e.1 e.2.1, S.blk e.1 e.2.2.1] ++ (e.2.2.2.2.2.map (·.1)).toList
 
-/-- The blocks of the ghost heap. -/
-def heapBlocks (H : Heap) : List BlockId :=
-  [H.lab, H.ptn, H.orbits, H.canong, H.stats, H.active, H.fixedpts, H.firstcode, H.canoncode, H.firsttc,
-    H.firstlab, H.canonlab, H.workperm, H.work] ++ H.tcells.flatMap fun p => [p.1, p.2]
-
 /-- The population count of a byte. -/
 def popc8 (j : Nat) : Nat := (List.range 8).countP fun k => j.testBit k
 

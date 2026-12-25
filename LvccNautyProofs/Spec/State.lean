@@ -207,6 +207,11 @@ def nodeFrame (H : Heap) (level : Nat) : List BlockId :=
 
 end
 
+/-- The blocks of the ghost heap. -/
+def heapBlocks (H : Heap) : List BlockId :=
+  [H.lab, H.ptn, H.orbits, H.canong, H.stats, H.active, H.fixedpts, H.firstcode, H.canoncode, H.firsttc,
+    H.firstlab, H.canonlab, H.workperm, H.work] ++ H.tcells.flatMap fun p => [p.1, p.2]
+
 /-- The statics of nauty.c, nautil.c and naugraph.c (with `MAXN` 0), as their
 units resolve them: what a call into nauty may change besides its arguments. -/
 def staticBlocks {L : Linked} (S : NautyLink L) : List BlockId :=
@@ -293,5 +298,12 @@ structure NautyState {L : Linked} (S : NautyLink L) (m : Mem) (H : Heap) (inf : 
   pass an `int` or a heap pointer, and no heap block holds a static's
   address. -/
   unshared : ∀ b ∈ staticBlocks S, ∀ blk, m.blocks b = some blk → blk.shared = false
+  /-- The statics and the heap blocks are writable storage with no `const`
+  part (v11): a read of a static through its name is `cellVal`'s (`CellOK`),
+  and a store to any of them is `WritableBytes` (`writableBytes_of_blockConstFree`).
+  The statics are non-`const` objects of the three units; the heap blocks
+  are `malloc`'s (`EnvOps.alloc`: `.object true`, type `.unknown`). -/
+  writable : ∀ b ∈ staticBlocks S ++ heapBlocks H, ∀ blk, m.blocks b = some blk →
+    blk.kind = .object true ∧ VerifiedCC.Logic.blockConstFree blk = true
 
 end LvccNautyProofs.Spec
