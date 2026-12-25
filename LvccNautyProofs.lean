@@ -67,3 +67,4 @@ import LvccNautyProofs.Model.MainLoops
 import LvccNautyProofs.Model.NautyTop
 import LvccNautyProofs.Top.LinkChecks
 import LvccNautyProofs.Top.Link
+import LvccNautyProofs.Top.StartupFacts
