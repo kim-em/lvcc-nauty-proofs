@@ -404,7 +404,9 @@ def FreedynSpec (u : Nat) (f : String) (n : Nat) (d : Dyns) (dw : Option (BlockI
 `fuel`, which does not run out (`≠ .fuel`), from a state with `SearchInv`.
 The recursion's measure is `fuel` (Hex's `node` gives each child `fuel - 1`).
 `tcnode_parent` is `parentNode H level`. The return value is the exit's level,
-`needshortprune` its flag; the `tcnode` chain may grow (`H'`). The frame is
+`needshortprune` its flag; the `tcnode` chain may grow (`H'`), and so may
+what is written (`H'.dfn`, v7: `DefinedInv false level` holds on return, on
+the path too, the first leaf being installed). The frame is
 `nodeFrame H level`: the ancestors' `tcell`s are kept. -/
 def NodeSpec (first : Bool) (n inf : Nat) (ctx : Ctx n) (st : Search n) (H : Heap) (level numcells fuel : Nat)
     (d : Dyns) : Prop :=
@@ -415,39 +417,57 @@ def NodeSpec (first : Bool) (n inf : Nat) (ctx : Ctx n) (st : Search n) (H : Hea
       n ≤ nMax ∧ inf = n + 2 ∧ 1 ≤ level ∧ level ≤ n ∧ level - 1 ≤ H.tcells.length ∧
       NautyState S m H inf ctx st ∧
       HeapApart S H ∧ DynApart S n d H ∧ IntAt m (S.blk uNauty "needshortprune") 0 0 ∧
-      SearchInv first ctx level numcells fuel st ∧
+      SearchInv first ctx level numcells fuel st ∧ DefinedInv first level H.dfn st ∧
       (node first ctx inf 100 fuel level numcells st).1 ≠ .fuel)
     (fun d' _ m r M => let res := node first ctx inf 100 fuel level numcells st
-      ∃ H' : Heap, { H' with tcells := H.tcells } = H ∧ H.tcells <+: H'.tcells ∧ NautyState S M H' inf ctx res.2 ∧
+      ∃ H' : Heap, { H' with tcells := H.tcells, dfn := H.dfn } = H ∧ H.tcells <+: H'.tcells ∧
+        DefinedInv false level H'.dfn res.2 ∧ NautyState S M H' inf ctx res.2 ∧
         HeapApart S H' ∧ DynApart S n d' H' ∧
         r = iv (exitLevel level res.1) ∧
         IntAt M (S.blk uNauty "needshortprune") 0 (match res.1 with | .unwind _ true => 1 | _ => 0) ∧
         ChangesOnly m M (dynBlocks S n d ++ nodeFrame H level ++ staticBlocks S))
 
+/-- What 787 has written by `processnode`'s call (v7): `canoncode[level]`
+when `comp_canon > 0` after the comparison (`chooseTarget` keeps `compCanon`,
+so `st`'s is the comparison's). -/
+def midDefined {n : Nat} (level : Nat) (d₀ : Defined) (st : Search n) : Defined :=
+  if 0 < st.compCanon then d₀.canonWrite level else d₀
+
+/-- What `processnode` writes (v7): a better leaf's `canoncode[level+1]` (1023). -/
+def leafDefined (level : Nat) (leaf : Leaf) (d : Defined) : Defined :=
+  match leaf with
+  | .better _ => d.canonWrite (level + 1)
+  | _ => d
+
 /-- `processnode`, v5. It is called in the state `offMid` of an
 off-path node's entry state `st₀` satisfying `SearchInv false`, at that
-node's level, and the frame excludes the `tcnode` chain. -/
+node's level, and the frame excludes the `tcnode` chain. v7: with
+`DefinedInv false` at the entry, and the ghost after 787's write. -/
 def ProcessnodeSpec (n inf : Nat) (ctx : Ctx n) (st : Search n) (H : Heap) (level numcells : Nat) (d : Dyns) :
     Prop :=
   ASpecD S E I W uNauty (fd uNauty "processnode") (fb uNauty "processnode") n d
     (fun args m => AllTables S m ∧ args = [pb H.lab, pb H.ptn, iv level, iv numcells] ∧ n ≤ nMax ∧ inf = n + 2 ∧
       NautyState S m H inf ctx st ∧ HeapApart S H ∧ DynApart S n d H ∧
       IntAt m (S.blk uNauty "needshortprune") 0 0 ∧
-      ∃ nc₀ fuel st₀, SearchInv false ctx level nc₀ fuel st₀ ∧ offMid ctx level nc₀ st₀ = (numcells, st))
+      ∃ nc₀ fuel st₀, ∃ d₀ : Defined, SearchInv false ctx level nc₀ fuel st₀ ∧ DefinedInv false level d₀ st₀ ∧
+        offMid ctx level nc₀ st₀ = (numcells, st) ∧ H.dfn = midDefined level d₀ st)
     (fun d' _ m r M => let c := classify ctx level numcells st; let e := leafExit c.1 level c.2
-      NautyState S M H inf ctx e.2 ∧ DynApart S n d' H ∧ r = iv (exitLevel level e.1) ∧
+      NautyState S M { H with dfn := leafDefined level c.1 H.dfn } inf ctx e.2 ∧ DynApart S n d' H ∧ r = iv (exitLevel level e.1) ∧
       IntAt M (S.blk uNauty "needshortprune") 0 (match e.1 with | .unwind _ true => 1 | _ => 0) ∧
       ChangesOnly m M (dynBlocks S n d ++ heapCore H ++ staticBlocks S))
 
 /-- `firstterminal`, v5: the five array sizes it relies on (the
-copies over `n` and `level + 1` entries), and the frame without the chain. -/
+copies over `n` and `level + 1` entries), and the frame without the chain.
+v7: called after 594 and 616 at `level` on the first path, it writes
+`Defined.leafAt level`. -/
 def FirstterminalSpec (n inf : Nat) (ctx : Ctx n) (st : Search n) (H : Heap) (level : Nat) (d : Dyns) : Prop :=
   ASpecD S E I W uNauty (fd uNauty "firstterminal") (fb uNauty "firstterminal") n d
     (fun args m => AllTables S m ∧ args = [pb H.lab, iv level] ∧ n ≤ nMax ∧ inf = n + 2 ∧ level ≤ n ∧
       st.lab.size = n ∧ st.firstlab.size = n ∧ st.canonlab.size = n ∧ st.firstcode.size = n + 2 ∧
       st.canoncode.size = n + 2 ∧ n < st.firsttc.size ∧
+      H.dfn.leaf = false ∧ H.dfn.firstcode = level + 1 ∧ H.dfn.firsttc = level + 1 ∧
       NautyState S m H inf ctx st ∧ HeapApart S H ∧ DynApart S n d H)
-    (fun d' _ m _ M => NautyState S M H inf ctx (firstterminal level st) ∧ DynApart S n d' H ∧
+    (fun d' _ m _ M => NautyState S M { H with dfn := Defined.leafAt level } inf ctx (firstterminal level st) ∧ DynApart S n d' H ∧
       ChangesOnly m M (dynBlocks S n d ++ heapCore H ++ staticBlocks S))
 
 /-- `recover`, v5: `ptn` has `n` entries, and the frame is `ptn`

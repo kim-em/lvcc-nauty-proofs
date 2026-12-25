@@ -91,4 +91,41 @@ def SearchInv {n : Nat} (first : Bool) (ctx : Ctx n) (level numcells fuel : Nat)
   st.numgenerators + st.numorbits ≤ n ∧ SearchBounds first st ∧ OrbitCount st ∧
   (first = false → CosetOk st)
 
+/-- **What the search has written, at a node call** (v7 draft; WP4 proves
+preservation). `d` is the heap's ghost `H.dfn` (`Defined`).
+
+- On the first path at `level`: no leaf yet, and the codes and `firsttc`
+  are written on `[1, level)` (nauty.c:594, 616 at each ancestor).
+- Off the path: the first leaf (at `L`, `d.firstcode = L + 2`) is
+  installed; `firstcode`, `firsttc` are written on `[1, L + 2)` and
+  `firstcode[L + 1]` is the sentinel; `canoncode` is written on
+  `[1, d.canoncode)`, which covers `canonlevel + 1` (the sentinel of 885 and
+  1023).
+
+The reads this covers, with the conjunct that bounds each index:
+
+| C (nauty.c) | read | bound |
+|---|---|---|
+| 771 `code == firstcode[level]` when `eqlev_first == level - 1` | `level < d.firstcode` | `eqlevFirst + 2 ≤ d.firstcode` |
+| 777-779 `canoncode[level]` when `eqlev_canon == level - 1` | `level < d.canoncode` | `eqlevCanon ≤ canonlevel`, `canonlevel + 2 ≤ d.canoncode` |
+| 787 `canoncode[level] = code` | `level ≤ d.canoncode` (prefix stays contiguous) | `0 < compCanon → level ≤ d.canoncode` (787's window is written), or 777's bound |
+| 798-801 `firsttc[level]` (`comp_canon < 0`, so `eqlev_first == level`) | `level < d.firsttc` | `eqlevFirst + 2 ≤ d.firsttc` |
+| 884 `canoncode[i] = firstcode[i]`, `i ≤ level` | `firstcode` on `[1, level + 1)`; index 0 is picked | first path, after 594 |
+| 936, 962, 1020 `firstlab`, `canonlab`; 975 `maxlevel` | written | `d.leaf` |
+| 1023 `canoncode[level+1]` | `level + 1 ≤ d.canoncode` | 787's writes on the path, or `level < canonlevel` |
+
+Sources: HexGraphIso's `FirstCodeInv` (`fsent`, `elev_fs`) and `CodeCmpInv`
+(Invariant/Codes: `tri` bounds `eqlevCanon` by the incumbent's length
+`canonlevel`, `content` gives its sentinel, `over` is 787's window
+`(eqlevCanon, level)`), with `refine_longcode_lt`. The ghost's bounds follow
+the C's writes: 594, 616 on the first path, 873-885, and 787, 1023 extend the
+`canoncode` prefix at its end. -/
+def DefinedInv {n : Nat} (first : Bool) (level : Nat) (d : Defined) (st : Search n) : Prop :=
+  if first then d.leaf = false ∧ d.firstcode = level ∧ d.firsttc = level
+  else d.leaf = true ∧ d.firsttc = d.firstcode ∧ d.firstcode ≤ n + 2 ∧ d.canoncode ≤ n + 2 ∧
+    st.firstcode[d.firstcode - 1]! = codeSentinel ∧ st.eqlevFirst + 2 ≤ d.firstcode ∧
+    st.eqlevCanon ≤ st.canonlevel ∧ st.canonlevel + 2 ≤ d.canoncode ∧
+    (st.compCanon ≤ 0 → st.canoncode[st.canonlevel + 1]! = codeSentinel) ∧
+    (0 < st.compCanon → level ≤ d.canoncode)
+
 end LvccNautyProofs.Spec
