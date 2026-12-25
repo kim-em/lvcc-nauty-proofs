@@ -178,15 +178,15 @@ theorem pv_sok (hT : L.target = Target.x86_64_linux) (hF : Fr L m₀ A S M) {s :
   obtain ⟨k1, k2, -⟩ := hs.2.2.2 blk hb
   exact pv_static hT hF hs.1 hu hs.2.1 hs.2.2.1 hb k1 k2 hi ht
 
-/-- **`level o s`** for the local `level` and the static `s`, as a
+/-- **`x o s`** for an `int` local `x` and the static `s`, as a
 condition. -/
 theorem cv_cmpStatic (hT : L.target = Target.x86_64_linux) (hF : Fr L m₀ A S M) {s : String} {b : BlockId}
     {P : Ast.Program} {w : Int} (hu : L.units[A.unit]? = some P) (hs : SOK L A P m₀ s b) (hi : IntAt m₀ b 0 w)
-    {sl : Slot} {level : Int} (hl : look S "level" = some sl) (hlay : sl.lay = .int 4 true 4) (hv : sl.v = .int level)
+    {x : String} {sl : Slot} {level : Int} (hl : look S x = some sl) (hlay : sl.lay = .int 4 true 4) (hv : sl.v = .int level)
     {t : QualType} (ht : t = .mk (.int .int) {} none) (hlo : LayOK L A t (.int 4 true 4)) (o : CmpOp)
     {l₁ l₂ l₃ l₄ l₅ : SrcPos} :
     condVal ⟨L, A⟩ M (.mk (.cmp o (.signed 32)
-        (.mk (.conv .lvalue (.mk (.var (.local "level")) t .lvalue l₁) false false []) t .rvalue l₂)
+        (.mk (.conv .lvalue (.mk (.var (.local x)) t .lvalue l₁) false false []) t .rvalue l₂)
         (.mk (.conv .lvalue (.mk (.var (.global s none)) t .lvalue l₃) false false []) t .rvalue l₄) false) t .rvalue l₅) =
       some (if cmpNum o level w then 1 else 0) := by
   apply condVal_of_pureVal
@@ -218,12 +218,12 @@ comparison holds, else its old value. -/
 theorem reach_ifStore (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : Fr L m₀ A S M)
     {s : String} {b : BlockId} {P : Ast.Program} (hu : L.units[A.unit]? = some P) (hs : SOK L A P m₀ s b)
     {w : Int} (hi : IntAt m₀ b 0 w) (hKb : ¬ K b) (hK : ∀ b, K b → b < m₀.next)
-    {sl : Slot} {level : Int} (hl : look S "level" = some sl) (hlay : sl.lay = .int 4 true 4) (hv : sl.v = .int level)
+    {x : String} {sl : Slot} {level : Int} (hl : look S x = some sl) (hlay : sl.lay = .int 4 true 4) (hv : sl.v = .int level)
     {t : QualType} (ht : t = .mk (.int .int) {} none) (hlo : LayOK L A t (.int 4 true 4)) (o : CmpOp)
     {rhs : Ast.Expr} {v : Int} (hr : ∀ m M', Fr L m A S M' → pureVal ⟨L, A⟩ M' rhs = some v)
     (h1 : -2 ^ 31 ≤ v) (h2 : v < 2 ^ 31) {l₁ l₂ l₃ l₄ l₅ l₆ l₇ : SrcPos}
     (hI : I (.stmt (.ite (.mk (.cmp o (.signed 32)
-        (.mk (.conv .lvalue (.mk (.var (.local "level")) t .lvalue l₁) false false []) t .rvalue l₂)
+        (.mk (.conv .lvalue (.mk (.var (.local x)) t .lvalue l₁) false false []) t .rvalue l₂)
         (.mk (.conv .lvalue (.mk (.var (.global s none)) t .lvalue l₃) false false []) t .rvalue l₄) false) t .rvalue l₅)
       (.expr (.mk (.assign (.mk (.var (.global s none)) t .lvalue l₆) rhs) t .rvalue l₇)) .null) k A stk M, log))
     (h : ∀ m₁ M', Fr L m₁ A S M' → (∀ b', K b' → b' < m₁.next) → m₁.next = m₀.next →
@@ -231,7 +231,7 @@ theorem reach_ifStore (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux
       (∀ b', b' ≠ b → m₁.blocks b' = m₀.blocks b') → AttrsFrame m₀ m₁ → I (.stmt .null k A stk M', log) →
       Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
     Reach (openLTS L E) I W Q (.stmt (.ite (.mk (.cmp o (.signed 32)
-        (.mk (.conv .lvalue (.mk (.var (.local "level")) t .lvalue l₁) false false []) t .rvalue l₂)
+        (.mk (.conv .lvalue (.mk (.var (.local x)) t .lvalue l₁) false false []) t .rvalue l₂)
         (.mk (.conv .lvalue (.mk (.var (.global s none)) t .lvalue l₃) false false []) t .rvalue l₄) false) t .rvalue l₅)
       (.expr (.mk (.assign (.mk (.var (.global s none)) t .lvalue l₆) rhs) t .rvalue l₇)) .null) k A stk M, log) := by
   refine reach_vcg_iteC hIK hF (cv_cmpStatic hT hF hu hs hi hl hlay hv ht hlo o) hK hI ?_ ?_
