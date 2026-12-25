@@ -61,3 +61,6 @@ import LvccNautyProofs.Model.RefineCEq
 import LvccNautyProofs.Model.RefineCPlace
 import LvccNautyProofs.Model.RefineCScan
 import LvccNautyProofs.Model.RefineCWalk
+import LvccNautyProofs.Model.IO
+import LvccNautyProofs.Top.LinkChecks
+import LvccNautyProofs.Top.Link
