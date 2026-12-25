@@ -59,4 +59,47 @@ theorem scatter_frame (ref : Array Nat) (st : SearchState n κ) :
     scatter ref st = { st with workperm := (scatter ref st).workperm } := by
   rw [scatter_eq]
 
+/-! ### The C loop's invariant
+
+After `i` passes of `for (j = 0; j < n; ++j) workperm[ref[j]] = lab[j];` the
+cells of `workperm` are `cScatter rs ls cs i`, `rs` and `ls` the cells of the
+reference labelling and of `lab` and `cs` the cells before the loop: a pass
+is one `List.set` (`cScatter_succ`). With `rs` injective and in range below
+`i`, every pass's cell holds its value (`cScatter_get`), which at `i = n` is
+`scatter_unique`'s premise. -/
+
+/-- `workperm`'s cells after `i` passes. -/
+def cScatter (rs ls cs : List Int) (i : Nat) : List Int :=
+  (List.range i).foldl (fun c j => c.set rs[j]!.toNat ls[j]!) cs
+
+theorem cScatter_zero (rs ls cs : List Int) : cScatter rs ls cs 0 = cs := rfl
+
+/-- **A pass** writes `ls[i]` at `rs[i]`. -/
+theorem cScatter_succ (rs ls cs : List Int) (i : Nat) :
+    cScatter rs ls cs (i + 1) = (cScatter rs ls cs i).set rs[i]!.toNat ls[i]! := by
+  simp [cScatter, List.range_succ, List.foldl_append]
+
+theorem cScatter_length (rs ls cs : List Int) (i : Nat) : (cScatter rs ls cs i).length = cs.length := by
+  induction i with
+  | zero => rfl
+  | succ i ih => rw [cScatter_succ, List.length_set, ih]
+
+/-- **Every pass's cell holds its value**, the reference labelling injective
+below `i`. -/
+theorem cScatter_get {rs ls cs : List Int} {i : Nat}
+    (hinj : ∀ a b, a < i → b < i → rs[a]!.toNat = rs[b]!.toNat → a = b) :
+    ∀ j, j < i → rs[j]!.toNat < cs.length → (cScatter rs ls cs i)[rs[j]!.toNat]? = some ls[j]! := by
+  induction i with
+  | zero => intro j hj; omega
+  | succ i ih =>
+    intro j hj hr
+    rw [cScatter_succ, List.getElem?_set]
+    by_cases hji : j = i
+    · subst hji
+      have hr' : rs[j]!.toNat < (cScatter rs ls cs j).length := by rw [cScatter_length]; exact hr
+      simp only [↓reduceIte, hr']
+    · have hne : rs[i]!.toNat ≠ rs[j]!.toNat := fun e => hji (hinj j i (by omega) (by omega) e.symm)
+      simp only [hne, ↓reduceIte]
+      exact ih (fun a b ha hb e => hinj a b (by omega) (by omega) e) j (by omega) hr
+
 end LvccNautyProofs.Search
