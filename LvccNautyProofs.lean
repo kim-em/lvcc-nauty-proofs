@@ -37,3 +37,10 @@ import LvccNautyProofs.Model.Permset
 import LvccNautyProofs.Model.Isautom
 import LvccNautyProofs.Model.Canlab
 import LvccNautyProofs.Model.Bestcell
+import LvccNautyProofs.Model.CheapLoop
+import LvccNautyProofs.Model.SetLoop
+import LvccNautyProofs.Model.PruneLoop
+import LvccNautyProofs.Model.PermsetLoop
+import LvccNautyProofs.Model.BreakoutLoop
+import LvccNautyProofs.Model.OrbjoinLoop
+import LvccNautyProofs.Model.FmptnLoop
