@@ -7,6 +7,8 @@ import HexGraphIso.Nauty.Policy.CallState
 import HexGraphIso.Nauty.Policy.First.Entry
 import HexGraphIso.Nauty.Invariant.OrbitComplete
 import HexGraphIso.Nauty.Spec.CellPerm
+import HexGraphIso.Nauty.Policy.ReturnCodes
+import HexGraphIso.Nauty.Policy.First.Compare
 
 /-!
 # The search invariant (WP0 v5, frozen; drafted by WP4)
@@ -95,37 +97,45 @@ def SearchInv {n : Nat} (first : Bool) (ctx : Ctx n) (level numcells fuel : Nat)
 preservation). `d` is the heap's ghost `H.dfn` (`Defined`).
 
 - On the first path at `level`: no leaf yet, and the codes and `firsttc`
-  are written on `[1, level)` (nauty.c:594, 616 at each ancestor).
-- Off the path: the first leaf (at `L`, `d.firstcode = L + 2`) is
-  installed; `firstcode`, `firsttc` are written on `[1, L + 2)` and
-  `firstcode[L + 1]` is the sentinel; `canoncode` is written on
-  `[1, d.canoncode)`, which covers `canonlevel + 1` (the sentinel of 885 and
-  1023).
+  are written on `[1, level)` (nauty.c:594, 616 at each ancestor), holding
+  the path's codes `cs` (HexGraphIso's `StoredCodes`, as `firstPath_codes`
+  takes them).
+- Off the path: the first leaf is installed, and HexGraphIso's comparison
+  machines hold (`Comparison ctx cs bs fs`: `cs` the path's codes, `bs` the
+  incumbent's, `fs` the first leaf's). `firstcode`, `firsttc` are written on
+  `[1, fs.length + 2)` (873-874: the sentinel at `fs.length + 1`);
+  `canoncode` on `[1, d.canoncode)`, which covers the incumbent and its
+  sentinel (884-885, 1023) and, while `compCanon > 0`, 787's window up to
+  the parent.
 
-The reads this covers, with the conjunct that bounds each index:
+The reads this covers (`ReadsCovered`, Model/Search/Defined), with the
+fact that bounds each index:
 
 | C (nauty.c) | read | bound |
 |---|---|---|
-| 771 `code == firstcode[level]` when `eqlev_first == level - 1` | `level < d.firstcode` | `eqlevFirst + 2 ≤ d.firstcode` |
-| 777-779 `canoncode[level]` when `eqlev_canon == level - 1` | `level < d.canoncode` | `eqlevCanon ≤ canonlevel`, `canonlevel + 2 ≤ d.canoncode` |
-| 787 `canoncode[level] = code` | `level ≤ d.canoncode` (prefix stays contiguous) | `0 < compCanon → level ≤ d.canoncode` (787's window is written), or 777's bound |
-| 798-801 `firsttc[level]` (`comp_canon < 0`, so `eqlev_first == level`) | `level < d.firsttc` | `eqlevFirst + 2 ≤ d.firsttc` |
-| 884 `canoncode[i] = firstcode[i]`, `i ≤ level` | `firstcode` on `[1, level + 1)`; index 0 is picked | first path, after 594 |
+| 771 `code == firstcode[level]` when `eqlev_first == level - 1` | `level < d.firstcode` | `FirstCodeInv.elev_fs` |
+| 777-779 `canoncode[level]` when `eqlev_canon == level - 1` | `level < d.canoncode` | `CodeCmpInv.tri`: only at full agreement, `cs.length ≤ bs.length` |
+| 787 `canoncode[level] = code` | `level ≤ d.canoncode` (prefix stays contiguous) | the window clause, or 777's bound |
+| 798-801 `firsttc[level]` (`comp_canon < 0`, so `eqlev_first == level`) | `level < d.firsttc` | `elev_fs` after the comparison |
+| 884 `canoncode[i] = firstcode[i]`, `i ≤ level` | `[1, level + 1)`; index 0 is picked | first path, after 594 |
 | 936, 962, 1020 `firstlab`, `canonlab`; 975 `maxlevel` | written | `d.leaf` |
-| 1023 `canoncode[level+1]` | `level + 1 ≤ d.canoncode` | 787's writes on the path, or `level < canonlevel` |
+| 1023 `canoncode[level+1]` | `level + 1 ≤ d.canoncode` | 787's window, or `tri` at full agreement |
+-/
+def DefinedInv {n : Nat} (first : Bool) (ctx : Ctx n) (level : Nat) (d : Defined) (st : Search n) : Prop :=
+  if first then d.leaf = false ∧ d.firstcode = level ∧ d.firsttc = level ∧
+    ∃ cs : List Nat, cs.length + 1 = level ∧ StoredCodes st.firstcode 1 cs ∧ ∀ c ∈ cs, c < codeSentinel
+  else d.leaf = true ∧ d.firsttc = d.firstcode ∧ d.canoncode ≤ n + 2 ∧
+    ∃ cs bs fs : List Nat, cs.length + 1 = level ∧ Comparison ctx cs bs fs st ∧
+      d.firstcode = fs.length + 2 ∧ bs.length + 2 ≤ d.canoncode ∧ (0 < st.compCanon → level ≤ d.canoncode)
 
-Sources: HexGraphIso's `FirstCodeInv` (`fsent`, `elev_fs`) and `CodeCmpInv`
-(Invariant/Codes: `tri` bounds `eqlevCanon` by the incumbent's length
-`canonlevel`, `content` gives its sentinel, `over` is 787's window
-`(eqlevCanon, level)`), with `refine_longcode_lt`. The ghost's bounds follow
-the C's writes: 594, 616 on the first path, 873-885, and 787, 1023 extend the
-`canoncode` prefix at its end. -/
-def DefinedInv {n : Nat} (first : Bool) (level : Nat) (d : Defined) (st : Search n) : Prop :=
-  if first then d.leaf = false ∧ d.firstcode = level ∧ d.firsttc = level
-  else d.leaf = true ∧ d.firsttc = d.firstcode ∧ d.firstcode ≤ n + 2 ∧ d.canoncode ≤ n + 2 ∧
-    st.firstcode[d.firstcode - 1]! = codeSentinel ∧ st.eqlevFirst + 2 ≤ d.firstcode ∧
-    st.eqlevCanon ≤ st.canonlevel ∧ st.canonlevel + 2 ≤ d.canoncode ∧
-    (st.compCanon ≤ 0 → st.canoncode[st.canonlevel + 1]! = codeSentinel) ∧
-    (0 < st.compCanon → level ≤ d.canoncode)
+/-- **What the search has written, at a node call's return** to level
+`level - 1` or above (v7 draft): HexGraphIso's settled receipt
+(`ReturnCodes`, from `node_codes` and `firstPath_codes`) on the incoming
+path `stem`, with the same held prefixes. A receiving sweep's `recover`
+turns it into `DefinedInv false` for the next sibling (`ReturnCodes.recover`). -/
+def DefinedRet {n : Nat} (ctx : Ctx n) (level : Nat) (d : Defined) (st : Search n) : Prop :=
+  d.leaf = true ∧ d.firsttc = d.firstcode ∧ d.canoncode ≤ n + 2 ∧
+    ∃ stem bs fs : List Nat, stem.length + 1 = level ∧ ReturnCodes ctx stem bs fs st ∧
+      d.firstcode = fs.length + 2 ∧ bs.length + 2 ≤ d.canoncode
 
 end LvccNautyProofs.Spec

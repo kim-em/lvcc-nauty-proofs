@@ -405,8 +405,8 @@ def FreedynSpec (u : Nat) (f : String) (n : Nat) (d : Dyns) (dw : Option (BlockI
 The recursion's measure is `fuel` (Hex's `node` gives each child `fuel - 1`).
 `tcnode_parent` is `parentNode H level`. The return value is the exit's level,
 `needshortprune` its flag; the `tcnode` chain may grow (`H'`), and so may
-what is written (`H'.dfn`, v7: `DefinedInv false level` holds on return, on
-the path too, the first leaf being installed). The frame is
+what is written (`H'.dfn`, v7: `DefinedRet` holds on return, on the path
+too, the first leaf being installed). The frame is
 `nodeFrame H level`: the ancestors' `tcell`s are kept. -/
 def NodeSpec (first : Bool) (n inf : Nat) (ctx : Ctx n) (st : Search n) (H : Heap) (level numcells fuel : Nat)
     (d : Dyns) : Prop :=
@@ -417,11 +417,11 @@ def NodeSpec (first : Bool) (n inf : Nat) (ctx : Ctx n) (st : Search n) (H : Hea
       n ≤ nMax ∧ inf = n + 2 ∧ 1 ≤ level ∧ level ≤ n ∧ level - 1 ≤ H.tcells.length ∧
       NautyState S m H inf ctx st ∧
       HeapApart S H ∧ DynApart S n d H ∧ IntAt m (S.blk uNauty "needshortprune") 0 0 ∧
-      SearchInv first ctx level numcells fuel st ∧ DefinedInv first level H.dfn st ∧
+      SearchInv first ctx level numcells fuel st ∧ DefinedInv first ctx level H.dfn st ∧
       (node first ctx inf 100 fuel level numcells st).1 ≠ .fuel)
     (fun d' _ m r M => let res := node first ctx inf 100 fuel level numcells st
       ∃ H' : Heap, { H' with tcells := H.tcells, dfn := H.dfn } = H ∧ H.tcells <+: H'.tcells ∧
-        DefinedInv false level H'.dfn res.2 ∧ NautyState S M H' inf ctx res.2 ∧
+        DefinedRet ctx level H'.dfn res.2 ∧ NautyState S M H' inf ctx res.2 ∧
         HeapApart S H' ∧ DynApart S n d' H' ∧
         r = iv (exitLevel level res.1) ∧
         IntAt M (S.blk uNauty "needshortprune") 0 (match res.1 with | .unwind _ true => 1 | _ => 0) ∧
@@ -449,7 +449,7 @@ def ProcessnodeSpec (n inf : Nat) (ctx : Ctx n) (st : Search n) (H : Heap) (leve
     (fun args m => AllTables S m ∧ args = [pb H.lab, pb H.ptn, iv level, iv numcells] ∧ n ≤ nMax ∧ inf = n + 2 ∧
       NautyState S m H inf ctx st ∧ HeapApart S H ∧ DynApart S n d H ∧
       IntAt m (S.blk uNauty "needshortprune") 0 0 ∧
-      ∃ nc₀ fuel st₀, ∃ d₀ : Defined, SearchInv false ctx level nc₀ fuel st₀ ∧ DefinedInv false level d₀ st₀ ∧
+      ∃ nc₀ fuel st₀, ∃ d₀ : Defined, SearchInv false ctx level nc₀ fuel st₀ ∧ DefinedInv false ctx level d₀ st₀ ∧
         offMid ctx level nc₀ st₀ = (numcells, st) ∧ H.dfn = midDefined level d₀ st)
     (fun d' _ m r M => let c := classify ctx level numcells st; let e := leafExit c.1 level c.2
       NautyState S M { H with dfn := leafDefined level c.1 H.dfn } inf ctx e.2 ∧ DynApart S n d' H ∧ r = iv (exitLevel level e.1) ∧
