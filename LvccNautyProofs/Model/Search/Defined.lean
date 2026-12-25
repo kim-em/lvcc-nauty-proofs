@@ -127,4 +127,30 @@ theorem firstterminal_defined {level : Nat} {st : Search n} (hl : level ≤ n)
   · intro _; rw [hcl]; exact hcan
   · intro h; rw [hcc] at h; exact absurd h (by decide)
 
+/-! ## Index 0 of the codes
+
+`firstterminal`'s copy `canoncode[i] = firstcode[i]` for `i ≤ level`
+(nauty.c:884) reads the never-written `firstcode[0]`: an unspecified value.
+Nothing downstream depends on it. `NautyState` holds the codes from index 1
+(`CellsFrom` is blind to index 0, `cellsFrom_set_zero`), `DefinedInv` reads
+them only at `d.firstcode - 1` and `canonlevel + 1`, both at least 1, and
+every Hex read (`compareCodes` at nauty.c:771-787, `install` at 1023) is at
+a node's `level ≥ 1` (`NodePre.positive`) or above. -/
+
+/-- `CellsFrom` says nothing about index 0: any value there gives the same
+predicate. -/
+theorem cellsFrom_set_zero {m : VerifiedCC.C.Mem} {b : VerifiedCC.C.BlockId} {w room hi : Nat}
+    {a : Array Int} (v : Int) :
+    CellsFrom m b w room hi (a.set! 0 v) ↔ CellsFrom m b w room hi a := by
+  unfold CellsFrom
+  have hsz : (a.set! 0 v).size = a.size := by simp
+  have hget : ∀ i, 1 ≤ i → (a.set! 0 v)[i]! = a[i]! := by
+    intro i hi
+    exact Array.getElem!_set!_ne _ _ _ _ (by omega)
+  constructor
+  · rintro ⟨h1, h2, h3, h4⟩
+    exact ⟨h1, hsz ▸ h2, h3, fun i hi hlt => hget i hi ▸ h4 i hi hlt⟩
+  · rintro ⟨h1, h2, h3, h4⟩
+    exact ⟨h1, hsz ▸ h2, h3, fun i hi hlt => (hget i hi).symm ▸ h4 i hi hlt⟩
+
 end LvccNautyProofs.Search
