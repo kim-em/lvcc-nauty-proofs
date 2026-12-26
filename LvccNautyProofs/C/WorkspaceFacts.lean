@@ -117,6 +117,34 @@ theorem shortprune_off {w a : Nat} (hpos : 0 < a) : 8 * 2 * w * a - 8 * w = 8 * 
   rw [Nat.add_sub_cancel, Nat.mul_assoc 8 2 w, Nat.mul_assoc 8 (2 * w), Nat.mul_add (2 * w) j 1, Nat.mul_one]
   generalize 2 * w * j = A
   omega
+/-- A block with room for `sz` has room for less. -/
+theorem liveAt_mono {m : Mem} {b : BlockId} {sz sz' al : Nat} (h : LiveAt m b sz al) (hle : sz' ≤ sz) :
+    LiveAt m b sz' al := by
+  obtain ⟨blk, hb, ha, ho, hs, hal⟩ := h
+  exact ⟨blk, hb, ha, ho, Nat.le_trans hle hs, hal⟩
+
+/-- **The pair premises of fmptn (1045) and v17 FmpermSpec (984, 997)** at
+pair `k < c` of a workspace with room for `c` pairs (v17 item 12's
+`LiveAt`): room for both sets, both offsets 8-aligned, the two sets apart. -/
+theorem pair_pre {m : Mem} {b : BlockId} {w k c : Nat} (hW : LiveAt m b (8 * 2 * w * c) 8) (hk : k < c) :
+    LiveAt m b (max (8 * 2 * w * k) (8 * (2 * w * k + w)) + 8 * w) 8 ∧
+      (8 ∣ 8 * 2 * w * k ∧ 8 ∣ 8 * (2 * w * k + w)) ∧
+      (8 * 2 * w * k + 8 * w ≤ 8 * (2 * w * k + w) ∨ 8 * (2 * w * k + w) + 8 * w ≤ 8 * 2 * w * k) :=
+  ⟨liveAt_mono hW (ws_bound_max hk), fmptn_align w k, .inl (ws_disjoint w k)⟩
+
+/-- **At 983/996/1044, after the wrap**: the pair premises at the pair
+`fmptr` then points to, from `NautyState.store`'s `autos.size ≤ wsCap`,
+`wsCap = 500` and v17 item 12's `LiveAt` (`hWorkLive`, its text). -/
+theorem pair_pre_wrap {m : Mem} {n : Nat} {H : Heap} {st : Search n}
+    (hWorkLive : LiveAt m H.work (8 * 2 * TrackerTheorems.Graphs.words n * st.wsCap) 8)
+    (hcap : st.wsCap = 500) (hle : st.autos.size ≤ st.wsCap) :
+    let k := if st.autos.size = st.wsCap then st.wsCap - 1 else st.autos.size
+    let w := TrackerTheorems.Graphs.words n
+    LiveAt m H.work (max (8 * 2 * w * k) (8 * (2 * w * k + w)) + 8 * w) 8 ∧
+      (8 ∣ 8 * 2 * w * k ∧ 8 ∣ 8 * (2 * w * k + w)) ∧
+      (8 * 2 * w * k + 8 * w ≤ 8 * (2 * w * k + w) ∨ 8 * (2 * w * k + w) + 8 * w ≤ 8 * 2 * w * k) :=
+  pair_pre hWorkLive (wrap_lt hle (by omega))
+
 /-- **848 under v17 item 12** (`NautyState.store`'s workspace room, here a
 named hypothesis with v17's text): longprune's `LiveObj m bw 0` at
 `bw = H.work`. -/
@@ -154,6 +182,9 @@ theorem longprune_live_848 {m : Mem} {n : Nat} {H : Heap} {st : Search n}
 /-- info: 'LvccNautyProofs.C.WorkspaceFacts.longprune_live_848' depends on axioms: [propext, Classical.choice] -/
 #guard_msgs in #print axioms longprune_live_848
 
+
+/-- info: 'LvccNautyProofs.C.WorkspaceFacts.pair_pre_wrap' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms pair_pre_wrap
 
 end LvccNautyProofs.C.WorkspaceFacts
 
