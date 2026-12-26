@@ -822,7 +822,62 @@ theorem seg272 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (NL :
     (by obtain ⟨blk, hb, -⟩ := hod; simp [hb])
   exact this
 
+/-! ### 364 and 421: tests that hold -/
+
+/-- **`if (c) t else e`** with `c` nonzero: the then-branch runs, the
+written cells kept. -/
+theorem reach_ifTrue (hIK : VCG.IKeep I K) {m : Mem} (hF : Fr L m A S M) {ws : List (BlockId × Cell)}
+    (hW : Wc m₀ m ws) (hK : ∀ b, K b → b < m₀.next) {c : Ast.Expr} {t e : Stmt} {x : Int}
+    (hv : condVal ⟨L, A⟩ M c = some x) (hx : x ≠ 0) (hI : I (.stmt (.ite c t e) k A stk M, log))
+    (h : ∀ m' M', Fr L m' A S M' → Wc m₀ m' ws → I (.stmt t k A stk M', log) →
+      Reach (openLTS L E) I W Q (.stmt t k A stk M', log)) :
+    Reach (openLTS L E) I W Q (.stmt (.ite c t e) k A stk M, log) :=
+  reach_vcg_iteC hIK hF hv (by rw [hW.next]; exact hK) hI
+    (fun cs M' hF' _ _ hI' => h _ M' hF' (hW.same rfl rfl (attrsFrame_addCons m cs)) hI')
+    (fun _ _ _ _ hx' _ => absurd hx' hx)
+
+/-- **364**: `if (m > alloc_m)` with `alloc_m < m`: the then-block (366-372)
+runs. -/
+theorem seg364 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (NL : NautyLink L)
+    {m : Mem} (hF : Fr L m A S M) {ws : List (BlockId × Cell)} (hW : Wc m₀ m ws)
+    (hu : L.units[A.unit]? = some nauty) (hK : ∀ b, K b → b < m₀.next)
+    (hsm : SOK L A nauty m₀ "m" (NL.blk uNauty "m")) {mv : Int} (him : IntAt m (NL.blk uNauty "m") 0 mv)
+    (hsa : SOK L A nauty m₀ "alloc_m" (NL.blk uNauty "alloc_m")) {av : Int}
+    (hia : IntAt m (NL.blk uNauty "alloc_m") 0 av) (hlt : av < mv)
+    (p : Nat → SrcPos) (hI : I (.stmt (nau.L364 p) k A stk M, log))
+    (h : ∀ m' M', Fr L m' A S M' → Wc m₀ m' ws → I (.stmt (nau.L366_2 p) k A stk M', log) →
+      Reach (openLTS L E) I W Q (.stmt (nau.L366_2 p) k A stk M', log)) :
+    Reach (openLTS L E) I W Q (.stmt (nau.L364 p) k A stk M, log) := by
+  unfold nau.L364 at hI ⊢
+  refine reach_ifTrue hIK hF hW hK (x := 1) ?_ (by decide) hI h
+  refine condVal_of_pureVal ((pv_cmpO (x := mv) (y := av) (pv_sok hT hF hu (hW.sok hsm) him rfl)
+    (pv_sok hT hF hu (hW.sok hsa) hia rfl) rfl rfl _).trans ?_)
+  rw [ite_eq_left (by simp only [cmpNum, decide_eq_true_eq]; omega)]
+
+/-- **421**: `if (options->defaultptn)` with the option 1 (`CanonOpts`):
+the then-block (423-433) runs. -/
+theorem seg421 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux)
+    {m : Mem} (hF : Fr L m A S M) {ws : List (BlockId × Cell)} (hW : Wc m₀ m ws)
+    (hu : L.units[A.unit]? = some nauty) (hK : ∀ b, K b → b < m₀.next)
+    {sl : Slot} (hl : look S "options" = some sl) (hlay : sl.lay = .ptr) {bo : BlockId}
+    (hv : sl.v = .ptr (.blk bo 0 .whole)) (hbo : bo < m.next) (hlive : LiveAt m bo 128 8)
+    (hdp : IntAt m bo 16 1)
+    (p : Nat → SrcPos) (hI : I (.stmt (nau.L421 p) k A stk M, log))
+    (h : ∀ m' M', Fr L m' A S M' → Wc m₀ m' ws → I (.stmt (nau.L423_4 p) k A stk M', log) →
+      Reach (openLTS L E) I W Q (.stmt (nau.L423_4 p) k A stk M', log)) :
+    Reach (openLTS L E) I W Q (.stmt (nau.L421 p) k A stk M, log) := by
+  unfold nau.L421 at hI ⊢
+  exact reach_ifTrue hIK hF hW hK (x := 1)
+    (condVal_of_pureVal (pv_optInt hF hT hu hl hlay hv hbo hlive optMem_defaultptn hdp (t := nau.ty52) rfl
+      (by rw [hT]; rfl))) (by decide) hI h
+
 end
+
+/-- info: 'LvccNautyProofs.C.NautyEntry.seg364' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms seg364
+
+/-- info: 'LvccNautyProofs.C.NautyEntry.seg421' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms seg421
 
 /-- info: 'LvccNautyProofs.C.NautyEntry.seg272' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms seg272
