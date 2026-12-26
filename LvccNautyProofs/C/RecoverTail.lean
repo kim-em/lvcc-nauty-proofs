@@ -143,7 +143,7 @@ theorem reach_static_store (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_
     (asgL_int (locVal_var (show refBlock ⟨L, A⟩ (.global s none) = some b from hres)) (volFree_global hu hvol) rfl
       (TrackerTheorems.Digits.access_int hT) (slotAt_of_cellAt (cellAt_of_cellVal hc')) hr)
     hb (fun blk' h' => by rw [he, hblk] at h'; cases h'; exact hsh) hKb hK hI
-    (fun M' hF' hK' hI' => h _ M' hF' hK' (by simp) (intAt_setMem_self hi h1 h2)
+    (fun M' hF' _ hK' hI' => h _ M' hF' hK' (by simp) (intAt_setMem_self hi h1 h2)
       (fun b' hne => setMem_blocks_ne hne) (attrsFrame_setMem _ _ _ _) hI')
 end
 
@@ -235,13 +235,13 @@ theorem reach_ifStore (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux
         (.mk (.conv .lvalue (.mk (.var (.global s none)) t .lvalue l₃) false false []) t .rvalue l₄) false) t .rvalue l₅)
       (.expr (.mk (.assign (.mk (.var (.global s none)) t .lvalue l₆) rhs) t .rvalue l₇)) .null) k A stk M, log) := by
   refine reach_vcg_iteC hIK hF (cv_cmpStatic hT hF hu hs hi hl hlay hv ht hlo o) hK hI ?_ ?_
-  · intro cs M' hF' hK' hx hI'
+  · intro cs M' hF' _ hK' hx hI'
     have hc : cmpNum o level w = true := by cases hc : cmpNum o level w <;> simp_all
     have hA0 := attrsFrame_addCons m₀ cs
     refine reach_sok_store hIK hT hF' hu (hs.of hA0 rfl) (intAt_blocks rfl hi) hKb hK' (hr _ _ hF') h1 h2 ht hI' ?_
     intro m₁ M'' hF'' hK'' hn hi' hb' hA' hI''
     exact h m₁ M'' hF'' hK'' hn (by simpa [hc] using hi') (fun b' hne => hb' b' hne) (AttrsFrame.trans hA0 hA') hI''
-  · intro cs M' hF' hK' hx hI'
+  · intro cs M' hF' _ hK' hx hI'
     have hc : cmpNum o level w = false := by cases hc : cmpNum o level w <;> simp_all
     exact h _ M' hF' hK' rfl (by simpa [hc] using intAt_blocks (m' := addCons m₀ cs) rfl hi) (fun _ _ => rfl) (attrsFrame_addCons m₀ cs) hI'
 end
@@ -348,7 +348,7 @@ theorem recTail {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_linux)
   unfold recB.L1077
   refine reach_vcg_iteC hIK hF₂ (x := 1) (condVal_of_pureVal (pv_sok hT hF₂ hu (hs₆.of hA₀₂ hn₀₂)
     (intAt_blocks (he₂ _ n16.symm n26.symm) hg) rfl)) hKm₂ hI₂ ?_ ?_
-  · intro cs M₃ hF₃ hKm₃ _ hI₃
+  · intro cs M₃ hF₃ _ hKm₃ _ hI₃
     unfold recB.L1079_3
     refine reach_block_nil hIK hI₃ fun hI₃ => ?_
     refine reach_nullSeq hIK hI₃ fun hI₃ => ?_
@@ -368,7 +368,7 @@ theorem recTail {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_linux)
     unfold recB.L1080
     refine reach_vcg_iteC hIK hF₄ (cv_cmpStatic hT hF₄ hu (hs₄.of hA₀₄ hn₀₄)
       (intAt_blocks (he₄ _ n14.symm n24.symm n34.symm) hv₄) hl hlay hv rfl hlo .le) hKm₄ hI₄ ?_ ?_
-    · intro cs' M₅ hF₅ hKm₅ hx hI₅
+    · intro cs' M₅ hF₅ _ hKm₅ hx hI₅
       have hc : level ≤ lv.eqlevCanon := by
         by_cases h' : level ≤ lv.eqlevCanon
         · exact h'
@@ -405,7 +405,7 @@ theorem recTail {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_linux)
       · intro b hb
         simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hb
         exact (hb₇ _ hb.2.2.2.2).trans ((hb₆ _ hb.2.2.2.1).trans (he₅ _ hb.1 hb.2.1 hb.2.2.1))
-    · intro cs' M₅ hF₅ hKm₅ hx hI₅
+    · intro cs' M₅ hF₅ _ hKm₅ hx hI₅
       have hc : ¬ level ≤ lv.eqlevCanon := fun h' => by simp [cmpNum, h'] at hx
       refine reach_nullSeqEnd hIK hI₅ fun hI₅ => ?_
       refine reach_vcg_endNil hIK hI₅ fun hI₅ => ?_
@@ -421,5 +421,5 @@ theorem recTail {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_linux)
       · intro b hb
         simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hb
         exact he₄ _ hb.1 hb.2.1 hb.2.2.1
-  · intro cs M₃ hF₃ hKm₃ hx hI₃
+  · intro cs M₃ hF₃ _ hKm₃ hx hI₃
     exact absurd hx (by decide)

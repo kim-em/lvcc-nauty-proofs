@@ -112,7 +112,7 @@ theorem reach_ptnTest (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux
     simp only [List.mem_singleton] at hd he; subst hd; subst he; exact ⟨rfl, rfl⟩
   have hlit := ptrCellAt_hview_lit hD (List.mem_singleton_self c) (hq c (List.mem_singleton_self c))
   rw [hsb, hso] at hlit
-  have hpv := Fr.ptrVal_at (V := hview M [c]) (l₁ := p 10) (l₂ := p 11) (f₁ := false) (f₂ := false) (rp := [])
+  have hpv := FrB.ptrVal_at (V := hview M [c]) (l₁ := p 10) (l₂ := p 11) (f₁ := false) (f₂ := false) (rp := [])
     (c := .rvalue) (t' := recB.ty1) hF hl hlo hlit
   simp only [HCell.lit, hoff] at hpv
   have hb' : c.b < (hview M [c]).next := by rw [hview_next]; exact hb
@@ -124,6 +124,6 @@ theorem reach_ptnTest (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux
   have he : ((if cmpNum .gt cs[j]! level = true then (1 : Int) else 0) ≠ 0) = (cs[j]! > level) := by
     simp [cmpNum]
   simp only [he] at hI' ⊢
-  exact h m₀' M' hF' h1 h2 h3 h4 h5 h6 h7 hI'
+  exact h m₀' M' hF' h1 h2 h3 h4 (let ⟨f, e, _⟩ := h5; ⟨f, e⟩) h6 h7 hI'
 end
 end LvccNautyProofs.C.Recover
