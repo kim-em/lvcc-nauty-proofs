@@ -10,6 +10,7 @@ import LvccNautyProofs.C.NextBody
 import LvccNautyProofs.C.NextFacts
 import LvccNautyProofs.C.Nextelement
 import LvccNautyProofs.C.CheapBody
+import LvccNautyProofs.C.CheapHeap
 import LvccNautyProofs.C.Check
 import LvccNautyProofs.C.NextVcg
 import LvccNautyProofs.C.StateFrame
