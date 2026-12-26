@@ -104,7 +104,7 @@ theorem nsLoop {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_linux)
             (by c_side) (by c_side)).trans ?_
           simp only [wc_getD]
       case hbrk =>
-        intro cs' M₂ hF₂ hK₂ hx hI₂
+        intro cs' M₂ hF₂ _ hK₂ hx hI₂
         refine reach_break hIK rfl hI₂ (fun hI₃ => ?_)
         have hz : wd fx i &&& ~~~ wd bo i ≠ 0 := fun h0 => hx (by
           have := congrArg BitVec.toNat h0
@@ -113,7 +113,7 @@ theorem nsLoop {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_linux)
         have e := hN.brk h hz
         exact hR (cs' ++ cs) _ (by rw [e, show M₂.freeAll [] = M₂ from rfl]; simpa using hF₂) hI₃
       case hnul =>
-        intro cs' M₂ hF₂ hK₂ hx hI₂
+        intro cs' M₂ hF₂ _ hK₂ hx hI₂
         c_vcg
         have hz : ¬ wd fx i &&& ~~~ wd bo i ≠ 0 := fun h0 => h0 (by
           apply BitVec.eq_of_toNat_eq
@@ -271,7 +271,7 @@ theorem longpruneBody {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_
         (hCf.changesOnly (sco_vcg hc₀) hbf (by simpa using hft)).of_blocks rfl
       have hC1₀ : CellsAt (addCons m₀ h) bw (8 * 2 * mw * kk) 8 false (wc ps[kk].1) :=
         (hP1.changesOnly (sco_vcg hc₀) hbw (by simpa using hwt)).of_blocks rfl
-      refine nsLoop hT hIK hF hCf₀ hC1₀ hlf (hl1 kk hkk) hmw (by simpa using hK₀) hbf₀ hbw₀ p ?R hI_12
+      refine nsLoop hT hIK hF hCf₀ hC1₀ hlf (hl1 kk hkk) hmw (by simpa using hK₀) hbf₀ hbw₀ p ?R ‹I (.stmt (lpB.L653_2 p) _ _ _ _, _)›
       intro cs M₅ hF₅ hI₅
       have hKc : ∀ b, K b → b < (addCons (addCons m₀ h) cs).next := by simpa using hK₀
       have hP2₀ : CellsAt (addCons (addCons m₀ h) cs) bw (8 * (2 * mw * kk + mw)) 8 false (wc ps[kk].2) :=

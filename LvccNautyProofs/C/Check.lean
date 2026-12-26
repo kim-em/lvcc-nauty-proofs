@@ -60,7 +60,7 @@ theorem nautilCheck {L : Linked} (S : NautyLink L) (E : EnvSpec) (I W : State ×
       | (have := hnM; unfold TrackerTheorems.NautyCanonIO.nMax at this
          simp only [Fits, mw, TrackerTheorems.Graphs.words, nautyVersionId, ite_true]; omega)
   case hb =>
-    intro M hF hI'
+    intro M _ hF hI'
     c_vcg
     refine reach_nullEnd hIK (by assumption) fun hI₂ => Only.reachSame hIK only_nullStop rfl rfl hI₂ fun hI₃ => ?_
     obtain ⟨hKp, hOKp⟩ := hF.ret (k := .endBlock (List.range' m.next 4) .stop) (by simp [Cont.scopes, scopes])
@@ -93,7 +93,7 @@ theorem naugraphCheck {L : Linked} (S : NautyLink L) (E : EnvSpec) (I W : State 
       | (have := hnM; unfold TrackerTheorems.NautyCanonIO.nMax at this
          simp only [Fits, mw, TrackerTheorems.Graphs.words, nautyVersionId, ite_true]; omega)
   case hb =>
-    intro M hF hI'
+    intro M _ hF hI'
     c_vcg
     refine reach_nullEnd hIK (by assumption) fun hI₂ => Only.reachSame hIK only_nullStop rfl rfl hI₂ fun hI₃ => ?_
     obtain ⟨hKp, hOKp⟩ := hF.ret (k := .endBlock (List.range' m.next 4) .stop) (by simp [Cont.scopes, scopes])
