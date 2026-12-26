@@ -186,7 +186,7 @@ theorem reach_665 (hT : L.target = Target.x86_64_linux) (hIK : VCG.IKeep I K) {n
     hu hres hBit rfl rfl rfl rfl rfl (decay_bit hT _) hBal hand (Nat.mod_lt _ (by decide)) rfl (by rw [hT]; rfl)
   rw [hwd] at hX
   unfold dnB.L665 at hI ⊢
-  refine reach_vcg_iteC hIK hF (x := 0) ?_ hK hI (fun _ _ _ _ h0 => absurd rfl h0) (fun cs M' hF' hK' _ hI' => h cs M' hF' hK' hI')
+  refine reach_vcg_iteC hIK hF (x := 0) ?_ hK hI (fun _ _ _ _ _ h0 => absurd rfl h0) (fun cs M' hF' _ hK' _ hI' => h cs M' hF' hK' hI')
   rw [cv_isel hX hY rfl rfl rfl rfl rfl rfl (isel_zero wd hnl)]
   rfl
 
@@ -271,13 +271,13 @@ theorem reach_head (hT : L.target = Target.x86_64_linux) (hIK : VCG.IKeep I K)
   unfold dnB.L655 at hI ⊢
   have hpo := hF.ptrVal (x := "options") (by rfl) rfl rfl hlop (l₁ := p 0) (l₂ := p 1) (f₁ := false) (f₂ := false)
     (rp := []) (c := .rvalue) (t' := dnB.ty0)
-  refine reach_vcg_iteC hIK hF (x := 0) ?_ hK hI (fun _ _ _ _ h0 => absurd rfl h0) ?_
+  refine reach_vcg_iteC hIK hF (x := 0) ?_ hK hI (fun _ _ _ _ _ h0 => absurd rfl h0) ?_
   · refine (cv_ptrNe (pv_derefMember hpo (by unfold Linked.comps; rw [hu']; rfl) (by unfold Linked.comps; rw [hu']; rfl)
       (by omega) hL' hp' rfl (by rw [hT]; rfl) (.inl rfl) (by simp [volFree, namedObj, ptrObj, pendAcc, Linked.comps, hu']))
       (show VerifiedCC.Logic.ptrVal _ _ _ = _ by simp only [VerifiedCC.Logic.ptrVal, locVal, refBlock, hrdg']; rfl)
       (pe_same (isAlive_blocks (hF.base.chain.blocks_lt hdb) hda))).trans ?_
     simp
-  intro cs M₁ hF₁ hK₁ _ hI₁
+  intro cs M₁ hF₁ _ hK₁ _ hI₁
   refine reach_nullSeq hIK hI₁ fun hI₁ => ?_
   -- 661
   have hob₁ : bopt < (addCons m₀ cs).next := hob
@@ -329,13 +329,12 @@ theorem reach_head (hT : L.target = Target.x86_64_linux) (hIK : VCG.IKeep I K)
           | exact hadd
           | skip
         have hF₅ : FrB heap L (addCons m₁ cs') (dAl b c) _ _ := hF
-        have hI₅ : I _ := hI_10
         have e2 : (((8 * (TrackerTheorems.Graphs.words n * j) : Nat) : Int) + cpdBy false (mw n) 8).toNat =
             8 * (TrackerTheorems.Graphs.words n * (j + 1)) := by
           unfold cpdBy mw; simp only [Bool.false_eq_true, ite_false]; rw [Nat.mul_succ]; push_cast; omega
         rw [e2] at hF₅
         refine ih (j + 1) _ _ ⟨rfl, hjn, addCons m₁ cs', hK₄, hn₂, hb₂,
-          hmv₂.trans (LvccNautyProofs.C.DenseFrame.Moves.addCons m₁ cs'), ?_⟩ (by omega) hI₅
+          hmv₂.trans (LvccNautyProofs.C.DenseFrame.Moves.addCons m₁ cs'), ?_⟩ (by omega) (by assumption)
         simpa [scanS, lS, dS] using hF₅
       all_goals first
         | exact ⟨rfl, by rw [hT]; rfl⟩

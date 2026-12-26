@@ -202,7 +202,7 @@ theorem reach_wc (hIK : VCG.IKeep I K) {m : Mem} (hF : Fr L m A S M) {ws : List 
       Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
     Reach (openLTS L E) I W Q (.stmt (.expr (.mk (.assign lhs rhs) ty cat loc)) k A stk M, log) :=
   reach_vcg_assignLt hIK hF ha hb (fun blk h' => hsh blk (by rw [← blocks_lt hF hb]; exact h')) hKb
-    (by rw [hW.next]; exact hK) hI (fun M' hF' _ hI' => h _ M' hF' (hW.setMem hnew hold) hI')
+    (by rw [hW.next]; exact hK) hI (fun M' hF' _ _ hI' => h _ M' hF' (hW.setMem hnew hold) hI')
 
 /-- **`s = rhs;` into an `int` static**, the static's block an `ObjB`. -/
 theorem asgL_staticInt (hT : L.target = Target.x86_64_linux) {m : Mem} (hF : Fr L m A S M) {s : String}
@@ -260,7 +260,7 @@ theorem seg380 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (NL :
     Reach (openLTS L E) I W Q (.stmt (nau.L380 p) (.seq (nau.L381 p :: rest) k) A stk M, log) := by
   unfold nau.L380 at hI ⊢
   refine reach_wc hIK hF (Wc.refl m₀) hK
-    (asgL_staticPtr hF hu hso hoo (Fr.ptrVal hF hlo hlayo hvo ⟨rfl, by rw [hT]; rfl⟩) rfl (by rw [hT]; rfl))
+    (asgL_staticPtr hF hu hso hoo (FrB.ptrVal hF hlo hlayo hvo ⟨rfl, by rw [hT]; rfl⟩) rfl (by rw [hT]; rfl))
     hso.2.2.1 hoo.shared hKo (storePtr_holds hoo qo) (by simp) hI ?_
   intro m₁ M₁ hF₁ hW₁ hI₁
   refine reach_nullSeq hIK hI₁ fun hI₁ => ?_
@@ -268,7 +268,7 @@ theorem seg380 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (NL :
   have hss₁ := hW₁.sok hss
   have hos₁ := hW₁.objB _ _ _ hos
   exact reach_wc hIK hF₁ hW₁ hK
-    (asgL_staticPtr hF₁ hu hss₁ hos₁ (Fr.ptrVal hF₁ hls hlays hvs ⟨rfl, by rw [hT]; rfl⟩) rfl (by rw [hT]; rfl))
+    (asgL_staticPtr hF₁ hu hss₁ hos₁ (FrB.ptrVal hF₁ hls hlays hvs ⟨rfl, by rw [hT]; rfl⟩) rfl (by rw [hT]; rfl))
     hss₁.2.2.1 hos₁.shared hKs (storePtr_holds hos₁ qs)
     (fun e he hb => by simp only [List.mem_singleton] at he; subst he; exact absurd hb hne) hI₁ h
 
@@ -346,20 +346,20 @@ theorem seg478 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (NL :
   unfold nau.L481 at hI₂ ⊢
   have hsm₂ := hW₂.sok hsm
   have him₂ : IntAt m₂ (NL.blk uNauty "m") 0 mv := hW₂.intAt (by simp [hm1, hm2]) him
-  refine reach_vcg_iteC hIK hF₂ (x := 1) ?_ (by rw [hW₂.next]; exact hK) hI₂ ?_ (fun _ _ _ _ hx _ => absurd hx (by decide))
+  refine reach_vcg_iteC hIK hF₂ (x := 1) ?_ (by rw [hW₂.next]; exact hK) hI₂ ?_ (fun _ _ _ _ _ hx _ => absurd hx (by decide))
   · refine condVal_of_pureVal ((pv_cmpO (x := ws) (y := 2 * mv) ?_ ?_ rfl rfl _).trans ?_)
-    · exact Fr.pureVal hF₂ hlw hlayw hvw ⟨rfl, by rw [hT]; rfl⟩
+    · exact FrB.pureVal hF₂ hlw hlayw hvw ⟨rfl, by rw [hT]; rfl⟩
     · refine pv_arithO rfl (pv_sok hT hF₂ hu hsm₂ him₂ rfl) rfl rfl ?_ _
       simp only [intArith, ↓reduceIte, checkS, FitsSigned]
       rw [ite_eq_left (by constructor <;> omega)]
     · simp [cmpNum]; omega
-  intro cs M₃ hF₃ _ _ hI₃
+  intro cs M₃ hF₃ _ _ _ hI₃
   have hW₃ := hW₂.same (m' := addCons m₂ cs) rfl rfl (attrsFrame_addCons m₂ cs)
   unfold nau.L482 at hI₃ ⊢
   have hs3₃ := hW₃.sok hs3
   have ho3₃ := hW₃.objB _ _ _ ho3
   exact reach_wc hIK hF₃ hW₃ hK
-    (asgL_staticPtr hF₃ hu hs3₃ ho3₃ (Fr.ptrVal hF₃ hla hlaya hva ⟨rfl, by rw [hT]; rfl⟩) rfl (by rw [hT]; rfl))
+    (asgL_staticPtr hF₃ hu hs3₃ ho3₃ (FrB.ptrVal hF₃ hla hlaya hva ⟨rfl, by rw [hT]; rfl⟩) rfl (by rw [hT]; rfl))
     hs3₃.2.2.1 ho3₃.shared hK3 (storePtr_holds ho3₃ qa)
     (fun e he hb => by
       simp only [List.mem_cons, List.not_mem_nil, or_false] at he
@@ -562,8 +562,8 @@ theorem reach_ifNull (hIK : VCG.IKeep I K) {m : Mem} (hF : Fr L m A S M) {ws : L
     (h : ∀ m' M', Fr L m' A S M' → Wc m₀ m' ws → I (.stmt .null k A stk M', log) →
       Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
     Reach (openLTS L E) I W Q (.stmt (.ite c t .null) k A stk M, log) :=
-  reach_vcg_iteC hIK hF hv (by rw [hW.next]; exact hK) hI (fun _ _ _ _ hx _ => absurd rfl hx)
-    (fun cs M' hF' _ _ hI' => h _ M' hF' (hW.same rfl rfl (attrsFrame_addCons m cs)) hI')
+  reach_vcg_iteC hIK hF hv (by rw [hW.next]; exact hK) hI (fun _ _ _ _ _ hx _ => absurd rfl hx)
+    (fun cs M' hF' _ _ _ hI' => h _ M' hF' (hW.same rfl rfl (attrsFrame_addCons m cs)) hI')
 
 /-- **289-349**: with `0 < n_arg ≤ 64 * m_arg`, `n_arg ≤ NAUTY_INFINITY-2`, and `m_arg` at most
 `NAUTY_INFINITY/WORDSIZE+1`, the size checks 289 and 296 and the test
@@ -588,17 +588,17 @@ theorem seg289 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (NL :
   refine reach_ifNull hIK hF (Wc.refl m₀) hK ?_ hI ?_
   · refine condVal_of_pureVal ((pv_cmpO (x := mv) (y := 31250001) ?_ (pv_arithO (x := 31250000) (y := 1)
       (pv_arithO (x := 2000000002) (y := 64) rfl rfl rfl rfl (by decide) _) rfl rfl rfl rfl _) rfl rfl _).trans ?_)
-    · exact Fr.pureVal hF hlm hlaym hvm ⟨rfl, by rw [hT]; rfl⟩
+    · exact FrB.pureVal hF hlm hlaym hvm ⟨rfl, by rw [hT]; rfl⟩
     · simp [cmpNum]; omega
   intro m₁ M₁ hF₁ hW₁ hI₁
   refine reach_nullSeq hIK hI₁ fun hI₁ => ?_
   unfold nau.L296 at hI₁ ⊢
   have hn₁ : ∀ {l₁ l₂ : SrcPos}, pureVal ⟨L, A⟩ M₁ (.mk (.conv .lvalue (.mk (.var (.local "n_arg")) nau.ty3 .lvalue l₁)
-      false false []) nau.ty3 .rvalue l₂) = some nv := Fr.pureVal hF₁ hln hlayn hvn ⟨rfl, by rw [hT]; rfl⟩
+      false false []) nau.ty3 .rvalue l₂) = some nv := FrB.pureVal hF₁ hln hlayn hvn ⟨rfl, by rw [hT]; rfl⟩
   have hm₁ : ∀ {l₁ l₂ : SrcPos}, pureVal ⟨L, A⟩ M₁ (.mk (.conv .lvalue (.mk (.var (.local "m_arg")) nau.ty3 .lvalue l₁)
-      false false []) nau.ty3 .rvalue l₂) = some mv := Fr.pureVal hF₁ hlm hlaym hvm ⟨rfl, by rw [hT]; rfl⟩
+      false false []) nau.ty3 .rvalue l₂) = some mv := FrB.pureVal hF₁ hlm hlaym hvm ⟨rfl, by rw [hT]; rfl⟩
   refine reach_ifNull hIK hF₁ hW₁ hK ?_ hI₁ ?_
-  · refine (cv_logOr (x := 0) (y := 0) (ov_cond (condVal_of_pureVal ((pv_cmpO (x := nv) (y := 2000000000) hn₁ rfl rfl
+  · refine (condVal_logOr (x := 0) (y := 0) (ov_cond (condVal_of_pureVal ((pv_cmpO (x := nv) (y := 2000000000) hn₁ rfl rfl
       rfl _).trans ?_))) (ov_cond (condVal_of_pureVal ((pv_cmpO (x := nv) (y := 64 * mv) hn₁
       (pv_arithO (x := 64) (y := mv) rfl hm₁ rfl rfl ?_ _) rfl rfl _).trans ?_)))).trans rfl
     · simp [cmpNum]; omega
@@ -610,7 +610,7 @@ theorem seg289 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (NL :
   unfold nau.L318 at hI₂ ⊢
   refine reach_ifNull hIK hF₂ hW₂ hK ?_ hI₂ ?_
   · refine condVal_of_pureVal ((pv_cmpO (x := nv) (y := 0)
-      (Fr.pureVal hF₂ hln hlayn hvn ⟨rfl, by rw [hT]; rfl⟩) rfl rfl rfl _).trans ?_)
+      (FrB.pureVal hF₂ hln hlayn hvn ⟨rfl, by rw [hT]; rfl⟩) rfl rfl rfl _).trans ?_)
     simp [cmpNum]; omega
   intro m₃ M₃ hF₃ hW₃ hI₃
   refine reach_nullSeq hIK hI₃ fun hI₃ => ?_
@@ -618,7 +618,7 @@ theorem seg289 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (NL :
   have hsm₃ := hW₃.sok hsm
   have hom₃ := hW₃.objB _ _ _ hom
   refine reach_wc hIK hF₃ hW₃ hK (asgL_staticInt hT hF₃ hu hsm₃ hom₃
-      (Fr.pureVal hF₃ hlm hlaym hvm ⟨rfl, by rw [hT]; rfl⟩)) hsm₃.2.2.1 hom₃.shared hKm
+      (FrB.pureVal hF₃ hlm hlaym hvm ⟨rfl, by rw [hT]; rfl⟩)) hsm₃.2.2.1 hom₃.shared hKm
     (storeInt_holds hom₃ (by omega) (by omega)) (by simp) hI₃ ?_
   intro m₄ M₄ hF₄ hW₄ hI₄
   refine reach_nullSeq hIK hI₄ fun hI₄ => ?_
@@ -626,7 +626,7 @@ theorem seg289 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (NL :
   have hsn₄ := hW₄.sok hsn
   have hon₄ := hW₄.objB _ _ _ hon
   exact reach_wc hIK hF₄ hW₄ hK (asgL_staticInt hT hF₄ hu hsn₄ hon₄
-      (Fr.pureVal hF₄ hln hlayn hvn ⟨rfl, by rw [hT]; rfl⟩)) hsn₄.2.2.1 hon₄.shared hKn
+      (FrB.pureVal hF₄ hln hlayn hvn ⟨rfl, by rw [hT]; rfl⟩)) hsn₄.2.2.1 hon₄.shared hKn
     (storeInt_holds hon₄ (by omega) (by omega))
     (fun e he hb => by simp only [List.mem_singleton] at he; subst he; exact absurd hb hmn) hI₄ h
 
@@ -770,7 +770,7 @@ theorem seg272 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (NL :
     Reach (openLTS L E) I W Q (.stmt (nau.L272 p) k A stk M, log) := by
   have he := blocks_lt hF hob
   have hed := blocks_lt hF hdb
-  have hpo := Fr.ptrVal_at (l₁ := p 30) (l₂ := p 31) (f₁ := false) (f₂ := false) (rp := []) (c := .rvalue)
+  have hpo := FrB.ptrVal_at (l₁ := p 30) (l₂ := p 31) (f₁ := false) (f₂ := false) (rp := []) (c := .rvalue)
     (t' := nau.ty0) hF hl hlo hc
   have hL' : LiveObj M ob 128 := by
     obtain ⟨blk, hb, h1, h2, h3⟩ := hL; exact ⟨blk, he.trans hb, h1, h2, h3⟩
@@ -817,7 +817,7 @@ theorem seg272 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (NL :
     }
   unfold nau.L272 at hI ⊢
   refine reach_vcg_assignAggLt hIK hF ha hbd (fun blk h' => hod.shared blk (by rw [← blocks_lt hF hbd]; exact h'))
-    hKd hK hI fun M' hF' _ hI' => h _ M' hF' ((Wc.refl m₀).setMem ?_ (by simp)) hI'
+    hKd hK hI fun M' hF' _ _ hI' => h _ M' hF' ((Wc.refl m₀).setMem ?_ (by simp)) hI'
   have := bytesAt_setMem_self (m := m₀) (b := NL.blk uNauty "dispatch") (off := 0) (bs := bs)
     (by obtain ⟨blk, hb, -⟩ := hod; simp [hb])
   exact this
@@ -833,8 +833,8 @@ theorem reach_ifTrue (hIK : VCG.IKeep I K) {m : Mem} (hF : Fr L m A S M) {ws : L
       Reach (openLTS L E) I W Q (.stmt t k A stk M', log)) :
     Reach (openLTS L E) I W Q (.stmt (.ite c t e) k A stk M, log) :=
   reach_vcg_iteC hIK hF hv (by rw [hW.next]; exact hK) hI
-    (fun cs M' hF' _ _ hI' => h _ M' hF' (hW.same rfl rfl (attrsFrame_addCons m cs)) hI')
-    (fun _ _ _ _ hx' _ => absurd hx' hx)
+    (fun cs M' hF' _ _ _ hI' => h _ M' hF' (hW.same rfl rfl (attrsFrame_addCons m cs)) hI')
+    (fun _ _ _ _ _ hx' _ => absurd hx' hx)
 
 /-- **364**: `if (m > alloc_m)` with `alloc_m < m`: the then-block (366-372)
 runs. -/

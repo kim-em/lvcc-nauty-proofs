@@ -93,7 +93,7 @@ theorem StaticsOK.wc {L : Linked} {NL : NautyLink L} {A : Act} {m₀ m : Mem} {K
 theorem Fr.ptrCell {L : Linked} {m₀ : Mem} {A : Act} {S : List Scope} {M : Mem} (hF : Fr L m₀ A S M) {x : String}
     {s : Slot} (hl : look S x = some s) (hlay : s.lay = .ptr) {q : Ptr} (hv : s.v = .ptr q) {t : QualType}
     (hlo : LayOK L A t .ptr) : ptrCellAt M s.b 0 8 = some q := by
-  have h1 := Fr.ptrVal (t := t) (t' := t) (l₁ := default) (l₂ := default) (f₁ := false) (f₂ := false) (rp := [])
+  have h1 := FrB.ptrVal (t := t) (t' := t) (l₁ := default) (l₂ := default) (f₁ := false) (f₂ := false) (rp := [])
     (c := .rvalue) hF hl hlay hv hlo
   obtain ⟨hs, rfl⟩ := lookL_mem hl
   have h := hF.base.slots s hs

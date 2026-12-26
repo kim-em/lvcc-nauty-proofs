@@ -776,6 +776,10 @@ theorem denseBody (hIK : VCG.IKeep I K) (hDyn : Dynalloc1Rule NL E I W K) (hCF :
   unfold dnB.body dnB.L655_2 at hI ⊢
   have hT := NL.target
   c_rule reach_vcg_block
+  case hd =>
+    refine DeclsOK.cons' rfl ?_ rfl rfl (DeclsOK.cons' rfl ?_ rfl rfl (DeclsOK.cons' rfl ?_ rfl rfl DeclsOK.nil'))
+    all_goals exact ⟨fun _ => (by rw [hT]; rfl), fun _ _ => (by rw [hT]; rfl), rfl, rfl, rfl, rfl,
+      (fun _ _ h => nomatch h), rfl, (by decide)⟩
   c_rule reach_nullSeq
   c_rule reach_vcg_initNone
   c_rule reach_nullSeq
@@ -810,8 +814,8 @@ theorem denseBody (hIK : VCG.IKeep I K) (hDyn : Dynalloc1Rule NL E I W K) (hCF :
     hK₁ hn₁ hb₁ (r := m) (hmv₁ m _ (LvccNautyProofs.Spec.ChangesOnly.refl hD.ok.fresh _)) hF₁ hI₁
     fun m₄ M₄ log₄ hF₄ hK₄ hn₄ hb₄ hco₄ hlog hpos hlab hcg herr hI₄ => ?_
   refine reach_nullSeqEnd hIK hI₄ fun hI₅ => ?_
-  refine reach_vcg_end hIK hF₄ hI₅ fun M₅ hF₅ hI₆ => ?_
-  refine reach_vcg_end hIK hF₅ hI₆ fun M₆ hF₆ hI₇ => ?_
+  refine reach_vcg_end hIK hF₄ hI₅ fun M₅ hF₅ _ hI₆ => ?_
+  refine reach_vcg_end hIK hF₅ hI₆ fun M₆ hF₆ _ hI₇ => ?_
   refine Only.reachSame hIK only_nullStop rfl rfl hI₇ fun hI₈ => ?_
   obtain ⟨hkp, hok⟩ := hF₆.ret (k := .stop) (by simp [Cont.scopes, scopes])
   have hKH : KeepsH m₄ (M₆.freeAll Cont.stop.scopes) := hkp
