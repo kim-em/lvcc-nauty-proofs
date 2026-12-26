@@ -30,6 +30,14 @@ not on any tactic.
 `SilentSpec.open` turns the first into the second, so a caller in the open
 semantics can use either.
 
+v16: specs before v16 that quantified over all stacks were false for stacks with
+a pending external frame, and none was proved. An event (a `malloc` or `free`
+call, a volatile read) rewrites such a frame (`recordEv`), so the return was
+not the state the continuation accepts. `OpenSpec` now asks `Internal stk`, as
+lvcc's VCG `OpenSpec` (`TrackerTheorems/VCG/Spec.lean`) does, and `Kept`
+follows lvcc's VCG too. (Where lvcc's VCG is pinned, these shapes are abbrevs
+of lvcc's, which also give the continuation `a'.unit = u`.)
+
 The postcondition is continuation-passing, as in lvcc's tracker proofs
 (`TrackerTheorems.Heapsort.SiftSpec`): the specification holds for every
 continuation that accepts every return the postcondition allows.
@@ -71,11 +79,28 @@ def memOf : State → Option Mem
   | .emit _ s => memOf s
   | _ => none
 
-/-- **`m'` keeps the protected blocks `K` and the addresses of `m`** (copy of
-VCG PR3's `Kept`, to become an abbrev of it). -/
+/-- An address apart from every protected block's (copy of lvcc VCG's
+`AddrApart`, `TrackerTheorems/VCG/Reach.lean`). -/
+def AddrApart (K : BlockId → Prop) (m' : Mem) (x : Option Nat) : Prop :=
+  ∀ a, x = some a → ∀ b₀ blk₀, K b₀ → m'.blocks b₀ = some blk₀ → blk₀.addr ≠ some a
+
+/-- **`m'` keeps the protected blocks `K` of `m`** (v16: copy of lvcc VCG's
+`Kept`, `TrackerTheorems/VCG/Reach.lean`, to become an abbrev of it): each
+block of `m'` is either not protected, with no address before and an address
+apart from the protected blocks', or one of `m`'s at the same address, with
+the same contents if protected; and every block of `m` is still one of `m'`. -/
 def Kept (K : BlockId → Prop) (m m' : Mem) : Prop :=
-  ∀ b blk', m'.blocks b = some blk' →
-    (blk'.addr = none ∧ ¬ K b) ∨ ∃ blk, m.blocks b = some blk ∧ blk'.addr = blk.addr ∧ (K b → blk'.contents = blk.contents)
+  (∀ b blk', m'.blocks b = some blk' →
+    (¬ K b ∧ AddrApart K m' blk'.addr ∧ (m.blocks b = none ∨ ∃ blk, m.blocks b = some blk ∧ blk.addr = none)) ∨
+    ∃ blk, m.blocks b = some blk ∧ blk'.addr = blk.addr ∧ (K b → blk'.contents = blk.contents)) ∧
+  (∀ b blk, m.blocks b = some blk → ∃ blk', m'.blocks b = some blk')
+
+/-- **The frames are all internal calls** (v16: copy of lvcc VCG's
+`Internal`): no external call or `asm` block is pending beneath. -/
+def Internal : List Frame → Prop
+  | [] => True
+  | .internal _ _ _ _ :: stk => Internal stk
+  | _ => False
 
 /-- **`I` is kept by every change of memory that keeps `K`** (copy of VCG
 PR3's `IKeep`). -/
@@ -91,7 +116,7 @@ def OpenSpec (L : Linked) (E : EnvSpec) (I : State × List Event → Prop) (W : 
     (Pre : List Event → List Val → Mem → Prop) (Post : List Event → List Val → Mem → Val → List Event → Mem → Prop) :
     Prop :=
   ∀ (log : List Event) (Q : State × List Event → Prop) (m : Mem) (stk : List Frame) (args : List Val),
-    I (entryState L u d b m args stk, log) → MemOK m → Pre log args m →
+    Internal stk → I (entryState L u d b m args stk, log) → MemOK m → Pre log args m →
     (∀ (k : Cont) (m₂ : Mem) (a' : Act) (r : Val) (log' : List Event), I (.ret r k a' stk m₂, log') → a'.fn = d →
       MemOK (m₂.freeAll k.scopes) → Post log args m r log' (m₂.freeAll k.scopes) →
       Reach (openLTS L E) I W Q (.ret r k a' stk m₂, log')) →
@@ -103,7 +128,7 @@ theorem SilentSpec.open {L : Linked} {E : EnvSpec} {u : Nat} {d : FunctionDecl} 
     {Pre : List Val → Mem → Prop} {Post : List Val → Mem → Val → Mem → Prop}
     (h : SilentSpec L E u d b Pre Post) (P : List Event → Prop) (W : State × List Event → Prop) :
     OpenSpec L E (fun c => P c.2) W u d b (fun _ => Pre) (fun log args m r log' M => log' = log ∧ Post args m r M) := by
-  intro log Q m stk args hP hm hpre hk
+  intro log Q m stk args _ hP hm hpre hk
   let R : State → Prop := fun t => ∃ (k : Cont) (m₂ : Mem) (a' : Act) (r : Val), a'.fn = d ∧
     MemOK (m₂.freeAll k.scopes) ∧ Post args m r (m₂.freeAll k.scopes) ∧ t = .ret r k a' stk m₂
   refine Exec.reach (R := R) (h log R m stk args hm hpre
