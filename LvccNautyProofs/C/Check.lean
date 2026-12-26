@@ -48,7 +48,7 @@ theorem nautilCheck {L : Linked} (S : NautyLink L) (E : EnvSpec) (I W : State ×
   have hnm : VCG.paramNames (fb uNautil "nautil_check") = ["wordsize", "m", "n", "version"] := by rfl
   rw [hps, hnm] at hI ⊢
   rw [hp] at hI ⊢
-  have hT := S.target
+  have hT : L.target = .x86_64_linux := S.target
   refine reach_vcg_entry (xs := ["wordsize", "m", "n", "version"]) (ls := [.int 4 true 4, .int 4 true 4, .int 4 true 4, .int 4 true 4]) hok rfl rfl (by decide) ?hpo hI ?hb
   case hpo =>
     refine ParamsOK.consInt (hT ▸ IntParam.x86' rfl rfl rfl rfl) ?_ ?_
@@ -60,7 +60,7 @@ theorem nautilCheck {L : Linked} (S : NautyLink L) (E : EnvSpec) (I W : State ×
       | (have := hnM; unfold TrackerTheorems.NautyCanonIO.nMax at this
          simp only [Fits, mw, TrackerTheorems.Graphs.words, nautyVersionId, ite_true]; omega)
   case hb =>
-    intro M hF hI'
+    intro M _ hF hI'
     c_vcg
     refine reach_nullEnd hIK (by assumption) fun hI₂ => Only.reachSame hIK only_nullStop rfl rfl hI₂ fun hI₃ => ?_
     obtain ⟨hKp, hOKp⟩ := hF.ret (k := .endBlock (List.range' m.next 4) .stop) (by simp [Cont.scopes, scopes])
@@ -81,7 +81,7 @@ theorem naugraphCheck {L : Linked} (S : NautyLink L) (E : EnvSpec) (I W : State 
   have hnm : VCG.paramNames (fb uNaugraph "naugraph_check") = ["wordsize", "m", "n", "version"] := by rfl
   rw [hps, hnm] at hI ⊢
   rw [hp] at hI ⊢
-  have hT := S.target
+  have hT : L.target = .x86_64_linux := S.target
   refine reach_vcg_entry (xs := ["wordsize", "m", "n", "version"]) (ls := [.int 4 true 4, .int 4 true 4, .int 4 true 4, .int 4 true 4]) hok rfl rfl (by decide) ?hpo hI ?hb
   case hpo =>
     refine ParamsOK.consInt (hT ▸ IntParam.x86' rfl rfl rfl rfl) ?_ ?_
@@ -93,7 +93,7 @@ theorem naugraphCheck {L : Linked} (S : NautyLink L) (E : EnvSpec) (I W : State 
       | (have := hnM; unfold TrackerTheorems.NautyCanonIO.nMax at this
          simp only [Fits, mw, TrackerTheorems.Graphs.words, nautyVersionId, ite_true]; omega)
   case hb =>
-    intro M hF hI'
+    intro M _ hF hI'
     c_vcg
     refine reach_nullEnd hIK (by assumption) fun hI₂ => Only.reachSame hIK only_nullStop rfl rfl hI₂ fun hI₃ => ?_
     obtain ⟨hKp, hOKp⟩ := hF.ret (k := .endBlock (List.range' m.next 4) .stop) (by simp [Cont.scopes, scopes])

@@ -3,7 +3,9 @@ Copyright (c) 2026 Lean FRO, LLC.
 Released under the Apache License 2.0.
 -/
 import LvccNautyProofs.Spec.Specs
-import TrackerTheorems.Logic.KeepsOn
+import TrackerTheorems.VCG.CallFrame
+import TrackerTheorems.Logic.CallIn
+import LvccNautyProofs.C.CallFrameSteps
 
 /-!
 # A callee's precondition at the call memory, and a caller's postcondition
@@ -162,6 +164,105 @@ theorem dynsAt_of_blocks {L : Linked} {S : NautyLink L} {m M : Mem} (hA : SameCh
 theorem writes_of_blocks {L : Linked} {S : NautyLink L} {m M : Mem} {bs : List BlockId}
     (hbl : ∀ x ∈ bs, M.blocks x = m.blocks x) (h : Writes S m bs) : Writes S M bs := fun b hb =>
   ⟨writableAt_of_blocks (hbl b hb) (h b hb).1, (h b hb).2⟩
+
+/-! ### The return of a body that does not write its caller's blocks -/
+
+/-- **The return's `KeepsH`** from the moved entry memory keeps `ChangesOnly`. -/
+theorem sco_keepsH {m m₀ M : Mem} {bs : List BlockId} (h : ChangesOnly m m₀ bs) (hk : KeepsH m₀ M) :
+    ChangesOnly m M bs := by
+  obtain ⟨cs, hc⟩ := h
+  have h2 := VerifiedCC.Logic.KeepsOn.trans (keepsOn_of_callFrame hc) (VerifiedCC.Logic.KeepsOn.of_keepsH hk)
+  rw [List.nil_append, List.append_nil] at h2
+  exact ⟨cs, callFrame_of_keepsOn h2⟩
+
+/-- `KeepsH` from the entry memory with constraints added keeps the blocks below its `next` and the choices. -/
+theorem keepsH_addCons_blocks {m M : Mem} {cs : List PlaceCon} (h : KeepsH (VerifiedCC.Logic.VCG.addCons m cs) M)
+    {b : BlockId} (hb : b < m.next) : M.blocks b = m.blocks b :=
+  h.old b hb
+
+theorem keepsH_addCons_choice {m M : Mem} {cs : List PlaceCon} (h : KeepsH (VerifiedCC.Logic.VCG.addCons m cs) M) :
+    SameChoice m M := by
+  have e := h.rest
+  have hc := congrArg Mem.ambChoice e
+  have hr := congrArg Mem.ambRep e
+  simp only [keepRest, VerifiedCC.Logic.VCG.addCons] at hc hr
+  exact ⟨hc, hr⟩
+
+/-- **An allocating specification's postcondition at a return that writes
+nothing** (the scratch state unchanged): the frame's return from the entry
+memory `m` with constraints added. `hDynLt` is the scratch blocks' bound
+(Spec v17 item 7). -/
+theorem aspecPost_keepsH {L : Linked} {S : NautyLink L} {n : Nat} {d : Dyns} {m M : Mem} {cs : List PlaceCon}
+    (hfr : Mem.Fresh m) (hk : KeepsH (VerifiedCC.Logic.VCG.addCons m cs) M)
+    (hDynLt : ∀ b ∈ dynBlocks S n d, b < m.next) (hDA : DynsAt S m n d) (hDR : DynsReady n d)
+    (hWr : Writes S m (dynBlocks S n d)) (log : List Event) (bs : List BlockId) :
+    (∃ evs, log = log ++ evs ∧ Quiet evs) ∧ DynsAt S M n d ∧ DynsNext n d d ∧ Writes S M (dynBlocks S n d) ∧
+      ChangesOnly m M bs := by
+  have hbl : ∀ x ∈ dynBlocks S n d, M.blocks x = m.blocks x := fun x hx => keepsH_addCons_blocks hk (hDynLt x hx)
+  refine ⟨⟨[], by simp, .nil⟩, dynsAt_of_blocks (keepsH_addCons_choice hk) hbl hDA, ⟨hDR, fun _ _ _ _ h => h⟩,
+    writes_of_blocks hbl hWr, ?_⟩
+  have h0 := LvccNautyProofs.C.CallFrameSteps.sco_addCons (ChangesOnly.refl hfr bs) cs
+  exact sco_keepsH h0 hk
+
+/-! ### A callee's new scratch arrays -/
+
+/-- **Each scratch array the callee allocated is fresh** (Spec v17 item 8, as
+ruled): an entry of the next state `d'` not in `d` has its block at or above
+`N`, the call memory's `next`. -/
+def FreshDyns (n : Nat) (d d' : Dyns) (N : Nat) : Prop :=
+  ∀ (i : Nat) (e e' : Nat × String × String × Nat × Nat × Option (BlockId × Nat)),
+    (dynTable n d)[i]? = some e → (dynTable n d')[i]? = some e' →
+    ∀ b cap, e'.2.2.2.2.2 = some (b, cap) → e.2.2.2.2.2 ≠ some (b, cap) → N ≤ b
+
+theorem opt_fresh {o o' : Option (BlockId × Nat)} {x N : Nat} (h : x ∈ (o'.map (·.1)).toList)
+    (hF : ∀ b cap, o' = some (b, cap) → o ≠ some (b, cap) → N ≤ b) : x ∈ (o.map (·.1)).toList ∨ N ≤ x := by
+  cases ho' : o' with
+  | none => simp [ho'] at h
+  | some p =>
+    obtain ⟨b, cap⟩ := p
+    simp only [ho', Option.map_some, Option.toList_some, List.mem_singleton] at h
+    subst h
+    by_cases hd : o = some (x, cap)
+    · left; simp [hd]
+    · exact .inr (hF x cap ho' hd)
+
+/-- A fresh next state's blocks: the old state's, or at or above `N`. -/
+theorem dynBlocks_fresh {L : Linked} {S : NautyLink L} {n : Nat} {d d' : Dyns} {N : Nat} (hF : FreshDyns n d d' N) :
+    ∀ x ∈ dynBlocks S n d', x ∈ dynBlocks S n d ∨ N ≤ x := by
+  intro x hx
+  have f0 := opt_fresh (o := d.nuWorkperm) (o' := d'.nuWorkperm) (x := x) (N := N)
+  have f1 := opt_fresh (o := d.ngWorkperm) (o' := d'.ngWorkperm) (x := x) (N := N)
+  have f2 := opt_fresh (o := d.ngWorkset) (o' := d'.ngWorkset) (x := x) (N := N)
+  have f3 := opt_fresh (o := d.ngBucket) (o' := d'.ngBucket) (x := x) (N := N)
+  have h0 := hF 0 _ _ rfl rfl
+  have h1 := hF 1 _ _ rfl rfl
+  have h2 := hF 2 _ _ rfl rfl
+  have h3 := hF 3 _ _ rfl rfl
+  simp only [dynBlocks, dynTable, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append,
+    List.cons_append, List.mem_cons, List.nil_append] at hx ⊢ h0 h1 h2 h3
+  rcases hx with h | h | h | h | h | h | h | h | h | h | h | h
+  · left; simp only [h, true_or]
+  · left; simp only [h, true_or, or_true]
+  · rcases f0 h h0 with h' | h' <;> simp [h']
+  · left; simp only [h, true_or, or_true]
+  · left; simp only [h, true_or, or_true]
+  · rcases f1 h h1 with h' | h' <;> simp [h']
+  · left; simp only [h, true_or, or_true]
+  · left; simp only [h, true_or, or_true]
+  · rcases f2 h h2 with h' | h' <;> simp [h']
+  · left; simp only [h, true_or, or_true]
+  · left; simp only [h, true_or, or_true]
+  · rcases f3 h h3 with h' | h' <;> simp [h']
+
+/-- The scratch state at the return memory: the caller's frame freed (`ks`),
+none of the state's blocks among them. -/
+theorem dyns_freeAll {L : Linked} {S : NautyLink L} {n : Nat} {d : Dyns} {M : Mem} {ks : List BlockId}
+    (hks : ∀ x ∈ dynBlocks S n d, x ∉ ks) (hD : DynsAt S M n d) (hW : Writes S M (dynBlocks S n d)) :
+    DynsAt S (M.freeAll ks) n d ∧ Writes S (M.freeAll ks) (dynBlocks S n d) := by
+  have hbl : ∀ x ∈ dynBlocks S n d, (M.freeAll ks).blocks x = M.blocks x := fun x hx =>
+    VerifiedCC.Logic.CallIn.freeAll_blocks_not_mem M ks (hks x hx)
+  have hc := VerifiedCC.Logic.CallIn.freeAll_fields M ks
+  exact ⟨dynsAt_of_blocks ⟨hc.1, hc.2⟩ hbl hD, writes_of_blocks hbl hW⟩
 
 /-- info: 'LvccNautyProofs.Spec.dynsAt_of_blocks' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms dynsAt_of_blocks

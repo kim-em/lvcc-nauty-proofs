@@ -65,7 +65,7 @@ theorem shortpruneOSpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : 
   unfold VerifiedCC.Logic.VCG.entryState at hIe ⊢
   rw [sp_size, C.Shortprune.sp_names] at hIe ⊢
   refine reach_vcg_entry (xs := ["set1", "set2", "m"]) (ls := [.ptr, .ptr, .int 4 true 4]) hok rfl rfl (by decide)
-    ?hp hIe (fun M' hF hI' => ?_)
+    ?hp hIe (fun M' _ hF hI' => ?_)
   case hp =>
     have hT : L.target = .x86_64_linux := S.target
     have hw4 : ((TrackerTheorems.Graphs.words n : Nat) : Int) < 2 ^ 31 := by exact_mod_cast hw3
@@ -115,7 +115,7 @@ theorem longpruneOSpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : S
   unfold VerifiedCC.Logic.VCG.entryState at hIe ⊢
   rw [lp_size, C.Longprune.lp_names] at hIe ⊢
   refine reach_vcg_entry (xs := ["tcell", "fix", "bottom", "top", "m"]) (ls := [.ptr, .ptr, .ptr, .ptr, .int 4 true 4])
-    hok rfl rfl (by decide) ?hp hIe (fun M' hF hI' => ?_)
+    hok rfl rfl (by decide) ?hp hIe (fun M' _ hF hI' => ?_)
   case hp =>
     have hT : L.target = .x86_64_linux := S.target
     refine ParamsOK.consPtr ?p1 ?v1 (ParamsOK.consPtr ?p2 ?v2 (ParamsOK.consPtr ?p3 ?v3 (ParamsOK.consPtr ?p4 ?v4
@@ -199,7 +199,7 @@ theorem breakoutOSpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : St
   rw [bo_size, C.Breakout.bo_names] at hIe ⊢
   refine reach_vcg_entry (xs := ["lab", "ptn", "level", "tc", "tv", "active", "m"])
     (ls := [.ptr, .ptr, .int 4 true 4, .int 4 true 4, .int 4 true 4, .ptr, .int 4 true 4])
-    hok rfl rfl (by decide) ?hp hIe (fun M' hF hI' => ?_)
+    hok rfl rfl (by decide) ?hp hIe (fun M' _ hF hI' => ?_)
   case hp =>
     have hT : L.target = .x86_64_linux := S.target
     refine ParamsOK.consPtr ?p1 ?v1 (ParamsOK.consPtr ?p2 ?v2 (ParamsOK.consInt ?p3 ?x3 ?v3
@@ -264,7 +264,7 @@ theorem cheapautomOSpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : 
   unfold VerifiedCC.Logic.VCG.entryState at hIe ⊢
   rw [cheap_size, C.Cheap.cheap_names] at hIe ⊢
   refine reach_vcg_entry (xs := ["ptn", "level", "digraph", "n"]) (ls := [.ptr, .int 4 true 4, .int 4 true 4, .int 4 true 4])
-    hok rfl rfl (by decide) ?hp hIe (fun M' hF hI' => ?_)
+    hok rfl rfl (by decide) ?hp hIe (fun M' _ hF hI' => ?_)
   case hp =>
     have hT : L.target = .x86_64_linux := S.target
     refine ParamsOK.consPtr ?p1 ?v1 (ParamsOK.consInt ?p2 ?x2 ?v2 (ParamsOK.consInt ?p3 ?x3 ?v3
@@ -318,7 +318,7 @@ theorem orbjoinOSpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : Sta
   unfold VerifiedCC.Logic.VCG.entryState at hIe ⊢
   rw [oj_size, C.Orbjoin.oj_names] at hIe ⊢
   refine reach_vcg_entry (xs := ["orbits", "map", "n"]) (ls := [.ptr, .ptr, .int 4 true 4])
-    hok rfl rfl (by decide) ?hp hIe (fun M' hF hI' => ?_)
+    hok rfl rfl (by decide) ?hp hIe (fun M' _ hF hI' => ?_)
   case hp =>
     have hT : L.target = .x86_64_linux := S.target
     refine ParamsOK.consPtr ?p1 ?v1 (ParamsOK.consPtr ?p2 ?v2 (ParamsOK.consInt ?p3 ?x3 ?v3 ParamsOK.nil'))
@@ -390,7 +390,7 @@ theorem fmptnOSpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : State
   rw [fm_size, C.Fmptn.fm_names] at hIe ⊢
   refine reach_vcg_entry (xs := ["lab", "ptn", "level", "fix", "mcr", "m", "n"])
     (ls := [.ptr, .ptr, .int 4 true 4, .ptr, .ptr, .int 4 true 4, .int 4 true 4])
-    hok rfl rfl (by decide) ?hp hIe (fun M' hF hI' => ?_)
+    hok rfl rfl (by decide) ?hp hIe (fun M' _ hF hI' => ?_)
   case hp =>
     have hT : L.target = .x86_64_linux := S.target
     refine ParamsOK.consPtr ?p1 ?v1 (ParamsOK.consPtr ?p2 ?v2 (ParamsOK.consInt ?p3 ?x3 ?v3
