@@ -34,6 +34,7 @@ import LvccNautyProofs.C.NautyLocals
 import LvccNautyProofs.C.EntryCall
 import LvccNautyProofs.C.WorkEntry
 import LvccNautyProofs.C.Refine206B1
+import LvccNautyProofs.C.Refine206
 import LvccNautyProofs.C.FirstterminalStatics
 import LvccNautyProofs.C.NautyEntry
 import LvccNautyProofs.C.NautyEntryStores
