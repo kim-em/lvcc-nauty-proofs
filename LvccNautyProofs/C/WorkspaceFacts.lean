@@ -59,6 +59,71 @@ call), whatever the store's size. -/
 theorem longprune_live {m : Mem} {bw : BlockId} {sz al : Nat} (hw : LiveAt m bw sz al) : LiveObj m bw 0 :=
   liveObj_of_liveAt hw
 
+
+/-! ## The workspace bound (v17 item 12)
+
+v17 item 12 gives `LiveAt m H.work (8 * 2 * words n * st.wsCap) 8`. Every
+use of the workspace stays below that byte end, from `k < wsCap` for the
+pair it touches:
+
+* 1045 `fmptn(…, fmptr, fmptr + M, …)`, and 984/997 `fmperm` the same: pair
+  `k` is the one after the wrap at 1044 (983, 996). `fmptr` is pair
+  `autos.size`, and `NautyState.store` gives `autos.size ≤ wsCap`. If
+  `fmptr == worktop` (`autos.size = wsCap`) it steps back to `wsCap - 1`
+  (`0 < wsCap`: `wsCap = 500`), so `k < wsCap` either way (`wrap_lt`).
+* 686/820/844 `shortprune(tcell, fmptr - M, M)`: `mcr` of pair
+  `autos.size - 1`, with `0 < autos.size` (the `SetAt` shortprune needs
+  is `StoreAt`'s pair `autos.size - 1`) and `autos.size ≤ wsCap`
+  (`shortprune_bound`).
+* 848 `longprune`: only block liveness (`longprune_live`); its reads are
+  `StoreAt`'s pairs `i < autos.size`.
+-/
+
+/-- **Pair `k`'s end** is within the workspace when `k < wsCap`. -/
+theorem ws_bound {w k c : Nat} (hk : k < c) : 8 * (2 * w * k + w) + 8 * w ≤ 8 * 2 * w * c := by
+  have h : 2 * w * (k + 1) ≤ 2 * w * c := Nat.mul_le_mul_left _ hk
+  rw [Nat.mul_add, Nat.mul_one] at h
+  rw [Nat.mul_assoc 8 2 w, Nat.mul_assoc 8 (2 * w) c]
+  generalize 2 * w * k = A at h ⊢
+  generalize 2 * w * c = B at h ⊢
+  omega
+
+/-- FmptnSpec's (and v17 FmpermSpec's) room: `max ofix omcr + 8 * words n`
+at pair `k < wsCap`. -/
+theorem ws_bound_max {w k c : Nat} (hk : k < c) :
+    max (8 * 2 * w * k) (8 * (2 * w * k + w)) + 8 * w ≤ 8 * 2 * w * c := by
+  have hle : 8 * 2 * w * k ≤ 8 * (2 * w * k + w) := by
+    rw [Nat.mul_assoc 8 2 w, Nat.mul_assoc 8 (2 * w) k]; omega
+  rw [Nat.max_eq_right hle]; exact ws_bound hk
+
+/-- FmptnSpec's pair disjointness at pair `k`. -/
+theorem ws_disjoint (w k : Nat) : 8 * 2 * w * k + 8 * w ≤ 8 * (2 * w * k + w) := by
+  rw [Nat.mul_assoc 8 2 w, Nat.mul_assoc 8 (2 * w) k]; omega
+
+/-- **The wrap at 983/996/1044** (`if (fmptr == worktop) fmptr -= 2 * M;`):
+the pair written is below `wsCap`. -/
+theorem wrap_lt {a c : Nat} (ha : a ≤ c) (hc : 0 < c) : (if a = c then c - 1 else a) < c := by
+  split <;> omega
+
+/-- **shortprune's `fmptr - M`** (686, 820, 844): `mcr` of the last pair
+stored, within the workspace. -/
+theorem shortprune_bound {w a c : Nat} (ha : a ≤ c) (hpos : 0 < a) :
+    8 * (2 * w * (a - 1) + w) + 8 * w ≤ 8 * 2 * w * c :=
+  ws_bound (by omega)
+
+/-- `fmptr - M`'s byte offset is `mcr`'s of pair `a - 1`. -/
+theorem shortprune_off {w a : Nat} (hpos : 0 < a) : 8 * 2 * w * a - 8 * w = 8 * (2 * w * (a - 1) + w) := by
+  obtain ⟨j, rfl⟩ : ∃ j, a = j + 1 := ⟨a - 1, by omega⟩
+  rw [Nat.add_sub_cancel, Nat.mul_assoc 8 2 w, Nat.mul_assoc 8 (2 * w), Nat.mul_add (2 * w) j 1, Nat.mul_one]
+  generalize 2 * w * j = A
+  omega
+/-- **848 under v17 item 12** (`NautyState.store`'s workspace room, here a
+named hypothesis with v17's text): longprune's `LiveObj m bw 0` at
+`bw = H.work`. -/
+theorem longprune_live_848 {m : Mem} {n : Nat} {H : Heap} {st : Search n}
+    (hWorkLive : LiveAt m H.work (8 * 2 * TrackerTheorems.Graphs.words n * st.wsCap) 8) : LiveObj m H.work 0 :=
+  liveObj_of_liveAt hWorkLive
+
 /-- info: 'LvccNautyProofs.C.WorkspaceFacts.fmptn_align' depends on axioms: [propext] -/
 #guard_msgs in #print axioms fmptn_align
 
@@ -71,4 +136,24 @@ theorem longprune_live {m : Mem} {bw : BlockId} {sz al : Nat} (hw : LiveAt m bw 
 /-- info: 'LvccNautyProofs.C.WorkspaceFacts.longprune_live' does not depend on any axioms -/
 #guard_msgs in #print axioms longprune_live
 
+/-- info: 'LvccNautyProofs.C.WorkspaceFacts.ws_bound_max' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ws_bound_max
+
+/-- info: 'LvccNautyProofs.C.WorkspaceFacts.wrap_lt' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms wrap_lt
+
+/-- info: 'LvccNautyProofs.C.WorkspaceFacts.shortprune_bound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms shortprune_bound
+
+/-- info: 'LvccNautyProofs.C.WorkspaceFacts.shortprune_off' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms shortprune_off
+
+/-- info: 'LvccNautyProofs.C.WorkspaceFacts.ws_disjoint' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ws_disjoint
+
+/-- info: 'LvccNautyProofs.C.WorkspaceFacts.longprune_live_848' depends on axioms: [propext, Classical.choice] -/
+#guard_msgs in #print axioms longprune_live_848
+
+
 end LvccNautyProofs.C.WorkspaceFacts
+
