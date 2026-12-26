@@ -22,10 +22,12 @@ body has to reduce its step to one of these:
   `extCall_keeps_resolved`, `memOK_extCall`).
 * `PrefixOK.alloc`: a local's block (`main`'s `stats`, `b`, `v`, `n`, `m`,
   `i`, `k`, `g`, `h`, `lab`, `ptn`, `orbits`; `getbyte`'s `c`).
-* `PrefixOK.store`: a store to an unshared block born after startup
-  (`main`'s locals, `getbyte`'s `*b = c` into `main`'s `b`, `g[i] = v`
-  into `malloc`'s block) or to `options` (`options.getcanon = TRUE`,
-  canonio.c:79).
+* `PrefixOK.store`, `PrefixOK.setMem`: a store of integer bytes to a
+  block born after startup, shared or not (`main`'s locals, `getbyte`'s
+  `*b = c` into `main`'s `b`, `g[i] = v` into `malloc`'s shared block, a
+  struct local's bytes) or to `options` (`options.getcanon = TRUE`,
+  canonio.c:79): `MemOK` by `memOK_setMem_ints`, since integer bytes store
+  no pointer.
 * `PrefixOK.same`: a step that changes no block (a test, as canonio.c:70's
   `if (!g || …)`, whose observations add constraints only, `addCons`).
 
@@ -38,6 +40,99 @@ namespace LvccNautyProofs.Top
 
 open VerifiedCC VerifiedCC.C VerifiedCC.C.Mem VerifiedCC.Logic LeanCFrontend LeanCFrontend.Ast
   TrackerTheorems.NautyCanonIO LvccNautyProofs.Spec LvccNautyProofs.C
+
+/-! ## Integer bytes into a shared block -/
+
+/-- A fragment of a block after integer bytes are written was there before. -/
+theorem frag_of_setBytes_ints {blk : Block} {off : Nat} {bs : List AByte} (hbs : ∀ x ∈ bs, ∃ v, x = .int v)
+    {j : Nat} {p : Ptr} {k : Nat} (h : (Mem.setBytes blk off bs).contents j = .frag p k) :
+    blk.contents j = .frag p k := by
+  simp only [Mem.setBytes] at h
+  split at h
+  · rw [List.getD_eq_getElem?_getD] at h
+    cases hx : bs[j - off]? with
+    | none => rw [hx] at h; cases h
+    | some x =>
+      rw [hx] at h
+      obtain ⟨v, rfl⟩ := hbs x (List.mem_of_getElem? hx)
+      cases h
+  · exact h
+
+/-- A pointer stored whole after integer bytes are written was stored whole before. -/
+theorem wholePtr_of_setBytes_ints {blk : Block} {off : Nat} {bs : List AByte} (hbs : ∀ x ∈ bs, ∃ v, x = .int v)
+    {i : Nat} {p : Ptr} (hp : Mem.wholePtr (Mem.getBytes (Mem.setBytes blk off bs) i 8) = some p) :
+    Mem.wholePtr (Mem.getBytes blk i 8) = some p := by
+  have hg : Mem.getBytes (Mem.setBytes blk off bs) i 8 = (List.range 8).map (fun k => (.frag p k : AByte)) := by
+    unfold Mem.wholePtr at hp
+    split at hp
+    · split at hp
+      · next e => cases hp; exact e
+      · cases hp
+    · cases hp
+  have hj : ∀ j, j < 8 → blk.contents (i + j) = .frag p j := fun j hj => by
+    apply frag_of_setBytes_ints hbs
+    have := congrArg (·[j]?) hg
+    simpa [Mem.getBytes, hj] using this
+  have hg' : Mem.getBytes blk i 8 = (List.range 8).map (fun k => (.frag p k : AByte)) := by
+    apply List.ext_getElem (by simp [Mem.getBytes])
+    intro j h1 _
+    simp only [Mem.getBytes, List.getElem_map, List.getElem_range]
+    exact hj j (by simpa [Mem.getBytes] using h1)
+  rw [hg']
+  simp [Mem.wholePtr, List.range_succ]
+
+/-- **A write of integer bytes, to any block** (a shared one too: it stores
+no pointer, so every pointer and fragment the environment reaches was there
+before). -/
+theorem memOK_setMem_ints {m : Mem} (h : MemOK m) (b : BlockId) (off : Nat) {bs : List AByte}
+    (hbs : ∀ x ∈ bs, ∃ v, x = .int v) : MemOK (VerifiedCC.Logic.setMem m b off bs) := by
+  unfold VerifiedCC.Logic.setMem
+  split
+  · next blk hblk =>
+    have hrel : ∀ b' blk'', (m.update b (Mem.setBytes blk off bs)).blocks b' = some blk'' →
+        ∃ blk₀, m.blocks b' = some blk₀ ∧ (blk'' = blk₀ ∨ blk'' = Mem.setBytes blk₀ off bs) := by
+      intro b' blk'' hb'
+      by_cases e : b' = b
+      · subst e; simp [Mem.update] at hb'; exact ⟨blk, hblk, .inr hb'.symm⟩
+      · simp [Mem.update, e] at hb'; exact ⟨blk'', hb', .inl rfl⟩
+    have hback : ∀ b' blk₀, m.blocks b' = some blk₀ → ∃ blk'', (m.update b (Mem.setBytes blk off bs)).blocks b' =
+        some blk'' ∧ blk''.shared = blk₀.shared ∧ blk''.addr = blk₀.addr := by
+      intro b' blk₀ hb'
+      by_cases e : b' = b
+      · subst e; rw [hblk] at hb'; cases hb'; exact ⟨Mem.setBytes blk off bs, by simp [Mem.update], rfl, rfl⟩
+      · exact ⟨blk₀, by simp [Mem.update, e, hb'], rfl, rfl⟩
+    refine ⟨(VerifiedCC.Proof.CStep.pres_update (blk' := Mem.setBytes blk off bs) hblk
+      ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl h.minv).1, ?_, fun c hc => h.cons c (by simpa [Mem.update] using hc),
+      ?_, ?_, ?_⟩
+    · have := clocked_setMem h.clocked b off bs
+      simpa [VerifiedCC.Logic.setMem, hblk] using this
+    · intro b' blk'' hb' he
+      obtain ⟨blk₀, hb₀, rfl | rfl⟩ := hrel b' blk'' hb'
+      · exact h.exposed b' _ hb₀ he
+      · exact h.exposed b' blk₀ hb₀ he
+    · intro b' blk'' i p hb' hs hi hp b₀ hpb
+      obtain ⟨blk₀, hb₀, rfl | rfl⟩ := hrel b' blk'' hb'
+      · obtain ⟨blk₁, hb₁, hs₁⟩ := h.words b' _ i p hb₀ hs hi hp b₀ hpb
+        obtain ⟨blk₂, hb₂, hs₂, -⟩ := hback b₀ blk₁ hb₁
+        exact ⟨blk₂, hb₂, hs₂ ▸ hs₁⟩
+      · obtain ⟨blk₁, hb₁, hs₁⟩ := h.words b' _ i p hb₀ hs hi (wholePtr_of_setBytes_ints hbs hp) b₀ hpb
+        obtain ⟨blk₂, hb₂, hs₂, -⟩ := hback b₀ blk₁ hb₁
+        exact ⟨blk₂, hb₂, hs₂ ▸ hs₁⟩
+    · intro b' blk'' i p k hb' hobj hs hi hc b₀ hpb
+      obtain ⟨blk₀, hb₀, rfl | rfl⟩ := hrel b' blk'' hb'
+      · obtain ⟨blk₁, hb₁, hs₁, ha₁⟩ := h.frags b' _ i p k hb₀ hobj hs hi hc b₀ hpb
+        obtain ⟨blk₂, hb₂, hs₂, ha₂⟩ := hback b₀ blk₁ hb₁
+        exact ⟨blk₂, hb₂, hs₂ ▸ hs₁, ha₂ ▸ ha₁⟩
+      · obtain ⟨blk₁, hb₁, hs₁, ha₁⟩ := h.frags b' _ i p k hb₀ hobj hs hi (frag_of_setBytes_ints hbs hc) b₀ hpb
+        obtain ⟨blk₂, hb₂, hs₂, ha₂⟩ := hback b₀ blk₁ hb₁
+        exact ⟨blk₂, hb₂, hs₂ ▸ hs₁, ha₂ ▸ ha₁⟩
+  · exact h
+
+/-- **An integer store to any block** (`storeMem`: integer bytes). -/
+theorem memOK_storeMem_any {m : Mem} (h : MemOK m) (b : BlockId) (n : Nat) (v : Int) :
+    MemOK (VerifiedCC.Logic.storeMem m b n v) := by
+  rw [storeMem_eq_setMem]
+  exact memOK_setMem_ints h b 0 (fun x hx => by simp at hx; obtain ⟨y, -, rfl⟩ := hx; exact ⟨y, rfl⟩)
 
 variable {L : Linked} (S : NautyLink L)
 
@@ -139,21 +234,24 @@ theorem PrefixOK.alloc (hm : InitMem L m₀) {M : Mem} {Bs : List BlockId} (h : 
   rw [hk _ (optsBlk_lt hm h)] at hg
   exact h.opts blk hg
 
-/-- **A store** (`storeMem`) to an unshared block that is canonio's
-`options` or born after startup. -/
-theorem PrefixOK.store (hm : InitMem L m₀) {M : Mem} {Bs : List BlockId} (h : PrefixOK S m₀ M Bs)
-    {b : BlockId} (hsh : ∀ blk, M.blocks b = some blk → blk.shared = false) (hb : b = optsBlk S ∨ m₀.next ≤ b)
-    (n : Nat) (z : Int) :
-    PrefixOK S m₀ (storeMem M b n z) (Bs ++ [b] ++ List.range' M.next ((storeMem M b n z).next - M.next)) := by
-  have hk : ∀ b', b' ≠ b → (storeMem M b n z).blocks b' = M.blocks b' := fun b' hne => by
-    unfold storeMem; split <;> simp [Mem.update, hne]
-  have hnx : (storeMem M b n z).next = M.next := by unfold storeMem; split <;> rfl
-  refine h.step hm (h.ok.storeMem hsh n z) (Nat.le_of_eq hnx.symm)
+/-- **A write of integer bytes** (`setMem`), to a block that is canonio's
+`options` or born after startup, shared or not (a local of `main`, a
+`malloc` block: `g[i] = v`, canonio.c:77; a struct local's bytes). -/
+theorem PrefixOK.setMem (hm : InitMem L m₀) {M : Mem} {Bs : List BlockId} (h : PrefixOK S m₀ M Bs)
+    {b : BlockId} (hb : b = optsBlk S ∨ m₀.next ≤ b) (off : Nat) {bs : List AByte}
+    (hbs : ∀ x ∈ bs, ∃ v, x = .int v) :
+    PrefixOK S m₀ (VerifiedCC.Logic.setMem M b off bs)
+      (Bs ++ [b] ++ List.range' M.next ((VerifiedCC.Logic.setMem M b off bs).next - M.next)) := by
+  have hk : ∀ b', b' ≠ b → (VerifiedCC.Logic.setMem M b off bs).blocks b' = M.blocks b' := fun b' hne => by
+    unfold VerifiedCC.Logic.setMem; split <;> simp [Mem.update, hne]
+  have hnx : (VerifiedCC.Logic.setMem M b off bs).next = M.next := by
+    unfold VerifiedCC.Logic.setMem; split <;> rfl
+  refine h.step hm (memOK_setMem_ints h.ok b off hbs) (Nat.le_of_eq hnx.symm)
     (fun b' _ hb' => hk b' (fun e => hb' (by simp [e]))) (fun b' hb' => by
       simp only [List.mem_singleton] at hb'; subst hb'; exact hb) fun blk hg => ?_
   by_cases he : optsBlk S = b
   · subst he
-    unfold storeMem at hg
+    unfold VerifiedCC.Logic.setMem at hg
     split at hg
     · next blk₀ hb₀ =>
       simp only [Mem.update, ite_true, Option.some.injEq] at hg
@@ -161,6 +259,14 @@ theorem PrefixOK.store (hm : InitMem L m₀) {M : Mem} {Bs : List BlockId} (h : 
       exact h.opts blk₀ hb₀
     · exact h.opts blk hg
   · rw [hk _ he] at hg; exact h.opts blk hg
+
+/-- **An integer store** (`storeMem`) to a block that is canonio's
+`options` or born after startup, shared or not. -/
+theorem PrefixOK.store (hm : InitMem L m₀) {M : Mem} {Bs : List BlockId} (h : PrefixOK S m₀ M Bs)
+    {b : BlockId} (hb : b = optsBlk S ∨ m₀.next ≤ b) (n : Nat) (z : Int) :
+    PrefixOK S m₀ (storeMem M b n z) (Bs ++ [b] ++ List.range' M.next ((storeMem M b n z).next - M.next)) := by
+  rw [storeMem_eq_setMem]
+  exact h.setMem hm hb 0 (fun x hx => by simp at hx; obtain ⟨y, -, rfl⟩ := hx; exact ⟨y, rfl⟩)
 
 end
 
@@ -182,6 +288,9 @@ theorem densenauty_startPre (hU : L.units = General.units) {m₀ M : Mem} (hm : 
 
 /-- info: 'LvccNautyProofs.Top.PrefixOK.store' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms PrefixOK.store
+
+/-- info: 'LvccNautyProofs.Top.memOK_setMem_ints' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms memOK_setMem_ints
 
 /-- info: 'LvccNautyProofs.Top.PrefixOK.extCall' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms PrefixOK.extCall
