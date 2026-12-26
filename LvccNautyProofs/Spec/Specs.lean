@@ -21,7 +21,8 @@ statements as hypotheses. A statement changes only through the WP0 owner.
 Conventions:
 - `pb b` is a pointer to the start of block `b`; `iv v` an `int` argument.
 - `ChangesOnly m M bs`: the return memory `M` differs from the call's `m`
-  only in the blocks `bs` (and blocks allocated during the call).
+  only in the bytes of the blocks `bs`, and the blocks allocated during the
+  call are `malloc`'s or the callee's dead, private scopes (`CallFrame`, v16).
 - Each `Pre` fixes the argument list. Sizes: `n ≤ nMax = 2^23`, so
   `m = words n` and every index fits an `int`.
 - Every function is called with `digraph = FALSE` (densenauty's check on a
@@ -36,6 +37,8 @@ open VerifiedCC VerifiedCC.C VerifiedCC.C.Mem VerifiedCC.Sem VerifiedCC.Logic Le
 
 /-- A pointer to the start of block `b`. -/
 abbrev pb (b : BlockId) : Val := .ptr (.blk b 0 .whole)
+/-- A pointer to offset `off` of block `b` (v16). -/
+abbrev pbo (b : BlockId) (off : Nat) : Val := .ptr (.blk b off .whole)
 /-- An `int` argument. -/
 abbrev iv (v : Int) : Val := .int v
 /-- The `int` of a `Bool` (nauty's `boolean`). -/
@@ -43,9 +46,91 @@ def ofBool (b : Bool) : Int := if b then 1 else 0
 /-- `m` for `n` vertices. -/
 abbrev mw (n : Nat) : Int := TrackerTheorems.Graphs.words n
 
-/-- The return memory changes only the blocks `bs` of the call's memory. -/
+/-- **A block of the environment's heap** (v16): as `EnvOps.alloc` makes it
+(owner `.envHeap`, shared, exposed), alive or freed. -/
+def EnvHeapBlk (blk : Block) : Prop := blk.owner = .envHeap ∧ blk.shared = true ∧ blk.exposed = true
+
+/-- **A written block stays the same object** (v16): every attribute but its
+bytes kept, and alive as it was, or a heap block freed (`FreedynSpec`, a
+`DYNALLOC1`'s `free`). A block absent stays absent. -/
+def BlkShape : Option Block → Option Block → Prop
+  | none, n => n = none
+  | some o, n => ∃ blk, n = some blk ∧ blk.size = o.size ∧ blk.align = o.align ∧
+      blk.shared = o.shared ∧ blk.exposed = o.exposed ∧ blk.addr = o.addr ∧ blk.kind = o.kind ∧
+      blk.owner = o.owner ∧ blk.born = o.born ∧ blk.ty = o.ty ∧
+      ((blk.alive = o.alive ∧ blk.died = o.died) ∨ (EnvHeapBlk o ∧ blk.alive = false))
+
+/-- `M` with the parts a call may change taken from `m` (v16, `CallFrame.rest`). -/
+def callRest (m M : Mem) : Mem :=
+  { M with blocks := m.blocks, next := m.next, clock := m.clock, extCalls := m.extCalls,
+           ambNext := m.ambNext, ambChoice := m.ambChoice, constraints := m.constraints }
+
+/-- **The frame of a call** (v16; VCG PR3's `KeepsOn`, the caller's frame
+rebuilt across a call needs it): the return memory `M` differs from the call's
+`m` only in the bytes of the blocks `bs` (the same objects, `BlkShape`); every
+block the call allocated is the environment's heap (`malloc`'s, live or freed)
+or dead and private (the callee's scopes); the constraints grow by `cs`; the
+choices made stay made (a choice may be made, none changed); the record of
+external calls may change; every other part of the memory is as it was. -/
+structure CallFrame (m M : Mem) (bs : List BlockId) (cs : List PlaceCon) : Prop where
+  next_le : m.next ≤ M.next
+  old : ∀ b, b < m.next → b ∉ bs → M.blocks b = m.blocks b
+  shape : ∀ b ∈ bs, b < m.next → BlkShape (m.blocks b) (M.blocks b)
+  dead : ∀ b blk, m.next ≤ b → M.blocks b = some blk →
+    EnvHeapBlk blk ∨ (blk.alive = false ∧ ∃ d, blk.died = some d ∧ d < M.clock)
+  priv : ∀ b blk, m.next ≤ b → M.blocks b = some blk →
+    EnvHeapBlk blk ∨ (blk.shared = false ∧ blk.exposed = false)
+  fresh : Mem.Fresh M
+  clock_le : m.clock ≤ M.clock
+  ambNext_le : m.ambNext ≤ M.ambNext
+  choice : ∀ i v, m.ambChoice i = some v → M.ambChoice i = some v
+  cons : M.constraints = cs ++ m.constraints
+  rest : callRest m M = m
+
+/-- **The return memory changes only the blocks `bs` of the call's memory**
+(v16: the call's frame, `CallFrame`, for some constraints added; until v15 only
+its `next_le` and `old` parts). -/
 def ChangesOnly (m M : Mem) (bs : List BlockId) : Prop :=
-  m.next ≤ M.next ∧ ∀ b, b < m.next → b ∉ bs → M.blocks b = m.blocks b
+  ∃ cs, CallFrame m M bs cs
+
+/-- **Block `b`'s bytes outside `[off, off + len)` are as they were** (v16): a
+call that writes one row of a block keeps the others. -/
+def KeptOutside (m M : Mem) (b : BlockId) (off len : Nat) : Prop :=
+  ∀ blk blk', m.blocks b = some blk → M.blocks b = some blk' →
+    ∀ i, (i < off ∨ off + len ≤ i) → blk'.contents i = blk.contents i
+
+/-- A call that keeps every block, with its scopes dead and private
+(`Keeps`, the frame a body's return gives), changes only any `bs`. -/
+theorem ChangesOnly.of_keeps {m M : Mem} (h : Keeps m M) (bs : List BlockId) : ChangesOnly m M bs := by
+  refine ⟨[], h.next_le, fun b hb _ => h.old b hb, ?_, fun b blk hb hg => .inr (h.dead b blk hb hg),
+    fun b blk hb hg => .inr (h.priv b blk hb hg), h.fresh, h.clock_le, ?_, ?_, ?_, ?_⟩
+  · intro b _ hb
+    rw [h.old b hb]
+    cases m.blocks b with
+    | none => rfl
+    | some o => exact ⟨o, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, .inl ⟨rfl, rfl⟩⟩
+  all_goals have e := h.rest
+  · have := congrArg Mem.ambNext e; simp only at this; omega
+  · intro i v hv; have := congrArg Mem.ambChoice e; simp only at this; rw [this]; exact hv
+  · have := congrArg Mem.constraints e; simp only at this; simp [this]
+  · rw [← e]; rfl
+
+/-- What `ChangesOnly` said until v15. -/
+theorem ChangesOnly.blocks {m M : Mem} {bs : List BlockId} (h : ChangesOnly m M bs) :
+    m.next ≤ M.next ∧ ∀ b, b < m.next → b ∉ bs → M.blocks b = m.blocks b :=
+  let ⟨_, h⟩ := h; ⟨h.next_le, h.old⟩
+
+/-- A call that changes nothing (non-vacuity of `ChangesOnly`). -/
+theorem ChangesOnly.refl {m : Mem} (h : Mem.Fresh m) (bs : List BlockId) : ChangesOnly m m bs :=
+  ⟨[], { next_le := Nat.le_refl _, old := fun _ _ _ => rfl,
+         shape := fun b _ _ => by
+           cases hb : m.blocks b with
+           | none => rfl
+           | some o => exact ⟨o, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, .inl ⟨rfl, rfl⟩⟩
+         dead := fun b blk hb hg => absurd hg (by rw [h b hb]; simp)
+         priv := fun b blk hb hg => absurd hg (by rw [h b hb]; simp)
+         fresh := h, clock_le := Nat.le_refl _, ambNext_le := Nat.le_refl _,
+         choice := fun _ _ h => h, cons := rfl, rest := rfl }⟩
 
 /-- The image of a set under `perm` (nautil.c's `permset`): `perm[i]` for each `i`. -/
 def permImage {n : Nat} (s : VSet n) (perm : Array Nat) : VSet n :=
@@ -208,12 +293,16 @@ def NextelementOSpec (n : Nat) (ws : List (BitVec 64)) (s : VSet n) (pos : Int) 
 
 /-! ## WP1: nautil.c -/
 
-def PermsetSpec (n : Nat) (s : VSet n) (perm : Array Nat) (b1 b2 bp : BlockId) : Prop :=
+/-- `permset(set1, set2, m, perm)` (v16: `set1` at offset `o1` of `b1` and
+`set2` at offset `o2` of `b2`, graph rows: naugraph.c:115, 154; only `set2`'s
+`words n` words of `b2` written, `KeptOutside`). -/
+def PermsetSpec (n : Nat) (s : VSet n) (perm : Array Nat) (b1 b2 bp : BlockId) (o1 o2 : Nat) : Prop :=
   OSpec (L := L) E I W uNautil (fd uNautil "permset") (fb uNautil "permset")
-    (fun args m => AllTables S m ∧ ArgsAre m args [pb b1, pb b2, iv (mw n), pb bp] ∧ n ≤ nMax ∧ SetAt m n b1 0 s ∧
-      NatsAt m bp 0 perm ∧ perm.size = n ∧ (∀ i (_h : i < n), perm[i]! < n) ∧
-      LiveAt m b2 (8 * TrackerTheorems.Graphs.words n) 8 ∧ Writes S m [b2] ∧ b2 ≠ b1 ∧ b2 ≠ bp)
-    (fun _ m _ M => SetAt M n b2 0 (permImage s perm) ∧ ChangesOnly m M [b2])
+    (fun args m => AllTables S m ∧ ArgsAre m args [pbo b1 o1, pbo b2 o2, iv (mw n), pb bp] ∧ n ≤ nMax ∧
+      SetAt m n b1 o1 s ∧ NatsAt m bp 0 perm ∧ perm.size = n ∧ (∀ i (_h : i < n), perm[i]! < n) ∧
+      LiveAt m b2 (o2 + 8 * TrackerTheorems.Graphs.words n) 8 ∧ 8 ∣ o2 ∧ Writes S m [b2] ∧ b2 ≠ b1 ∧ b2 ≠ bp)
+    (fun _ m _ M => SetAt M n b2 o2 (permImage s perm) ∧
+      KeptOutside m M b2 o2 (8 * TrackerTheorems.Graphs.words n) ∧ ChangesOnly m M [b2])
 
 def OrbjoinSpec (n : Nat) (orbits map : Array Nat) (bo bm : BlockId) : Prop :=
   OSpec (L := L) E I W uNautil (fd uNautil "orbjoin") (fb uNautil "orbjoin")

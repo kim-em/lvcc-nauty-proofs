@@ -85,8 +85,15 @@ theorem heapBlk_alloc (m : Mem) (h0 : m.clock = 0) (sz a : Nat) (bs : List AByte
 /-- A static block: 64 bytes, aligned to 8, of the unit, not shared. -/
 def stBlk (bs : List AByte) : Block := mkBlk 64 8 none false .unit bs
 
+/-- `nauty_kill_request`'s address (past the heap's, 16-aligned). -/
+def killAd : Nat := 2 ^ 20 * 16
+
 /-- `bs` padded with zero bytes to `k`. -/
 def pad (k : Nat) (bs : List AByte) : List AByte := bs ++ List.replicate (k - bs.length) (.int 0)
+
+/-- `nauty_kill_request`'s block: 64 zero bytes, aligned to 8, an external
+symbol's, so shared and revealed at `killAd` (v15's `killAddr`). -/
+def killBlk : Block := mkBlk 64 8 (some killAd) true .unit (pad 64 [])
 
 /-- The bytes of `int`s. -/
 def ints4 (cs : List Int) : List AByte := cs.flatMap fun c => (bytesOfInt 4 c).map .int
@@ -260,11 +267,12 @@ def specials : List (String × List AByte) :=
    ("dispatch", dispatchBytes S)]
 
 /-- **The blocks**: the heap's past `base S`; below it, a special static's
-bytes, or 64 zero bytes. -/
+bytes, `nauty_kill_request`'s `killBlk`, or 64 zero bytes. -/
 noncomputable def blocks (b : BlockId) : Option Block :=
   if base S ≤ b then
     if b - base S < 15 then some (heapBlk (heapBytes (b - base S)).length (heapAddr (b - base S)) (heapBytes (b - base S)))
     else none
+  else if b = S.blk 0 "nauty_kill_request" then some killBlk
   else if h : ∃ q ∈ specials S, S.blk 0 q.1 = b then some (stBlk (Classical.choose h).2)
   else some (stBlk (pad 64 []))
 
@@ -326,12 +334,17 @@ theorem specials_static {q : String × List AByte} (hq : q ∈ specials S) : (0,
 theorem specials_blk_static {q : String × List AByte} (hq : q ∈ specials S) : S.blk 0 q.1 ∈ staticBlocks S := by
   rw [staticBlocks_eq]; exact List.mem_map.2 ⟨_, specials_static S hq, rfl⟩
 
+/-- No static is `nauty_kill_request` (a constant block). -/
+theorem static_ne_kill {b : BlockId} (hb : b ∈ staticBlocks S) : b ≠ S.blk 0 "nauty_kill_request" :=
+  fun he => staticBlocks_not_const S _ hb (by rw [he]; exact kill_mem S)
+
 /-- **A special static's block.** -/
 theorem blocks_special {x : String} {c : List AByte} (hq : (x, c) ∈ specials S) :
     blocks S (S.blk 0 x) = some (stBlk c) := by
   have hlt := static_lt S (specials_blk_static S hq)
   have hex : ∃ q ∈ specials S, S.blk 0 q.1 = S.blk 0 x := ⟨_, hq, rfl⟩
-  simp only [blocks, Nat.not_le.2 hlt, ↓reduceIte, hex, ↓reduceDIte]
+  have hk := static_ne_kill S (specials_blk_static S hq)
+  simp only [blocks, Nat.not_le.2 hlt, ↓reduceIte, hk, hex, ↓reduceDIte]
   obtain ⟨hm, he⟩ := Classical.choose_spec hex
   have h1 := blk0_inj S (specials_static S hm) (specials_static S hq) he
   have hnd : ((specials S).map Prod.fst).Nodup := by rw [specials_names]; decide
@@ -339,9 +352,10 @@ theorem blocks_special {x : String} {c : List AByte} (hq : (x, c) ∈ specials S
   rw [this]
 
 /-- **Any other block below `base S`**: 64 zero bytes. -/
-theorem blocks_other {b : BlockId} (hlt : b < base S) (hn : ¬ ∃ q ∈ specials S, S.blk 0 q.1 = b) :
+theorem blocks_other {b : BlockId} (hlt : b < base S) (hk : b ≠ S.blk 0 "nauty_kill_request")
+    (hn : ¬ ∃ q ∈ specials S, S.blk 0 q.1 = b) :
     blocks S b = some (stBlk (pad 64 [])) := by
-  simp only [blocks, Nat.not_le.2 hlt, ↓reduceIte, hn, ↓reduceDIte]
+  simp only [blocks, Nat.not_le.2 hlt, ↓reduceIte, hk, hn, ↓reduceDIte]
 
 /-- **Heap block `k`.** -/
 theorem blocks_heap {k : Nat} (hk : k < 15) :
@@ -355,7 +369,9 @@ theorem blocks_shape {b : BlockId} {blk : Block} (h : blocks S b = some blk) :
   · split at h
     · rw [← Option.some.inj h]; exact ⟨rfl, rfl⟩
     · exact absurd h (by simp)
-  · split at h <;> (rw [← Option.some.inj h]; exact ⟨rfl, rfl⟩)
+  · split at h
+    · rw [← Option.some.inj h]; exact ⟨rfl, rfl⟩
+    · split at h <;> (rw [← Option.some.inj h]; exact ⟨rfl, rfl⟩)
 
 /-! ## The blocks hold their bytes -/
 
@@ -376,21 +392,22 @@ theorem mem_blocks : (mem S).blocks = blocks S := rfl
 /-- A static `x` of unit 0 that is no special one holds zeros. -/
 theorem blocks_zero {x : String} (hx : (0, x) ∈ staticPairs) (hn : x ∉ (specials S).map Prod.fst) :
     blocks S (S.blk 0 x) = some (stBlk (pad 64 [])) := by
-  refine blocks_other S (static_lt S ?_) ?_
-  · rw [staticBlocks_eq]; exact List.mem_map.2 ⟨_, hx, rfl⟩
+  have hs : S.blk 0 x ∈ staticBlocks S := by rw [staticBlocks_eq]; exact List.mem_map.2 ⟨_, hx, rfl⟩
+  refine blocks_other S (static_lt S hs) (static_ne_kill S hs) ?_
   · rintro ⟨q, hq, he⟩
     exact hn (blk0_inj S (specials_static S hq) hx he ▸ List.mem_map_of_mem hq)
 
-/-- `nauty_kill_request` holds zeros. -/
-theorem blocks_kill : blocks S (S.blk 0 "nauty_kill_request") = some (stBlk (pad 64 [])) := by
-  refine blocks_other S (kill_lt S) ?_
-  rintro ⟨q, hq, he⟩
-  exact staticBlocks_not_const S _ (he ▸ specials_blk_static S hq) (kill_mem S)
+/-- `nauty_kill_request`'s block is `killBlk`. -/
+theorem blocks_kill : blocks S (S.blk 0 "nauty_kill_request") = some killBlk := by
+  simp only [blocks, Nat.not_le.2 (kill_lt S), ↓reduceIte]
 
-theorem blocks_low {b : BlockId} (hb : b < base S) : ∃ c, blocks S b = some (stBlk c) := by
+/-- A static's block is a `stBlk`. -/
+theorem blocks_low {b : BlockId} (hs : b ∈ staticBlocks S) : ∃ c, blocks S b = some (stBlk c) := by
+  have hb := static_lt S hs
+  have hk := static_ne_kill S hs
   by_cases h : ∃ q ∈ specials S, S.blk 0 q.1 = b
-  · exact ⟨_, by simp only [blocks, Nat.not_le.2 hb, ↓reduceIte, h, ↓reduceDIte]; rfl⟩
-  · exact ⟨_, blocks_other S hb h⟩
+  · exact ⟨_, by simp only [blocks, Nat.not_le.2 hb, ↓reduceIte, hk, h, ↓reduceDIte]; rfl⟩
+  · exact ⟨_, blocks_other S hb hk h⟩
 
 theorem intAt_of {b : BlockId} {c : List AByte} {v : Int} (hb : blocks S b = some (stBlk c))
     (hc : c.length = 64) (hs : slice c 0 4 = (bytesOfInt 4 v).map .int) (hw : wrapInt true 4 v = v) :
@@ -591,8 +608,12 @@ theorem nautyState : NautyState S (mem S) (H S) inf ctx st := by
       0, by simp, statsCell S (by decide) (by decide) (by decide) (by decide) (v := 0) (by decide) true (by decide)⟩
     kill := by
       have hb := blocks_kill S
-      refine ⟨(xblk_static S hb (by decide)).live (by decide) (by decide), by decide, _, hb, ?_⟩
+      have hx : XBlk (mem S) (S.blk 0 "nauty_kill_request") 8 (pad 64 []) :=
+        ⟨⟨killBlk, hb, rfl, rfl, rfl, .inl (Nat.dvd_refl 8), .inl (Nat.dvd_refl 8), rfl, fun _ => rfl⟩⟩
+      refine ⟨hx.live (by decide) (by decide), by decide, _, hb, ?_⟩
       decide
+    killAddr := fun blk hg => by
+      rw [mem_blocks, blocks_kill] at hg; cases hg; exact ⟨_, rfl⟩
     chain := ⟨.inr (zeroCell S (blocks_zero S (by decide) (by rw [specials_names]; decide)) 8 (by decide)
       (by decide) false), fun i h => absurd h (by simp [H])⟩
     dispatch := by
@@ -610,7 +631,7 @@ theorem nautyState : NautyState S (mem S) (H S) inf ctx st := by
       ⟨0, zstat S⟩, ⟨0, zstat S⟩, ⟨0, zstat S⟩⟩
     tcells := fun p hp => absurd hp (by simp [H])
     unshared := fun b hb blk hg => by
-      obtain ⟨c, hc⟩ := blocks_low S (static_lt S hb)
+      obtain ⟨c, hc⟩ := blocks_low S hb
       rw [mem_blocks, hc] at hg; cases hg; rfl
     writable := fun b _ blk hg => writable_of S (by rw [mem_blocks] at hg; exact hg) }
 

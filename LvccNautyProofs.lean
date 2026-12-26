@@ -87,4 +87,9 @@ import LvccNautyProofs.Top.NoSqueeze
 import LvccNautyProofs.Top.Dispatch
 import LvccNautyProofs.Top.StaticApart
 import LvccNautyProofs.Top.Unshared
+import LvccNautyProofs.Top.StartFrame
+import LvccNautyProofs.Top.ExtCallFrame
+import LvccNautyProofs.Top.StartClosed
+import LvccNautyProofs.Top.MainPrefix
+import LvccNautyProofs.Top.MainInternal
 import LvccNautyProofs.Top.NonVacuous

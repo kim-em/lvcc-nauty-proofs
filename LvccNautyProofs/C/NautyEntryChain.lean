@@ -3,6 +3,7 @@ Copyright (c) 2026 Lean FRO, LLC.
 Released under the Apache License 2.0.
 -/
 import LvccNautyProofs.C.NautyEntryStores
+import LvccNautyProofs.Top.StaticApart
 
 /-!
 # `nauty()`'s entry: the proved stretches between the open lines
@@ -14,7 +15,9 @@ the first open line (a hole between stretches):
 * `stretch265`: 265-272 (`reach_265`, `seg272`), then 274;
 * `stretch279`: 279-349 (`reach_279`, `seg289`), then 351;
 * `stretch374`: 374-392 (`seg374`, the end of 364's block, `seg380`,
-  `optCopiesA`), then 393.
+  `optCopiesA`), then 393; the statics' blocks apart by `staticBlocks_nodup`
+  (`blkS_ne`) and the options block apart from them by `ArgsApart`
+  (`blkS_apart`).
 
 The other stretches are single segments already: 400-411 (`optCopiesB`,
 then 421), 470-476 (`seg470`, then 477), 478-482 (`seg478`, then 488),
@@ -63,13 +66,13 @@ theorem CanonOpts.blocks {L : Linked} {NL : NautyLink L} {m m' : Mem} {b : Block
 /-- A `Wc` from a condition's observed memory is one from its base. -/
 theorem Wc.ofAddCons {m₀ m : Mem} {cs : List PlaceCon} {ws : List (BlockId × Cell)} (h : Wc (addCons m₀ cs) m ws) :
     Wc m₀ m ws :=
-  ⟨h.next, AttrsFrame.trans (attrsFrame_addCons m₀ cs) h.attrs, h.keep, h.vals, fun b sz hb => h.objB b sz hb⟩
+  ⟨h.next, AttrsFrame.trans (attrsFrame_addCons m₀ cs) h.attrs, h.keep, h.vals, fun b sz al hb => h.objB b sz al hb⟩
 
 /-- **Two runs of writes**, the second's blocks apart from the first's. -/
 theorem Wc.trans {m₀ m₁ m₂ : Mem} {ws₁ ws₂ : List (BlockId × Cell)} (h₁ : Wc m₀ m₁ ws₁) (h₂ : Wc m₁ m₂ ws₂)
     (hd : ∀ e ∈ ws₁, e.1 ∉ ws₂.map Prod.fst) : Wc m₀ m₂ (ws₂ ++ ws₁) := by
   refine ⟨h₂.next.trans h₁.next, AttrsFrame.trans h₁.attrs h₂.attrs, fun b hb => ?_, fun e he => ?_,
-    fun b sz hb => h₂.objB b sz (h₁.objB b sz hb)⟩
+    fun b sz al hb => h₂.objB b sz al (h₁.objB b sz al hb)⟩
   · simp only [List.map_append, List.mem_append, not_or] at hb
     exact (h₂.keep b hb.1).trans (h₁.keep b hb.2)
   · rcases List.mem_append.mp he with he | he
@@ -96,6 +99,33 @@ theorem Fr.ptrCell {L : Linked} {m₀ : Mem} {A : Act} {S : List Scope} {M : Mem
   have h := hF.base.slots s hs
   simpa [VerifiedCC.Logic.ptrVal, readPtr, hlo.1, h.vol, refBlock, h.loc, hlo.2] using h1
 
+/-! ### The statics' blocks apart (`Top.StaticApart`) -/
+
+theorem inj_of_nodup_map {α β : Type} {f : α → β} :
+    ∀ {l : List α}, (l.map f).Nodup → ∀ x ∈ l, ∀ y ∈ l, f x = f y → x = y
+  | [], _, x, hx, _, _, _ => absurd hx (List.not_mem_nil)
+  | a :: l, h, x, hx, y, hy, he => by
+    rw [List.map_cons, List.nodup_cons] at h
+    obtain ⟨h1, h2⟩ := h
+    rcases List.mem_cons.1 hx with ex | hx' <;> rcases List.mem_cons.1 hy with ey | hy'
+    · rw [ex, ey]
+    · subst ex; exact absurd (he ▸ List.mem_map_of_mem hy') h1
+    · subst ey; exact absurd (he.symm ▸ List.mem_map_of_mem hx') h1
+    · exact inj_of_nodup_map h2 x hx' y hy' he
+
+/-- **Two of `nauty.c`'s statics have distinct blocks** (`staticBlocks_nodup`). -/
+theorem blkS_ne {L : Linked} (NL : NautyLink L) {x y : String} (hx : (0, x) ∈ Top.staticPairs)
+    (hy : (0, y) ∈ Top.staticPairs) (hxy : x ≠ y) : NL.blk uNauty x ≠ NL.blk uNauty y := by
+  intro he
+  have hn := Top.staticBlocks_nodup NL
+  rw [Top.staticBlocks_eq] at hn
+  exact hxy (Prod.mk.inj (inj_of_nodup_map (f := fun q => NL.blk q.1 q.2) hn _ hx _ hy he)).2
+
+/-- A block not among the statics' is apart from each. -/
+theorem blkS_apart {L : Linked} (NL : NautyLink L) {bo : BlockId} (hbo : bo ∉ staticBlocks NL) {x : String}
+    (hx : (0, x) ∈ Top.staticPairs) : bo ≠ NL.blk uNauty x := fun e =>
+  hbo (by rw [Top.staticBlocks_eq]; exact List.mem_map.2 ⟨_, hx, e.symm⟩)
+
 /-! ### seg289's premises from `DensenautySpec` -/
 
 /-- **seg289's numbers**: DensenautySpec's `1 ≤ n ≤ nMax` (`nMax = 2^23`),
@@ -119,7 +149,7 @@ theorem stretch265 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (
     {ob : BlockId} (hv : sl.v = .ptr (.blk ob 0 .whole)) (hob : ob < m₀.next) (hL : LiveObj m₀ ob 128)
     {dg : BlockId} (hp : PtrAt m₀ ob 104 (.blk dg 0 .whole)) (hda : m₀.isAlive dg) (hdb : dg < m₀.next)
     (hdr : ReadAt m₀ dg 0 88 8) {bs : List AByte} (hbs : bytesAt m₀ dg 0 88 = some bs)
-    (hsd : SOK L A nauty m₀ "dispatch" (NL.blk uNauty "dispatch")) (hod : ObjB m₀ (NL.blk uNauty "dispatch") 88)
+    (hsd : SOK L A nauty m₀ "dispatch" (NL.blk uNauty "dispatch")) (hod : ObjB m₀ (NL.blk uNauty "dispatch") 88 8)
     (hne : NL.blk uNauty "dispatch" ≠ dg) (hKd : ¬ K (NL.blk uNauty "dispatch"))
     (p : Nat → SrcPos) (hI : I (.stmt (nau.L265 p) k A stk M, log))
     (h : ∀ m' M', Fr L m' A S M' → Wc m₀ m' [(NL.blk uNauty "dispatch", .bytes 0 bs)] →
@@ -145,9 +175,9 @@ theorem stretch279 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (
     {sm : Slot} (hlm : look S "m_arg" = some sm) (hlaym : sm.lay = .int 4 true 4) {mv : Int} (hvm : sm.v = .int mv)
     {sn : Slot} (hln : look S "n_arg" = some sn) (hlayn : sn.lay = .int 4 true 4) {nv : Int} (hvn : sn.v = .int nv)
     (hn1 : 0 < nv) (hn2 : nv ≤ 64 * mv) (hn3 : nv ≤ 2000000000) (hm : mv ≤ 31250001)
-    (hsm : SOK L A nauty m₀ "m" (NL.blk uNauty "m")) (hom : ObjB m₀ (NL.blk uNauty "m") 4)
-    (hsn : SOK L A nauty m₀ "n" (NL.blk uNauty "n")) (hon : ObjB m₀ (NL.blk uNauty "n") 4)
-    (hmn : NL.blk uNauty "m" ≠ NL.blk uNauty "n") (hKm : ¬ K (NL.blk uNauty "m")) (hKn : ¬ K (NL.blk uNauty "n"))
+    (hsm : SOK L A nauty m₀ "m" (NL.blk uNauty "m")) (hom : ObjB m₀ (NL.blk uNauty "m") 4 4)
+    (hsn : SOK L A nauty m₀ "n" (NL.blk uNauty "n")) (hon : ObjB m₀ (NL.blk uNauty "n") 4 4)
+    (hKm : ¬ K (NL.blk uNauty "m")) (hKn : ¬ K (NL.blk uNauty "n"))
     (p : Nat → SrcPos) {rest : List Stmt}
     (hI : I (.stmt (nau.L279 p) (.seq (nau.L289 p :: nau.L296 p :: nau.L318 p :: nau.L348 p :: nau.L349 p :: rest)
       k) A stk M, log))
@@ -161,25 +191,25 @@ theorem stretch279 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (
   refine reach_nullSeq hIK hI' fun hI' => ?_
   have ha := attrsFrame_addCons m₀ cs
   exact seg289 hIK hT NL hF' hu hK' hlm hlaym hvm hln hlayn hvn hn1 hn2 hn3 hm (hsm.of ha rfl) hom
-    (hsn.of ha rfl) hon hmn hKm hKn p hI' fun m' M'' hF'' hW hI'' => h m' M'' hF'' hW.ofAddCons hI''
+    (hsn.of ha rfl) hon (blkS_ne NL (by decide) (by decide) (by decide)) hKm hKn p hI' fun m' M'' hF'' hW hI'' => h m' M'' hF'' hW.ofAddCons hI''
 
 /-! ### 374-392 -/
 
-/-- **374-392**: `alloc_m = m; tcnode0.next = NULL;` (`seg374`, the end
+/-- **374-392**, the blocks' distinctness given (`stretch374` derives it): `alloc_m = m; tcnode0.next = NULL;` (`seg374`, the end
 of 364's block), `orbits = orbits_arg; stats = stats_arg;` (`seg380`),
 then the option copies 383-392 (`optCopiesA`). Then 393. -/
-theorem stretch374 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (NL : NautyLink L)
+theorem stretch374_of (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (NL : NautyLink L)
     (hF : Fr L m₀ A S M) (hu : L.units[A.unit]? = some nauty) (hK : ∀ b, K b → b < m₀.next)
     (hsm : SOK L A nauty m₀ "m" (NL.blk uNauty "m")) {mv : Int} (him : IntAt m₀ (NL.blk uNauty "m") 0 mv)
     (hmv : -2 ^ 31 ≤ mv ∧ mv < 2 ^ 31)
-    (hsa : SOK L A nauty m₀ "alloc_m" (NL.blk uNauty "alloc_m")) (hoa : ObjB m₀ (NL.blk uNauty "alloc_m") 4)
-    (hst : SOK L A nauty m₀ "tcnode0" (NL.blk uNauty "tcnode0")) (hot : ObjB m₀ (NL.blk uNauty "tcnode0") 16)
+    (hsa : SOK L A nauty m₀ "alloc_m" (NL.blk uNauty "alloc_m")) (hoa : ObjB m₀ (NL.blk uNauty "alloc_m") 4 4)
+    (hst : SOK L A nauty m₀ "tcnode0" (NL.blk uNauty "tcnode0")) (hot : ObjB m₀ (NL.blk uNauty "tcnode0") 16 8)
     (hat : NL.blk uNauty "alloc_m" ≠ NL.blk uNauty "tcnode0")
     (hKa : ¬ K (NL.blk uNauty "alloc_m")) (hKt : ¬ K (NL.blk uNauty "tcnode0"))
     {so : Slot} (hlo : look S "orbits_arg" = some so) (hlayo : so.lay = .ptr) {qo : Ptr} (hvo : so.v = .ptr qo)
     {ss : Slot} (hls : look S "stats_arg" = some ss) (hlays : ss.lay = .ptr) {qs : Ptr} (hvs : ss.v = .ptr qs)
-    (hso : SOK L A nauty m₀ "orbits" (NL.blk uNauty "orbits")) (hoo : ObjB m₀ (NL.blk uNauty "orbits") 8)
-    (hss : SOK L A nauty m₀ "stats" (NL.blk uNauty "stats")) (hos : ObjB m₀ (NL.blk uNauty "stats") 8)
+    (hso : SOK L A nauty m₀ "orbits" (NL.blk uNauty "orbits")) (hoo : ObjB m₀ (NL.blk uNauty "orbits") 8 8)
+    (hss : SOK L A nauty m₀ "stats" (NL.blk uNauty "stats")) (hos : ObjB m₀ (NL.blk uNauty "stats") 8 8)
     (hne : NL.blk uNauty "orbits" ≠ NL.blk uNauty "stats")
     (hKo : ¬ K (NL.blk uNauty "orbits")) (hKs : ¬ K (NL.blk uNauty "stats"))
     (hd₁ : ∀ x ∈ ["alloc_m", "tcnode0"], ∀ y ∈ ["orbits", "stats"], NL.blk uNauty x ≠ NL.blk uNauty y)
@@ -211,8 +241,8 @@ theorem stretch374 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (
     intro x hx
     simp only [List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false, not_or]
     exact ⟨fun e => hd₁ "tcnode0" (by simp) x hx e.symm, fun e => hd₁ "alloc_m" (by simp) x hx e.symm⟩
-  refine seg380 hIK hT NL hF₁ hu hK₁ hlo hlayo hvo hls hlays hvs (hW₁.sok hso) (hW₁.objB _ _ hoo) (hW₁.sok hss)
-    (hW₁.objB _ _ hos) hne hKo hKs p hI₁ ?_
+  refine seg380 hIK hT NL hF₁ hu hK₁ hlo hlayo hvo hls hlays hvs (hW₁.sok hso) (hW₁.objB _ _ _ hoo) (hW₁.sok hss)
+    (hW₁.objB _ _ _ hos) hne hKo hKs p hI₁ ?_
   intro m₂ M₂ hF₂ hW₂ hI₂
   have hW := hW₁.trans hW₂ (by
     intro e he
@@ -238,6 +268,51 @@ theorem stretch374 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (
   exact optCopiesA hIK hT NL hF₂ hu (by rw [hW.next]; exact hK) hl hlay hv (by rw [hW.next]; exact hbo)
     (CanonOpts.blocks (hW.keep bo hbo₂) hopt) (hsA.wc hW hkeys) p hI₂ fun m₃ M₃ hF₃ hWr hI₃ => h m₂ m₃ M₃ hF₃ hW hWr hI₃
 
+/-- **374-392**: `stretch374_of`, the statics' distinctness from
+`staticBlocks_nodup` and the options block `bo` apart from them
+(`ArgsApart`). -/
+theorem stretch374 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (NL : NautyLink L)
+    (hF : Fr L m₀ A S M) (hu : L.units[A.unit]? = some nauty) (hK : ∀ b, K b → b < m₀.next)
+    (hsm : SOK L A nauty m₀ "m" (NL.blk uNauty "m")) {mv : Int} (him : IntAt m₀ (NL.blk uNauty "m") 0 mv)
+    (hmv : -2 ^ 31 ≤ mv ∧ mv < 2 ^ 31)
+    (hsa : SOK L A nauty m₀ "alloc_m" (NL.blk uNauty "alloc_m")) (hoa : ObjB m₀ (NL.blk uNauty "alloc_m") 4 4)
+    (hst : SOK L A nauty m₀ "tcnode0" (NL.blk uNauty "tcnode0")) (hot : ObjB m₀ (NL.blk uNauty "tcnode0") 16 8)
+    (hKa : ¬ K (NL.blk uNauty "alloc_m")) (hKt : ¬ K (NL.blk uNauty "tcnode0"))
+    {so : Slot} (hlo : look S "orbits_arg" = some so) (hlayo : so.lay = .ptr) {qo : Ptr} (hvo : so.v = .ptr qo)
+    {ss : Slot} (hls : look S "stats_arg" = some ss) (hlays : ss.lay = .ptr) {qs : Ptr} (hvs : ss.v = .ptr qs)
+    (hso : SOK L A nauty m₀ "orbits" (NL.blk uNauty "orbits")) (hoo : ObjB m₀ (NL.blk uNauty "orbits") 8 8)
+    (hss : SOK L A nauty m₀ "stats" (NL.blk uNauty "stats")) (hos : ObjB m₀ (NL.blk uNauty "stats") 8 8)
+    (hKo : ¬ K (NL.blk uNauty "orbits")) (hKs : ¬ K (NL.blk uNauty "stats"))
+    {sl : Slot} (hl : look S "options" = some sl) (hlay : sl.lay = .ptr) {bo : BlockId}
+    (hv : sl.v = .ptr (.blk bo 0 .whole)) (hbo : bo < m₀.next) (hopt : CanonOpts NL m₀ bo)
+    (hboS : bo ∉ staticBlocks NL) (hsA : StaticsOK NL A m₀ K bo statA)
+    (p : Nat → SrcPos) {rest : List Stmt}
+    (hI : I (.stmt (nau.L374 p) (.seq [nau.L375 p] (.endBlock [] (.seq (nau.L380 p :: nau.L381 p :: nauB.L383 p ::
+      nauB.L384 p :: nauB.L385 p :: nauB.L386 p :: nauB.L387 p :: nauB.L388 p :: nauB.L389_2 p :: nauB.L390 p ::
+      nauB.L391_2 p :: rest) k))) A stk M, log))
+    (h : ∀ m₂ m₃ M', Fr L m₃ A S M' →
+      Wc m₀ m₂ [(NL.blk uNauty "stats", .ptr 0 qs), (NL.blk uNauty "orbits", .ptr 0 qo),
+        (NL.blk uNauty "tcnode0", .ptr 0 (.addr 0)), (NL.blk uNauty "alloc_m", .num 0 4 true mv)] →
+      Wr m₂ m₃ (valsA NL) →
+      I (.stmt .null (.seq rest k) A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null (.seq rest k) A stk M', log)) :
+    Reach (openLTS L E) I W Q (.stmt (nau.L374 p) (.seq [nau.L375 p] (.endBlock [] (.seq (nau.L380 p :: nau.L381 p ::
+      nauB.L383 p :: nauB.L384 p :: nauB.L385 p :: nauB.L386 p :: nauB.L387 p :: nauB.L388 p :: nauB.L389_2 p ::
+      nauB.L390 p :: nauB.L391_2 p :: rest) k))) A stk M, log) := by
+  have hW : ∀ x ∈ ["alloc_m", "tcnode0", "orbits", "stats"], (0, x) ∈ Top.staticPairs := by decide
+  have hA : ∀ x ∈ statA, (0, x) ∈ Top.staticPairs := by decide
+  have hW₁ : ∀ x ∈ ["alloc_m", "tcnode0"], (0, x) ∈ Top.staticPairs := by decide
+  have hW₂ : ∀ x ∈ ["orbits", "stats"], (0, x) ∈ Top.staticPairs := by decide
+  refine stretch374_of hIK hT NL hF hu hK hsm him hmv hsa hoa hst hot (blkS_ne NL (by decide) (by decide) (by decide))
+    hKa hKt hlo hlayo hvo hls hlays hvs hso hoo hss hos (blkS_ne NL (by decide) (by decide) (by decide)) hKo hKs
+    (fun x hx y hy => blkS_ne NL (hW₁ x hx) (hW₂ y hy) (by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hx hy
+      rcases hx with rfl | rfl <;> rcases hy with rfl | rfl <;> decide))
+    hl hlay hv hbo hopt (fun x hx => blkS_apart NL hboS (hW x hx)) hsA
+    (fun x hx y hy => blkS_ne NL (hA x hx) (hW y hy) (by
+      simp only [statA, List.mem_cons, List.not_mem_nil, or_false] at hx hy
+      rcases hx with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rcases hy with rfl | rfl | rfl | rfl <;>
+        decide)) p hI h
+
 end
 
 /-- info: 'LvccNautyProofs.C.NautyEntry.stretch265' depends on axioms: [propext, Classical.choice, Quot.sound] -/
@@ -246,6 +321,8 @@ end
 #guard_msgs in #print axioms stretch279
 /-- info: 'LvccNautyProofs.C.NautyEntry.stretch374' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms stretch374
+/-- info: 'LvccNautyProofs.C.NautyEntry.stretch374_of' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms stretch374_of
 /-- info: 'LvccNautyProofs.C.NautyEntry.seg289_premises' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms seg289_premises
 
