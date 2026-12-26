@@ -338,8 +338,13 @@ structure NautyState {L : Linked} (S : NautyLink L) (m : Mem) (H : Heap) (inf : 
   part (v11): a read of a static through its name is `cellVal`'s (`CellOK`),
   and a store to any of them is `WritableBytes` (`writableBytes_of_blockConstFree`).
   The statics are non-`const` objects of the three units; the heap blocks
-  are `malloc`'s (`EnvOps.alloc`: `.object true`, type `.unknown`). -/
+  are `malloc`'s (`EnvOps.alloc`: `.object true`, type `.unknown`). v14:
+  and no `volatile` part (`blockVolFree`), so a non-volatile store to one
+  is defined (C17 6.7.3p6) and its cells are `ReadOK`: no static in the
+  list is `volatile` (`nauty_kill_request` is a constant block), and
+  `.unknown` has no qualifier. -/
   writable : ∀ b ∈ staticBlocks S ++ heapBlocks H, ∀ blk, m.blocks b = some blk →
-    blk.kind = .object true ∧ VerifiedCC.Logic.blockConstFree blk = true
+    blk.kind = .object true ∧ VerifiedCC.Logic.blockConstFree blk = true ∧
+      VerifiedCC.Logic.blockVolFree blk = true
 
 end LvccNautyProofs.Spec

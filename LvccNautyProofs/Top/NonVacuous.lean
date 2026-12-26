@@ -508,9 +508,9 @@ theorem zeroAt (k : Nat) {w len : Nat} (he : heapBytes k = intTab w (fun _ => 0)
     (heapBytes k).length = w * len := by rw [he, length_intTab]
 
 theorem writable_of {b : BlockId} {blk : Block} (hg : blocks S b = some blk) :
-    blk.kind = .object true ∧ blockConstFree blk = true := by
+    blk.kind = .object true ∧ blockConstFree blk = true ∧ blockVolFree blk = true := by
   obtain ⟨hk, ht⟩ := blocks_shape S hg
-  exact ⟨hk, by rw [blockConstFree, ht]; rfl⟩
+  exact ⟨hk, by rw [blockConstFree, ht]; rfl, by rw [blockVolFree, ht]; rfl⟩
 
 theorem slice_frs (ps : List Ptr) (tl : List AByte) {j : Nat} (hj : j < ps.length) :
     slice (ps.flatMap fr ++ tl) (8 * j) 8 = fr ps[j] := by

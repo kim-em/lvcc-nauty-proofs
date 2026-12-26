@@ -467,7 +467,7 @@ theorem sok_of_state {m : Mem} (hst : NautyState NS m H inf ctx st) (hm : Mem.Fr
   obtain ⟨blk, hb⟩ := hex
   refine ⟨by rw [hA]; exact NS.resolves 0 _ name rfl hr, hv,
     Nat.lt_of_not_le fun h' => by rw [hm _ h'] at hb; simp at hb, fun blk hb => ?_⟩
-  obtain ⟨h1, h2⟩ := hst.writable _ (List.mem_append_left _ hmem) blk hb
+  obtain ⟨h1, h2, -⟩ := hst.writable _ (List.mem_append_left _ hmem) blk hb
   exact ⟨h1, h2, hst.unshared _ hmem blk hb⟩
 
 theorem units_of_state (NS : NautyLink L) (hA : A.unit = uNauty) :
