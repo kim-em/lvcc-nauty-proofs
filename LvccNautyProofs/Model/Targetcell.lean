@@ -3,6 +3,7 @@ Copyright (c) 2026 Lean FRO, LLC.
 Released under the Apache License 2.0.
 -/
 import LvccNautyProofs.Model.Cells
+import LvccNautyProofs.Spec.Specs
 
 /-!
 # `targetcell`'s last branch, as the C scans it
@@ -127,5 +128,104 @@ theorem hint_cond_iff {inf : Nat} {cp : List Int} {ptn : Array Nat} {level : Nat
 
 /-- info: 'LvccNautyProofs.targetcell_deep' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms targetcell_deep
+
+
+/-! ### `maketargetcell`: the cell `targetcell` picks -/
+
+/-- The first open position below `n`, from any. -/
+theorem exists_min_open {ptn : Array Nat} {level n : Nat} :
+    ∀ i, i < n → ptn[i]! > level → ∃ i', i' < n ∧ ptn[i']! > level ∧ ∀ j, j < i' → ¬ ptn[j]! > level
+  | i, hi, ho =>
+    if hm : ∀ j, j < i → ¬ ptn[j]! > level then ⟨i, hi, ho, hm⟩
+    else by
+      have : ∃ j, j < i ∧ ptn[j]! > level :=
+        Classical.byContradiction fun hc => hm fun j hj ho' => hc ⟨j, hj, ho'⟩
+      obtain ⟨j, hj, hoj⟩ := this
+      exact exists_min_open j (by omega) hoj
+termination_by i => i
+
+/-- A nonsingleton cell's start: open and below `n`. -/
+theorem start_open {ptn : Array Nat} {level n : Nat} (hpc : Spec.PtnClosed n ptn level) {c e : Nat}
+    (hm : (c, e) ∈ cells ptn level n) (hne : c ≠ e) : c < n ∧ ptn[c]! > level := by
+  obtain ⟨hs, h1, hend⟩ := hpc
+  have hend' : ptn[ptn.size - 1]! ≤ level := by rw [hs]; exact hend
+  obtain ⟨hc, -, he⟩ := (mem_cells_iff (by omega) hend').1 hm
+  refine ⟨hc, Classical.byContradiction fun ho => hne ?_⟩
+  rw [he, cellEnd_of_closed (by omega) ho]
+
+/-- Some cell is nonsingleton when some position below `n` is open. -/
+theorem exists_open_cell {ptn : Array Nat} {level n : Nat} (hs : ptn.size = n)
+    (hex : ∃ i, i < n ∧ ptn[i]! > level) :
+    ∃ p ∈ cells ptn level n, p.1 ≠ p.2 := by
+  obtain ⟨i, hi, ho⟩ := hex
+  obtain ⟨i₀, hi₀, ho₀, hlo⟩ := exists_min_open i hi ho
+  have h := cells_go_find_scan hs (Nat.le_of_lt hi₀) hlo (.inr ho₀) n 0 (by omega) (by omega)
+  rw [ite_eq_right (by omega)] at h
+  refine ⟨_, List.mem_of_find?_eq_some h, ?_⟩
+  have := List.find?_some h
+  simpa using this
+
+theorem argmaxLoop_lt {N : Nat} (b : Array Nat) :
+    ∀ (l : List Nat) (v1 v2 : Nat), v1 < N → (∀ i ∈ l, i < N) → argmaxLoop b l v1 v2 < N
+  | [], v1, _, h, _ => by simpa [argmaxLoop] using h
+  | i :: rest, v1, v2, h, hl => by
+    unfold argmaxLoop
+    split
+    · exact argmaxLoop_lt b rest _ _ (hl i (by simp)) fun j hj => hl j (by simp [hj])
+    · exact argmaxLoop_lt b rest _ _ h fun j hj => hl j (by simp [hj])
+
+/-- **`bestcell` picks a nonsingleton cell's start**, when there is one. -/
+theorem bestcell_open {n : Nat} (ctx : Ctx n) (lab ptn : Array Nat) (level : Nat)
+    (hpc : Spec.PtnClosed n ptn level) (hex : ∃ i, i < n ∧ ptn[i]! > level) :
+    bestcell ctx lab ptn level < n ∧ ptn[bestcell ctx lab ptn level]! > level := by
+  obtain ⟨p, hp, hpne⟩ := exists_open_cell hpc.1 hex
+  have hmem : p.1 ∈ ((cells ptn level n).filter fun (c1, c2) => c1 ≠ c2).map (·.1) :=
+    List.mem_map.2 ⟨p, List.mem_filter.2 ⟨hp, by simpa using hpne⟩, rfl⟩
+  have hlen : (((cells ptn level n).filter fun (c1, c2) => c1 ≠ c2).map (·.1)).length ≠ 0 := by
+    intro h0; rw [List.length_eq_zero_iff] at h0; rw [h0] at hmem; simp at hmem
+  unfold bestcell
+  simp only [beq_iff_eq, hlen, ↓reduceIte]
+  generalize hst : ((cells ptn level n).filter fun (c1, c2) => c1 ≠ c2).map (·.1) = st at hlen ⊢
+  have hk := argmaxLoop_lt (N := st.length)
+    (bestcellRows ctx lab ptn level st.toArray (List.range' 1 (st.length - 1)) (Array.replicate st.length 0))
+    (List.range' 1 (st.length - 1)) 0
+    (bestcellRows ctx lab ptn level st.toArray (List.range' 1 (st.length - 1)) (Array.replicate st.length 0))[0]!
+    (by omega) (fun i hi => by simp [List.mem_range'_1] at hi; omega)
+  generalize argmaxLoop _ _ _ _ = k at hk ⊢
+  have e : st.toArray[k]! = st[k] := by simp [hk]
+  rw [e]
+  have hm : st[k] ∈ st := List.getElem_mem hk
+  generalize st[k] = x at hm ⊢
+  subst hst
+  obtain ⟨q, hq, rfl⟩ := List.mem_map.1 hm
+  obtain ⟨hq1, hq2⟩ := List.mem_filter.1 hq
+  exact start_open hpc (c := q.1) (e := q.2) hq1 (by simpa using hq2)
+
+/-- **`targetcell` picks a nonsingleton cell's start**, below `n`. -/
+theorem targetcell_open {n : Nat} (ctx : Ctx n) (lab ptn : Array Nat) (level tcLevel : Nat) (hint : Int)
+    (hpc : Spec.PtnClosed n ptn level) (hex : ∃ i, i < n ∧ ptn[i]! > level) (hh : hint < n) :
+    targetcell ctx lab ptn level tcLevel hint < n ∧ ptn[targetcell ctx lab ptn level tcLevel hint]! > level := by
+  by_cases hc : hint ≥ 0 ∧ ptn[hint.toNat]! > level ∧ (hint == 0 ∨ ptn[hint.toNat - 1]! ≤ level)
+  · rw [targetcell_hint _ _ _ _ _ _ hc]; exact ⟨by omega, hc.2.1⟩
+  · by_cases hl : level ≤ tcLevel
+    · rw [targetcell_best _ _ _ _ _ _ hc hl]; exact bestcell_open ctx lab ptn level hpc hex
+    · obtain ⟨i, hi, ho⟩ := hex
+      obtain ⟨i₀, hi₀, ho₀, hlo⟩ := exists_min_open i hi ho
+      rw [targetcell_deep ctx lab ptn level tcLevel hint hc hl hpc.1 (Nat.le_of_lt hi₀) hlo (.inr ho₀),
+        ite_eq_right (by omega)]
+      exact ⟨hi₀, ho₀⟩
+
+/-- The cell's set grows by one entry. -/
+theorem ofList_extract_succ {n : Nat} {lab : Array Nat} {i k : Nat} (hik : i ≤ k) (hk : k < lab.size) :
+    (VSet.ofList (lab.extract i (k + 1)).toList : VSet n) = (VSet.ofList (lab.extract i k).toList).insert lab[k]! := by
+  have e : (lab.extract i (k + 1)).toList = (lab.extract i k).toList ++ [lab[k]!] := by
+    simp only [Array.toList_extract]; unfold List.extract
+    rw [show k + 1 - i = (k - i) + 1 by omega, List.take_add_one]
+    simp [List.getElem?_drop, show i + (k - i) = k by omega, hk]
+  rw [VSet.ofList, VSet.ofList, e, List.foldl_append]
+  simp
+
+/-- info: 'LvccNautyProofs.targetcell_open' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms targetcell_open
 
 end LvccNautyProofs
