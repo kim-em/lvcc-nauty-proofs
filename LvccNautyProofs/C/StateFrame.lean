@@ -321,6 +321,9 @@ theorem NautyState.frameRecover {m M : Mem} {H : Heap} {inf n : Nat} {ctx : Hex.
       numgenerators := CellsAt.frame hF (hX _ (by simp) n5) hs.numgenerators
       maxlevel := fun hl => CellsAt.frame hF (hX _ (by simp) n5) (hs.maxlevel hl)
       kill := VolIntAt.frame hF (const_notin hap (by unfold constBlocks; exact List.mem_append_right _ List.mem_cons_self)) hs.kill
+      killAddr := fun blk h => hs.killAddr blk (by
+        rw [hF _ (const_notin hap (by unfold constBlocks; exact List.mem_append_right _ List.mem_cons_self))] at h
+        exact h)
       chain := ChainAt.frame S hF hP (hS "tcnode0" (by decide) (by decide))
         (fun q hq => hH _ (hmem q hq).1 (n15 q hq).1) hs.chain
       dispatch := DispatchAt.frame S hF (hS "dispatch" (by decide) (by decide)) hs.dispatch
