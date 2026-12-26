@@ -218,13 +218,13 @@ the image's placement facts `cs`: as `Logic.memOK_initMem`, for a link
 whose initialisers hold addresses of external symbols only (`extAddr_ok`). -/
 theorem memOK_start (hL : L.loaderObjs = []) {cs : List PlaceCon}
     (hcs : ∀ c ∈ cs, PtrBelow (L.syms.length + L.strs.length) c.p ∧ PtrBelow (L.syms.length + L.strs.length) c.q)
-    (hpl : ∃ pl, Consistent { m with constraints := cs } pl) : MemOK { m with constraints := cs } :=
+    (hca : ConsNoAmb cs) (hpl : ∃ pl, Consistent { m with constraints := cs } pl) : MemOK { m with constraints := cs } :=
   ⟨⟨hm.noOther, fun _ _ hb _ => initMem_died hm hb, hpl⟩,
     fun _ _ _ hb hd => (by rw [initMem_died hm hb] at hd; cases hd),
     fun c hc => ⟨(hcs c hc).1.mono hm.next, (hcs c hc).2.mono hm.next⟩,
     fun b blk hb he => (by rw [← hm.exposedShared b blk hb]; exact he),
     fun b blk i p hb => wordsShared_start hU hm hL b blk i p hb,
-    fun b blk i p k hb => fragsShared_start hU hm hL b blk i p k hb⟩
+    fun b blk i p k hb => fragsShared_start hU hm hL b blk i p k hb, initMem_ambFresh hm hca, initMem_ambAdj hm hca⟩
 
 end
 
@@ -240,13 +240,17 @@ theorem ofAbi_eq {T : Target} {cs : Array Composite} {es : Array EnumInfo} {m m'
   | _ => exact .inl rfl
 
 theorem memOK_pushView {m : Mem} (h : MemOK m) : MemOK m.pushView :=
-  ⟨(VerifiedCC.Proof.CStep.pushView_pres m h.minv).1, h.clocked, h.cons, h.exposed, h.words, h.frags⟩
+  ⟨(VerifiedCC.Proof.CStep.pushView_pres m h.minv).1, h.clocked, h.cons, h.exposed, h.words, h.frags,
+    ⟨h.ambFresh.rep, h.ambFresh.below, h.ambFresh.pairs⟩, h.ambAdj⟩
 
 theorem memOK_popView {m : Mem} (h : MemOK m) : MemOK m.popView :=
-  ⟨(VerifiedCC.Proof.CStep.popView_pres m h.minv).1, h.clocked, h.cons, h.exposed, h.words, h.frags⟩
+  ⟨(VerifiedCC.Proof.CStep.popView_pres m h.minv).1, h.clocked, h.cons, h.exposed, h.words, h.frags,
+    ⟨h.ambFresh.rep, h.ambFresh.below, h.ambFresh.pairs⟩, h.ambAdj⟩
 
 theorem memOK_bumpAmb {m : Mem} (h : MemOK m) : MemOK m.bumpAmb :=
-  ⟨(VerifiedCC.Proof.CStep.bumpAmb_pres m h.minv).1, h.clocked, h.cons, h.exposed, h.words, h.frags⟩
+  ⟨(VerifiedCC.Proof.CStep.bumpAmb_pres m h.minv).1, h.clocked, h.cons, h.exposed, h.words, h.frags,
+    ⟨fun k hk j hj => h.ambFresh.rep k (Nat.le_of_succ_le hk) j hj,
+      fun b₁ b₂ j ha => Nat.lt_succ_of_lt (h.ambFresh.below b₁ b₂ j ha), h.ambFresh.pairs⟩, h.ambAdj⟩
 
 /-- **`MemOK` across a call of `getchar` or `malloc`**, from the call's
 memory (`CallStep.external`'s `RevealShared`, `recordExt`, `pushView`)
@@ -255,6 +259,7 @@ theorem memOK_extCall {L : Linked} {c : Contract} (hc : c = Libc.malloc ∨ ∃ 
     {m m₃ m₁ m₂ : Mem} (hok : MemOK m) (hrs : m.RevealShared m₃) {sym : String} {h : Nat} {x : ExtCall}
     {std : Std} {log : List Event} {args : List AbiVal} {hist : List Event} {V₀ V : SharedView}
     {r : Option AbiVal} {ops : List EnvOp} (hal : c.allowed std log args hist V₀ V (.extRet r ops))
+    (hv : AmbJoin m₃ (ValsAmb x.vals))
     {A : Nat → Prop} (he : ((m₃.recordExt sym h x).pushView).EnvOps A ops m₁)
     {a : Act} {rt : QualType} {v : Val}
     (hrm : retInMem L.target (L.comps a.unit) (L.enums a.unit) rt.ty = false)
@@ -269,7 +274,7 @@ theorem memOK_extCall {L : Linked} {c : Contract} (hc : c = Libc.malloc ∨ ∃ 
   cases hev
   have hnr : Libc.NoReads ops := fun op hop a' v' e => by
     obtain ⟨_, _, h'⟩ | ⟨_, _, h'⟩ := hops op hop <;> rw [h'] at e <;> cases e
-  have h₁ : MemOK ((m₃.recordExt sym h x).pushView) := memOK_pushView (hok.recordExt sym h x)
+  have h₁ : MemOK ((m₃.recordExt sym h x).pushView) := memOK_pushView (hok.recordExt sym h x hv)
   have h₂ := h₁.envOps he hnr
   unfold ExtRetVal at hof
   rw [hrm] at hof

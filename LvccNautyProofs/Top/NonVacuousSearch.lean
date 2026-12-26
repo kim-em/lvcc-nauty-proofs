@@ -239,6 +239,8 @@ theorem memOK : MemOK (mem S) where
       exact shared_noFrag S hb hs _ q 0 h0
     · cases hw
   frags := fun b blk i p k hb _ hs _ hc => absurd hc (shared_noFrag S hb hs i p k)
+  ambFresh := (mem_amb S).1
+  ambAdj := (mem_amb S).2
 
 /-! ## The tables -/
 

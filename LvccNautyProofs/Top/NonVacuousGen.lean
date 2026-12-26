@@ -416,6 +416,47 @@ theorem ptrBlock_hp {k b₀ : Nat} (h : PtrBlock (hp S k 0) b₀) : b₀ = base 
   · simp only [hp, Ptr.blk.injEq] at he; exact he.1.symm
   · cases he
 
+theorem specialsG_noAmb : ∀ q ∈ specialsG T c S, ∀ x ∈ q.2, NoAmbByte x := by
+  intro q hq
+  simp only [specialsG, List.mem_cons, List.mem_nil_iff, or_false] at hq
+  repeat' rcases hq with rfl | hq
+  all_goals first
+    | exact noAmb_pad _ (ints4_noAmb _)
+    | exact noAmb_pad _ (noAmb_fr (blk_ne_amb _ _ _))
+    | exact noAmb_pad _ (noAmb_fr (addr_ne_amb _))
+    | exact dispatchBytes_noAmb S
+    | (apply noAmb_pad; split
+       · exact noAmb_fr (blk_ne_amb _ _ _)
+       · exact nil_noAmb)
+
+theorem heapBytesG_noAmb {k : Nat} (hk : k < nH c) : ∀ x ∈ heapBytesG T c S k, NoAmbByte x := fun x hx => by
+  rcases heapBytesG_byte T c S hk hx with ⟨v, rfl⟩ | ⟨k', i, -, rfl⟩
+  · exact noAmb_int v
+  · exact noAmb_frag (blk_ne_amb _ _ _) i
+
+/-- **No byte of `memG` is an ambiguous fragment.** -/
+theorem blocksG_noAmb {b : BlockId} {blk : Block} (h : (memG T c S).blocks b = some blk) (i : Nat) :
+    NoAmbByte (blk.contents i) := by
+  rw [memG_blocks] at h
+  unfold blocksG at h
+  split at h
+  · split at h
+    · rename_i hk; rw [← Option.some.inj h]; exact heapBlk_noAmb (heapBytesG_noAmb T c S hk) i
+    · cases h
+  · split at h
+    · rw [← Option.some.inj h]; exact killBlk_noAmb i
+    · split at h
+      · rw [← Option.some.inj h]; exact tabBlk_noAmb _ i
+      · split at h
+        · rename_i hs; rw [← Option.some.inj h]
+          exact stBlk_noAmb (specialsG_noAmb T c S _ (Classical.choose_spec hs).1) i
+        · split at h
+          · rw [← Option.some.inj h]; exact stBlk_noAmb (noAmb_pad _ nil_noAmb) i
+          · cases h
+
+theorem memG_amb : AmbFresh (memG T c S) ∧ AmbAdj (memG T c S) :=
+  amb_of rfl (fun _ => rfl) rfl fun _ _ h => blocksG_noAmb T c S h
+
 variable {c} in
 /-- **`MemOK` holds.** -/
 theorem memOK (hc : c ≤ 1000) : MemOK (memG T c S) where
@@ -460,6 +501,8 @@ theorem memOK (hc : c ≤ 1000) : MemOK (memG T c S) where
       obtain ⟨rfl, -⟩ := hcb
       rw [ptrBlock_hp S hp₀]
       exact heapG_shared T c S hk'
+  ambFresh := (memG_amb T c S).1
+  ambAdj := (memG_amb T c S).2
 
 /-! ## The tables -/
 

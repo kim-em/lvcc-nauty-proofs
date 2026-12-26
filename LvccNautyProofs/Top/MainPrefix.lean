@@ -90,48 +90,8 @@ theorem wholePtr_of_setBytes_ints {blk : Block} {off : Nat} {bs : List AByte} (h
 no pointer, so every pointer and fragment the environment reaches was there
 before). -/
 theorem memOK_setMem_ints {m : Mem} (h : MemOK m) (b : BlockId) (off : Nat) {bs : List AByte}
-    (hbs : ∀ x ∈ bs, ∃ v, x = .int v) : MemOK (VerifiedCC.Logic.setMem m b off bs) := by
-  unfold VerifiedCC.Logic.setMem
-  split
-  · next blk hblk =>
-    have hrel : ∀ b' blk'', (m.update b (Mem.setBytes blk off bs)).blocks b' = some blk'' →
-        ∃ blk₀, m.blocks b' = some blk₀ ∧ (blk'' = blk₀ ∨ blk'' = Mem.setBytes blk₀ off bs) := by
-      intro b' blk'' hb'
-      by_cases e : b' = b
-      · subst e; simp [Mem.update] at hb'; exact ⟨blk, hblk, .inr hb'.symm⟩
-      · simp [Mem.update, e] at hb'; exact ⟨blk'', hb', .inl rfl⟩
-    have hback : ∀ b' blk₀, m.blocks b' = some blk₀ → ∃ blk'', (m.update b (Mem.setBytes blk off bs)).blocks b' =
-        some blk'' ∧ blk''.shared = blk₀.shared ∧ blk''.addr = blk₀.addr := by
-      intro b' blk₀ hb'
-      by_cases e : b' = b
-      · subst e; rw [hblk] at hb'; cases hb'; exact ⟨Mem.setBytes blk off bs, by simp [Mem.update], rfl, rfl⟩
-      · exact ⟨blk₀, by simp [Mem.update, e, hb'], rfl, rfl⟩
-    refine ⟨(VerifiedCC.Proof.CStep.pres_update (blk' := Mem.setBytes blk off bs) hblk
-      ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl h.minv).1, ?_, fun c hc => h.cons c (by simpa [Mem.update] using hc),
-      ?_, ?_, ?_⟩
-    · have := clocked_setMem h.clocked b off bs
-      simpa [VerifiedCC.Logic.setMem, hblk] using this
-    · intro b' blk'' hb' he
-      obtain ⟨blk₀, hb₀, rfl | rfl⟩ := hrel b' blk'' hb'
-      · exact h.exposed b' _ hb₀ he
-      · exact h.exposed b' blk₀ hb₀ he
-    · intro b' blk'' i p hb' hs hi hp b₀ hpb
-      obtain ⟨blk₀, hb₀, rfl | rfl⟩ := hrel b' blk'' hb'
-      · obtain ⟨blk₁, hb₁, hs₁⟩ := h.words b' _ i p hb₀ hs hi hp b₀ hpb
-        obtain ⟨blk₂, hb₂, hs₂, -⟩ := hback b₀ blk₁ hb₁
-        exact ⟨blk₂, hb₂, hs₂ ▸ hs₁⟩
-      · obtain ⟨blk₁, hb₁, hs₁⟩ := h.words b' _ i p hb₀ hs hi (wholePtr_of_setBytes_ints hbs hp) b₀ hpb
-        obtain ⟨blk₂, hb₂, hs₂, -⟩ := hback b₀ blk₁ hb₁
-        exact ⟨blk₂, hb₂, hs₂ ▸ hs₁⟩
-    · intro b' blk'' i p k hb' hobj hs hi hc b₀ hpb
-      obtain ⟨blk₀, hb₀, rfl | rfl⟩ := hrel b' blk'' hb'
-      · obtain ⟨blk₁, hb₁, hs₁, ha₁⟩ := h.frags b' _ i p k hb₀ hobj hs hi hc b₀ hpb
-        obtain ⟨blk₂, hb₂, hs₂, ha₂⟩ := hback b₀ blk₁ hb₁
-        exact ⟨blk₂, hb₂, hs₂ ▸ hs₁, ha₂ ▸ ha₁⟩
-      · obtain ⟨blk₁, hb₁, hs₁, ha₁⟩ := h.frags b' _ i p k hb₀ hobj hs hi (frag_of_setBytes_ints hbs hc) b₀ hpb
-        obtain ⟨blk₂, hb₂, hs₂, ha₂⟩ := hback b₀ blk₁ hb₁
-        exact ⟨blk₂, hb₂, hs₂ ▸ hs₁, ha₂ ▸ ha₁⟩
-  · exact h
+    (hbs : ∀ x ∈ bs, ∃ v, x = .int v) : MemOK (VerifiedCC.Logic.setMem m b off bs) :=
+  h.setMem_ints b off hbs
 
 /-- **An integer store to any block** (`storeMem`: integer bytes). -/
 theorem memOK_storeMem_any {m : Mem} (h : MemOK m) (b : BlockId) (n : Nat) (v : Int) :
@@ -167,9 +127,9 @@ variable {S} {m₀ : Mem}
 theorem PrefixOK.start (hU : L.units = General.units) (hm : InitMem L m₀) (hL : L.loaderObjs = [])
     {cs : List PlaceCon}
     (hcs : ∀ c ∈ cs, PtrBelow (L.syms.length + L.strs.length) c.p ∧ PtrBelow (L.syms.length + L.strs.length) c.q)
-    (hpl : ∃ pl, Consistent { m₀ with constraints := cs } pl) :
+    (hca : ConsNoAmb cs) (hpl : ∃ pl, Consistent { m₀ with constraints := cs } pl) :
     PrefixOK S m₀ { m₀ with constraints := cs } [] :=
-  ⟨fun _ _ => rfl, (fun _ h => by cases h), Nat.le_refl _, memOK_start hU hm hL hcs hpl,
+  ⟨fun _ _ => rfl, (fun _ h => by cases h), Nat.le_refl _, memOK_start hU hm hL hcs hca hpl,
     fun blk hg => opts_writable_start S hU hm blk hg⟩
 
 /-- **A step of the prefix** that keeps every block below `M.next` but
@@ -216,7 +176,8 @@ theorem PrefixOK.observed (hm : InitMem L m₀) {M M' : Mem} {Bs : List BlockId}
 none (`InitMem.constraints`) and it has a placement (`InitMem.placed`), as
 `Top.Full`'s `c_run` gives `memOK_start`. -/
 theorem memOK_init (hU : L.units = General.units) (hm : InitMem L m₀) (hL : L.loaderObjs = []) : MemOK m₀ :=
-  memOK_start hU hm hL (cs := m₀.constraints) (fun c hc => by rw [hm.constraints] at hc; cases hc) hm.placed
+  memOK_start hU hm hL (cs := m₀.constraints) (fun c hc => by rw [hm.constraints] at hc; cases hc)
+    (fun c hc => by rw [hm.constraints] at hc; cases hc) hm.placed
 
 /-- **At the startup memory**, with no placement premise. -/
 theorem PrefixOK.init (hU : L.units = General.units) (hm : InitMem L m₀) (hL : L.loaderObjs = []) :
@@ -235,13 +196,14 @@ theorem PrefixOK.extCall (hm : InitMem L m₀) {M : Mem} {Bs : List BlockId} (h 
     {m₃ m₁ m₂ : Mem} (hrs : M.RevealShared m₃) {sym : String} {hh : Nat} {x : ExtCall}
     {std : Std} {log : List Event} {args : List AbiVal} {hist : List Event} {V₀ V : SharedView}
     {r : Option AbiVal} {ops : List EnvOp} (hal : c.allowed std log args hist V₀ V (.extRet r ops))
+    (hv : AmbJoin m₃ (ValsAmb x.vals))
     {A : Nat → Prop} (he : ((m₃.recordExt sym hh x).pushView).EnvOps A ops m₁)
     {a : Act} {rt : QualType} {v : Val}
     (hrm : retInMem L.target (L.comps a.unit) (L.enums a.unit) rt.ty = false)
     (hof : ExtRetVal L m₁ a rt r m₂ v) :
     PrefixOK S m₀ m₂.popView (Bs ++ [] ++ List.range' M.next (m₂.popView.next - M.next)) := by
   obtain ⟨hn, hk⟩ := extCall_keeps_resolved hc hrs h.ok.sharedResolved hal he hrm hof
-  have hok := memOK_extCall hc h.ok hrs hal he hrm hof
+  have hok := memOK_extCall hc h.ok hrs hal hv he hrm hof
   refine h.step hm hok hn (fun b hb _ => hk b hb) (fun _ h => by cases h) fun blk hg => ?_
   rw [hk _ (optsBlk_lt hm h)] at hg
   exact h.opts blk hg

@@ -747,6 +747,144 @@ theorem heap_is_malloc : ∀ b ∈ heapBlocks (H S), ∃ sz a bs blk,
   · simpa using hk 0 (by decide)
   all_goals exact hk _ (by decide)
 
+/-! ## No ambiguity (`MemOK.ambFresh`, `MemOK.ambAdj`) -/
+
+/-- A byte that is no fragment of an ambiguous pointer. -/
+def NoAmbByte (x : AByte) : Prop := ∀ b₁ b₂ j s k, x ≠ .frag (.amb b₁ b₂ j s) k
+
+theorem noAmb_int (v : BitVec 8) : NoAmbByte (.int v) := fun _ _ _ _ _ h => by cases h
+
+theorem noAmb_frag {p : Ptr} (hp : ∀ b₁ b₂ j s, p ≠ .amb b₁ b₂ j s) (k : Nat) : NoAmbByte (.frag p k) :=
+  fun b₁ b₂ j s _ h => by cases h; exact hp b₁ b₂ j s rfl
+
+theorem noAmb_ints {bs : List AByte} (h : ∀ x ∈ bs, ∃ v, x = .int v) : ∀ x ∈ bs, NoAmbByte x := fun x hx => by
+  obtain ⟨v, rfl⟩ := h x hx; exact noAmb_int v
+
+theorem noAmb_replicate (k : Nat) (v : BitVec 8) : ∀ x ∈ List.replicate k (AByte.int v), NoAmbByte x := fun x hx => by
+  rw [(List.mem_replicate.1 hx).2]; exact noAmb_int v
+
+theorem noAmb_fr {p : Ptr} (hp : ∀ b₁ b₂ j s, p ≠ .amb b₁ b₂ j s) : ∀ x ∈ fr p, NoAmbByte x := fun x hx => by
+  simp only [fr, List.mem_map] at hx
+  obtain ⟨i, -, rfl⟩ := hx
+  exact noAmb_frag hp i
+
+theorem noAmb_append {as bs : List AByte} (ha : ∀ x ∈ as, NoAmbByte x) (hb : ∀ x ∈ bs, NoAmbByte x) :
+    ∀ x ∈ as ++ bs, NoAmbByte x := fun x hx => (List.mem_append.1 hx).elim (ha x) (hb x)
+
+theorem noAmb_pad (k : Nat) {bs : List AByte} (h : ∀ x ∈ bs, NoAmbByte x) : ∀ x ∈ pad k bs, NoAmbByte x :=
+  noAmb_append h (noAmb_replicate _ 0)
+
+theorem blk_ne_amb (b o : Nat) (s : PtrSub) : ∀ b₁ b₂ j s', (Ptr.blk b o s) ≠ .amb b₁ b₂ j s' :=
+  fun _ _ _ _ h => by cases h
+
+theorem addr_ne_amb (a : BitVec 64) : ∀ b₁ b₂ j s', (Ptr.addr a) ≠ .amb b₁ b₂ j s' :=
+  fun _ _ _ _ h => by cases h
+
+theorem mkBlk_noAmb {sz al : Nat} {a : Option Nat} {sh : Bool} {ow : Owner} {bs : List AByte}
+    (h : ∀ x ∈ bs, NoAmbByte x) (i : Nat) : NoAmbByte ((mkBlk sz al a sh ow bs).contents i) := by
+  show NoAmbByte (bs.getD i .undef)
+  rw [List.getD_eq_getElem?_getD]
+  by_cases hi : i < bs.length
+  · rw [List.getElem?_eq_getElem hi, Option.getD_some]; exact h _ (List.getElem_mem hi)
+  · rw [List.getElem?_eq_none (Nat.le_of_not_lt hi), Option.getD_none]; exact fun _ _ _ _ _ h => by cases h
+
+/-- **A memory holding no ambiguity** (no ambiguous fragment, no recorded
+comparison or external call), with every class a singleton, has fresh
+identifiers and adjacent candidates. -/
+theorem amb_of {m : Mem} (hc : m.constraints = []) (he : ∀ f, m.extCalls f = none) (hr : m.ambRep = id)
+    (hb : ∀ b blk, m.blocks b = some blk → ∀ i, NoAmbByte (blk.contents i)) : AmbFresh m ∧ AmbAdj m := by
+  have hno : ∀ b₁ b₂ j, ¬ m.AmbAt b₁ b₂ j := by
+    rintro b₁ b₂ j (⟨b, blk, i, s, k, hbk, -, -, -, hx⟩ | ⟨c, hcm, -⟩ | ⟨f, h, cs, hf, -⟩)
+    · exact hb b blk hbk i b₁ b₂ j s k hx
+    · rw [hc] at hcm; cases hcm
+    · rw [he f] at hf; cases hf
+  exact ⟨⟨fun k _ j hj => by rw [hr]; exact hj, fun _ _ _ ha => (hno _ _ _ ha).elim,
+    fun _ _ _ _ _ _ ha => (hno _ _ _ ha).elim⟩, fun _ _ _ ha => (hno _ _ _ ha).elim⟩
+
+theorem intTab_noAmb (w f len) : ∀ x ∈ intTab w f len, NoAmbByte x := fun x h => by
+  simp only [intTab, List.mem_flatMap, List.mem_map] at h
+  obtain ⟨_, _, v, _, rfl⟩ := h
+  exact noAmb_int v
+
+theorem ints4_noAmb (cs : List Int) : ∀ x ∈ ints4 cs, NoAmbByte x := fun x h => by
+  simp only [ints4, List.mem_flatMap, List.mem_map] at h
+  obtain ⟨_, _, v, _, rfl⟩ := h
+  exact noAmb_int v
+
+theorem nil_noAmb : ∀ x ∈ ([] : List AByte), NoAmbByte x := fun _ h => nomatch h
+
+theorem tabBytes_noAmb (x : String) : ∀ y ∈ tabBytes x, NoAmbByte y := by
+  unfold tabBytes
+  split
+  · exact intTab_noAmb _ _ _
+  · split
+    · exact intTab_noAmb _ _ _
+    · split
+      · exact noAmb_pad _ nil_noAmb
+      · exact intTab_noAmb _ _ _
+
+theorem flatMap_fr_noAmb {ps : List Ptr} (h : ∀ p ∈ ps, ∀ b₁ b₂ j s, p ≠ .amb b₁ b₂ j s) :
+    ∀ x ∈ ps.flatMap fr, NoAmbByte x := fun x hx => by
+  obtain ⟨p, hp, hx⟩ := List.mem_flatMap.1 hx
+  exact noAmb_fr (h p hp) x hx
+
+theorem dispatchBytes_noAmb : ∀ x ∈ dispatchBytes S, NoAmbByte x :=
+  noAmb_append (flatMap_fr_noAmb fun p hp => by
+    simp only [dispatchPtrs, List.mem_map] at hp
+    obtain ⟨_, -, rfl⟩ := hp
+    exact blk_ne_amb _ _ _) (noAmb_replicate _ 0)
+
+theorem specials_noAmb : ∀ q ∈ specials S, ∀ x ∈ q.2, NoAmbByte x := by
+  intro q hq
+  simp only [specials, List.mem_cons, List.mem_nil_iff, or_false] at hq
+  repeat' rcases hq with rfl | hq
+  all_goals first
+    | exact noAmb_pad _ (ints4_noAmb _)
+    | exact noAmb_pad _ (noAmb_fr (blk_ne_amb _ _ _))
+    | exact noAmb_pad _ (noAmb_fr (addr_ne_amb _))
+    | exact dispatchBytes_noAmb S
+
+theorem heapBytes_noAmb (k : Nat) : ∀ x ∈ heapBytes k, NoAmbByte x := by
+  unfold heapBytes
+  split
+  all_goals first
+    | exact intTab_noAmb _ _ _
+    | exact noAmb_pad _ (noAmb_append (noAmb_replicate _ 0) (ints4_noAmb _))
+
+theorem heapBlk_noAmb {sz a : Nat} {bs : List AByte} (h : ∀ x ∈ bs, NoAmbByte x) (i : Nat) :
+    NoAmbByte ((heapBlk sz a bs).contents i) := mkBlk_noAmb h i
+
+theorem stBlk_noAmb {bs : List AByte} (h : ∀ x ∈ bs, NoAmbByte x) (i : Nat) :
+    NoAmbByte ((stBlk bs).contents i) := mkBlk_noAmb h i
+
+theorem tabBlk_noAmb (x : String) (i : Nat) : NoAmbByte ((tabBlk x).contents i) :=
+  mkBlk_noAmb (tabBytes_noAmb x) i
+
+theorem killBlk_noAmb (i : Nat) : NoAmbByte (killBlk.contents i) := mkBlk_noAmb (noAmb_pad _ nil_noAmb) i
+
+/-- **No byte of `mem S` is an ambiguous fragment.** -/
+theorem blocks_noAmb {b : BlockId} {blk : Block} (h : (mem S).blocks b = some blk) (i : Nat) :
+    NoAmbByte (blk.contents i) := by
+  rw [mem_blocks] at h
+  unfold blocks at h
+  split at h
+  · split at h
+    · rw [← Option.some.inj h]; exact heapBlk_noAmb (heapBytes_noAmb _) i
+    · cases h
+  · split at h
+    · rw [← Option.some.inj h]; exact killBlk_noAmb i
+    · split at h
+      · rw [← Option.some.inj h]; exact tabBlk_noAmb _ i
+      · split at h
+        · rename_i hs; rw [← Option.some.inj h]; exact stBlk_noAmb (specials_noAmb S _ (Classical.choose_spec hs).1) i
+        · split at h
+          · rw [← Option.some.inj h]; exact stBlk_noAmb (noAmb_pad _ nil_noAmb) i
+          · cases h
+
+/-- **`mem S` holds no ambiguity.** -/
+theorem mem_amb : AmbFresh (mem S) ∧ AmbAdj (mem S) :=
+  amb_of rfl (fun _ => rfl) rfl fun _ _ h => blocks_noAmb S h
+
 /-! The theorems use only the standard axioms. -/
 
 /-- info: 'LvccNautyProofs.Top.NonVacuous.nautyState' depends on axioms: [propext, Classical.choice, Quot.sound] -/
