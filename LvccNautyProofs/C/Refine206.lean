@@ -3,7 +3,7 @@ Copyright (c) 2026 Lean FRO, LLC.
 Released under the Apache License 2.0.
 -/
 import LvccNautyProofs.C.Refine206B1
-import LvccNautyProofs.Spec.Nautil
+import LvccNautyProofs.C.NextVcg
 import LvccNautyProofs.Spec.Specs
 import LvccNautyProofs.C.CallPre
 import TrackerTheorems.VCG.Examples.CallNest
@@ -20,13 +20,19 @@ import VerifiedCCSpec.C.Libc.Library
 frontend's tree of this condition (`cond_eq`: `rfB.L206`'s condition is
 `c206 p`):
 * `B1` is `b1E p` (`Refine206B1.pv_b1`), after the store `split1 = hint`;
-* the callee is `nextelement` (unit 1), from `NextelementSpec` for every
-  `pos` (`nextAll`), made open by `SilentSpec.open`: the invariant is one of
-  the trace only, `fun c => P c.2`. Its precondition splits into `PA`, the
+* the callee is `nextelement` (unit 1), for every `pos` (`nextOpen`), from
+  WP1's Reach rule of its body, `Vcg.nextR`, with no protected block: the
+  invariant is one of the trace only, `fun c => P c.2`. Its precondition splits
+  into `PA`, the
   arguments with `-1 ≤ pos < n`, and `PM`, `SetBlk ∧ LbTab` (`MemBelow` by
   `memBelow_of_blocks`, `SetBlk.of_blocks`, `LbTab.of_blocks`). Its post
   (`KPost`) keeps the caller's memory (`KeepsOn.of_keeps`) and returns
-  `nextResult`, whose range is the next argument's, `-1 ≤ pos < n`;
+  `nextResult`, whose range is the next argument's, `-1 ≤ pos < n`. WP1's
+  `nextelementOSpec_blk` asks `AllTables` of the call's memory, whose
+  `b < next` for `nauty_kill_request` and `stdout` is not a fact of the
+  blocks below `m₀'.next` (`MemBelow`); once `AllTables` says the constant
+  blocks are alive (v17 item 23), `MemOK.fresh` gives it and `nextOpen` can
+  be that specification;
 * the calls' checks (`CallOK`) come from the link (`NautyLink`), the frame and
   two premises DenseTop also takes: `nextelement`'s function block (`hfn`) and
   that no unit declares it `noreturn` (`hnr`).
@@ -74,10 +80,6 @@ theorem cond_eq (p : Nat → SrcPos) : condOf (rfB.L206 p) = some (c206 p) := by
 section
 variable {L : Linked} (NL : NautyLink L) {E : EnvSpec}
 
-/-- `nextelement`'s link facts, from the link. -/
-theorem nextLink : NextLink L uNautil (NL.blk uNautil "leftbit") :=
-  ⟨NL.target, NL.units _ _ rfl, NL.resolves _ _ _ rfl (.inl (by decide +kernel))⟩
-
 /-- The arguments' part of the precondition: `(active, words n, pos)`, `-1 ≤ pos < n`. -/
 def PA (n : Nat) (ba : BlockId) (vs : List Val) : Prop :=
   ∃ pos : Int, vs = [.ptr (.blk ba 0 .whole), .int (TrackerTheorems.Graphs.words n), .int pos] ∧ -1 ≤ pos ∧ pos < n
@@ -91,24 +93,43 @@ def RN {n : Nat} (s : VSet n) (ba : BlockId) : List Event → List Val → Mem �
     vs = [.ptr (.blk ba 0 .whole), .int (TrackerTheorems.Graphs.words n), .int pos] ∧
     w = .int (nextResult s (if pos < 0 then none else some pos.toNat))
 
-/-- **`NextelementSpec` for every `pos`**, as one silent specification. -/
-theorem nextAll {n : Nat} (hnM : n ≤ TrackerTheorems.NautyCanonIO.nMax) {ws : List (BitVec 64)} {s : VSet n}
-    (hR : Rep n ws s) (ba : BlockId) :
-    VCG.SilentSpec L E uNautil C.nextDecl C.nextBody (fun vs M => PA n ba vs ∧ PM ws ba (NL.blk uNautil "leftbit") M)
-      (fun vs m r M => (∃ pos : Int, vs = [.ptr (.blk ba 0 .whole), .int (TrackerTheorems.Graphs.words n), .int pos] ∧
-        r = .int (nextResult s (if pos < 0 then none else some pos.toNat))) ∧ Keeps m M) := by
-  rintro log Q m stk args hm ⟨⟨pos, rfl, h0, h1⟩, hS, hL⟩ hk
-  have hn : n + 64 < 2 ^ 31 := by unfold TrackerTheorems.NautyCanonIO.nMax at hnM; omega
-  exact nextelementSpec (nextLink NL) n ws s pos ba 0 log Q m stk _ hm ⟨rfl, hR, h0, h1, hn, hS, hL⟩
-    (fun k m₂ a' r hf hu hok hpo => hk k m₂ a' r hf hu hok ⟨⟨pos, rfl, hpo.1⟩, hpo.2⟩)
-
-/-- **The open specification `fix206Next` takes** (`SilentSpec.open`): for a trace invariant. -/
+/-- **The open specification `fix206Next` takes**, for every `pos`: WP1's
+`Vcg.nextR` for a trace invariant, with no protected block. -/
 theorem nextOpen {n : Nat} (hnM : n ≤ TrackerTheorems.NautyCanonIO.nMax) {ws : List (BitVec 64)} {s : VSet n}
     (hR : Rep n ws s) (ba : BlockId) (P : List Event → Prop) (W : State × List Event → Prop) :
     VCG.OpenSpec L E (fun c => P c.2) W uNautil C.nextDecl C.nextBody
-      (fun _ vs M => PA n ba vs ∧ PM ws ba (NL.blk uNautil "leftbit") M) (KPost (RN s ba)) :=
-  ((nextAll NL (E := E) hnM hR ba).open P W).mono (fun _ _ _ h => h)
-    (fun _ _ _ _ _ _ _ ⟨hl, ⟨pos, hv, hr⟩, hk⟩ => ⟨KeepsOn.of_keeps hk, ⟨_, hr⟩, hl, pos, hv, hr⟩)
+      (fun _ vs M => PA n ba vs ∧ PM ws ba (NL.blk uNautil "leftbit") M) (KPost (RN s ba)) := by
+  rintro log Q m stk args - hIe hok ⟨⟨pos, rfl, hp0, hp1⟩, hS, hLB⟩ hk
+  have hlen : ws.length = TrackerTheorems.Graphs.words n := hR.1
+  have hfr : ∀ {c blk}, m.blocks c = some blk → c < m.next := fun h =>
+    Nat.lt_of_not_le fun h' => by rw [hok.fresh _ h'] at h; cases h
+  obtain ⟨⟨blk, hbk, hal, hobj, hsz⟩, hv⟩ := hS
+  obtain ⟨⟨lblk, hlb, hd, hlsz⟩, hlv⟩ := hLB
+  unfold TrackerTheorems.NautyCanonIO.nMax at hnM
+  have hRv := nextelement_value hR pos hp1
+  rw [← C.Vcg.nextC_eq] at hRv
+  have hw1 : 1 ≤ TrackerTheorems.Graphs.words n := by
+    unfold TrackerTheorems.Graphs.words; omega
+  have hw2 : n ≤ 64 * TrackerTheorems.Graphs.words n := by
+    unfold TrackerTheorems.Graphs.words; omega
+  have hw3 : 64 * TrackerTheorems.Graphs.words n < 2 ^ 31 := by
+    unfold TrackerTheorems.Graphs.words; omega
+  change Reach _ _ _ _ (VerifiedCC.Logic.VCG.entryState L uNautil Examples.nextDecl Examples.nextBody m _ stk, log)
+  unfold VerifiedCC.Logic.VCG.entryState
+  rw [next_size, next_names]
+  refine C.Vcg.nextR NL.target (NL.units 1 TrackerTheorems.NautyCanonIO.nautil rfl)
+    (NL.resolves 1 TrackerTheorems.NautyCanonIO.nautil "leftbit" rfl (.inr (.inl (by decide)))) (K := fun _ => False)
+    (fun _ _ _ _ _ _ _ _ h => h) log ws _ pos ba 0 m stk hlen hw1 hw3 hp0
+    (by omega) hok (fun _ h => h.elim)
+    ⟨hfr hbk, ⟨blk, hbk, hal, hobj, by rw [hlen] at hsz; exact hsz⟩, fun i hi => hv i (by rw [hlen]; exact hi)⟩
+    ⟨hfr hlb, ⟨lblk, hlb, hd.1, hd.2.1, by omega⟩, fun j hj => by
+      rw [C.Vcg.lbN_eq, Nat.zero_add]; exact hlv j hj⟩
+    (fun b h => by
+      have h1 : m.blocks (NL.blk 1 "leftbit") = some lblk := hlb
+      rw [h1] at h; cases h; exact hd.2.2.2) ?_ hIe
+  intro k m₂ a' hI' hfn hun hKeeps hok₂
+  rw [hRv] at hI' ⊢
+  exact hk k m₂ a' _ log hI' hfn hun hok₂ ⟨KeepsOn.of_keeps hKeeps, ⟨_, rfl⟩, rfl, pos, rfl, rfl⟩
 
 end
 

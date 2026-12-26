@@ -7,6 +7,7 @@ import LvccNautyProofs.Model.Words
 import TrackerTheorems.VCG.Arrays
 import TrackerTheorems.VCG.Frame
 import TrackerTheorems.VCG.Body
+import LvccNautyProofs.C.DenseBody
 
 /-!
 # naugraph.c:206's `B1`, `ISELEMENT(active,split1)`, as a pure value (WP4, untrusted)
@@ -25,8 +26,7 @@ masks come from `BitTab` (Spec, `AllTables` at unit 2). `h < n` is the caller's
 fact (`hh`), to be discharged at refine's call site: `hint` is a vertex. The
 term `b1E p` is the program's (`rfB.L206`, checked by `b1E_eq`).
 
-`pv_arith'`, `shr6'`, `and63'` restate `DenseBody`'s `pv_arith`, `shr6` and
-`and63`, since that module does not build at this pin.
+The integer facts are `DenseBody`'s `pv_arith`, `shr6` and `and63`.
 -/
 
 namespace LvccNautyProofs.C.Refine206B1
@@ -37,31 +37,6 @@ open VerifiedCC VerifiedCC.C VerifiedCC.Logic VerifiedCC.Logic.VCG LeanCFrontend
 c_body rfB := (fb uNaugraph "refine").body
 
 /-! ## Integer facts -/
-
-theorem pv_arith' {X : Ctx} {m : Mem} {o : ArithOp} {kd : ArithKind} {a b' : Ast.Expr} {t : QualType} {c : ValueCat}
-    {l : SrcPos} {f : Bool} {x y : Int} {sg : Bool} {w : Nat}
-    (ha : pureVal X m a = some x) (hb : pureVal X m b' = some y) (hA : intTy a.ty = true) (hB : intTy b'.ty = true)
-    (hk : arithIntOf kd = some (sg, w)) :
-    pureVal X m (.mk (.arith o kd a b' f) t c l) = intArith o sg w x y := by
-  rcases a with ⟨_, ta, _, _⟩; rcases b' with ⟨_, tb, _, _⟩
-  simp only [Ast.Expr.ty] at hA hB
-  simp [pureVal, Ast.Expr.ty, hA, hB, ha, hb, hk]
-
-theorem shr6' (j : Nat) : intArith .shr true 32 (j : Int) 6 = some ((j / 64 : Nat) : Int) := by
-  simp [intArith]
-
-theorem and63' (j : Nat) : intArith .bitAnd true 32 (j : Int) 63 = some ((j % 64 : Nat) : Int) := by
-  simp only [intArith]
-  congr 1
-  have e1 : BitVec.ofInt 32 (j : Int) = BitVec.ofNat 32 j := by simp [BitVec.ofInt_natCast]
-  have e2 : BitVec.ofInt 32 63 = BitVec.ofNat 32 63 := rfl
-  rw [e1, e2, ite_true]
-  have hn : (BitVec.ofNat 32 j &&& 63#32).toNat = j % 64 := by
-    rw [BitVec.toNat_and, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
-    rw [show (63 : Nat) % 2 ^ 32 = 2 ^ 6 - 1 by decide, Nat.and_two_pow_sub_one_eq_mod, Nat.mod_mod_of_dvd _ (by decide)]
-  rw [BitVec.toInt_eq_toNat_cond, hn]
-  have : 2 * (j % 64) < 2 ^ 32 := by omega
-  simp [this]
 
 /-- **A word and a mask**: `w & bit[v]` is nonzero exactly when `w` has bit `63 - v`. -/
 theorem isel_val (w : BitVec 64) (v : Nat) :
@@ -180,14 +155,14 @@ theorem pv_b1 {heap : Bool} {L : Linked} {m₀ M : Mem} {A : Act} {S : List Scop
     hF.pureVal hls hlays hvs hlo4
   have hpa := hF.ptrVal hla hlaya hva hlop (l₁ := p 157) (l₂ := p 158) (f₁ := false) (f₂ := false)
     (rp := []) (c := .rvalue) (t' := rfB.ty15)
-  have hsh := pv_arith' (o := .shr) (kd := .signed 32) (t := rfB.ty0) (c := .rvalue) (l := p 162) (f := false)
+  have hsh := DenseBody.pv_arith (o := .shr) (kd := .signed 32) (t := rfB.ty0) (c := .rvalue) (l := p 162) (f := false)
     (hi (p 159) (p 160)) (show pureVal ⟨L, A⟩ M (.mk (.intConst 6) rfB.ty0 .rvalue (p 161)) = some 6 from rfl)
     rfl rfl rfl
-  rw [shr6'] at hsh
-  have hand := pv_arith' (o := .bitAnd) (kd := .signed 32) (t := rfB.ty0) (c := .rvalue) (l := p 171) (f := false)
+  rw [DenseBody.shr6] at hsh
+  have hand := DenseBody.pv_arith (o := .bitAnd) (kd := .signed 32) (t := rfB.ty0) (c := .rvalue) (l := p 171) (f := false)
     (hi (p 168) (p 169)) (show pureVal ⟨L, A⟩ M (.mk (.intConst 63) rfB.ty0 .rvalue (p 170)) = some 63 from rfl)
     rfl rfl rfl
-  rw [and63'] at hand
+  rw [DenseBody.and63] at hand
   have hw : h / 64 < ws.length := by rw [hR.1]; exact div_lt_words hh
   have hX := pv_ptrIdx (sb := true) (t := rfB.ty16) (ty := rfB.ty16) (cat' := .rvalue) (l' := p 164) (l'' := p 165)
     (f₁ := false) (f₂ := false) (rp := []) (pt := rfB.ty15) (cat := .rvalue) (l := p 163) hpa
