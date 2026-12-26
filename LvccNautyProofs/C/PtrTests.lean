@@ -33,6 +33,10 @@ The facts are those of the frame's entry memory `m₀` (statics are below
 its `next`, so they read the same in `M`, `blocks_lt`). A member's place is
 `locVal_memberV`/`locVal_memberDeref`'s, its offset the unit's composite
 table's (`nauty` is unit 0 of the link, `NautyLink.units`).
+
+`reach_<line>_of_state` (619, 625, 626, 700, 810, 990, 1009, 1025) take
+the search state `NautyState` at `m₀` in place of the statics' facts
+(`sok_of_state`, `options`).
 -/
 
 namespace LvccNautyProofs.C.PtrTests
@@ -437,6 +441,138 @@ end
 
 /-! ### Axioms -/
 
+/-! ### From the search state
+
+The premises of the callback tests, from `NautyState` at the frame's entry
+memory `m₀`: each static's `SOK` (its resolution and non-volatility are
+the unit's, its block is below `m₀.next` since it has one and `m₀` is
+fresh above `next`, and `writable`, `unshared` give the rest), its `NULL`
+and `getcanon`'s 1 (`options`, v13). The function runs in unit 0
+(`hA`). -/
+
+section
+variable {L : Linked} {E : EnvSpec} {I W Q : State × List Event → Prop} {K : BlockId → Prop} {log : List Event}
+  {m₀ : Mem} {A : Act} {S : List Scope} {M : Mem} {k : Cont} {stk : List Frame}
+  {NS : NautyLink L} {H : Heap} {inf n : Nat} {ctx : Hex.GraphIso.Nauty.Ctx n} {st : Hex.GraphIso.Nauty.Search n}
+
+/-- **A static of nauty.c is `SOK`** under the search state. -/
+theorem sok_of_state {m : Mem} (hst : NautyState NS m H inf ctx st) (hm : Mem.Fresh m) (hA : A.unit = uNauty)
+    {name : String}
+    (hr : name ∈ usedSyms TrackerTheorems.NautyCanonIO.nauty ∨
+      (∃ g ∈ TrackerTheorems.NautyCanonIO.nauty.globals.toList, g.symbol = name ∧ g.status ≠ .declaration) ∨
+      (∃ f ∈ TrackerTheorems.NautyCanonIO.nauty.functions.toList, f.symbol = name ∧ f.body.isSome))
+    (hv : (TrackerTheorems.NautyCanonIO.nauty.globals.toList.find? (·.symbol == name)).any (·.type.quals.volatile) = false)
+    (hmem : NS.blk 0 name ∈ staticBlocks NS) (hex : ∃ blk, m.blocks (NS.blk 0 name) = some blk) :
+    SOK L A TrackerTheorems.NautyCanonIO.nauty m name (NS.blk 0 name) := by
+  obtain ⟨blk, hb⟩ := hex
+  refine ⟨by rw [hA]; exact NS.resolves 0 _ name rfl hr, hv,
+    Nat.lt_of_not_le fun h' => by rw [hm _ h'] at hb; simp at hb, fun blk hb => ?_⟩
+  obtain ⟨h1, h2⟩ := hst.writable _ (List.mem_append_left _ hmem) blk hb
+  exact ⟨h1, h2, hst.unshared _ hmem blk hb⟩
+
+theorem units_of_state (NS : NautyLink L) (hA : A.unit = uNauty) :
+    L.units[A.unit]? = some TrackerTheorems.NautyCanonIO.nauty := by
+  rw [hA]; exact NS.units 0 _ rfl
+
+theorem sok_getcanon {m : Mem} (hst : NautyState NS m H inf ctx st) (hm : Mem.Fresh m) (hA : A.unit = uNauty) :
+    SOK L A TrackerTheorems.NautyCanonIO.nauty m "getcanon" (NS.blk 0 "getcanon") :=
+  sok_of_state hst hm hA (.inr (.inl (by decide))) (by decide) (by simp [staticBlocks])
+    (let ⟨blk, h, _⟩ := hst.options.1.1; ⟨blk, h⟩)
+
+theorem sok_usernodeproc {m : Mem} (hst : NautyState NS m H inf ctx st) (hm : Mem.Fresh m) (hA : A.unit = uNauty) :
+    SOK L A TrackerTheorems.NautyCanonIO.nauty m "usernodeproc" (NS.blk 0 "usernodeproc") :=
+  sok_of_state hst hm hA (.inr (.inl (by decide))) (by decide) (by simp [staticBlocks])
+    (let ⟨blk, h, _⟩ := ptrCellAt_some hst.options.2.2.2.2.2.2.2.1; ⟨blk, h⟩)
+
+theorem sok_userautomproc {m : Mem} (hst : NautyState NS m H inf ctx st) (hm : Mem.Fresh m) (hA : A.unit = uNauty) :
+    SOK L A TrackerTheorems.NautyCanonIO.nauty m "userautomproc" (NS.blk 0 "userautomproc") :=
+  sok_of_state hst hm hA (.inr (.inl (by decide))) (by decide) (by simp [staticBlocks])
+    (let ⟨blk, h, _⟩ := ptrCellAt_some hst.options.2.2.2.2.2.2.2.2.1; ⟨blk, h⟩)
+
+theorem sok_userlevelproc {m : Mem} (hst : NautyState NS m H inf ctx st) (hm : Mem.Fresh m) (hA : A.unit = uNauty) :
+    SOK L A TrackerTheorems.NautyCanonIO.nauty m "userlevelproc" (NS.blk 0 "userlevelproc") :=
+  sok_of_state hst hm hA (.inr (.inl (by decide))) (by decide) (by simp [staticBlocks])
+    (let ⟨blk, h, _⟩ := ptrCellAt_some hst.options.2.2.2.2.2.2.2.2.2.1; ⟨blk, h⟩)
+
+theorem sok_usercanonproc {m : Mem} (hst : NautyState NS m H inf ctx st) (hm : Mem.Fresh m) (hA : A.unit = uNauty) :
+    SOK L A TrackerTheorems.NautyCanonIO.nauty m "usercanonproc" (NS.blk 0 "usercanonproc") :=
+  sok_of_state hst hm hA (.inr (.inl (by decide))) (by decide) (by simp [staticBlocks])
+    (let ⟨blk, h, _⟩ := ptrCellAt_some hst.options.2.2.2.2.2.2.2.2.2.2.1; ⟨blk, h⟩)
+
+/-- `reach_619` from the search state at `m₀`. -/
+theorem reach_619_of_state (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : Fr L m₀ A S M)
+    (hst : NautyState NS m₀ H inf ctx st) (hm : Mem.Fresh m₀) (hA : A.unit = uNauty)
+    (hK : ∀ b, K b → b < m₀.next) (p : Nat → SrcPos) (hI : I (.stmt (fp0.L619_2 p) k A stk M, log))
+    (h : ∀ cs M', Fr L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
+      I (.stmt .null k A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
+    Reach (openLTS L E) I W Q (.stmt (fp0.L619_2 p) k A stk M, log) :=
+  reach_619 hIK hT hF (units_of_state NS hA) (sok_usernodeproc hst hm hA) hst.options.2.2.2.2.2.2.2.1 hK p hI h
+
+/-- `reach_625` from the search state at `m₀`. -/
+theorem reach_625_of_state (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : Fr L m₀ A S M)
+    (hst : NautyState NS m₀ H inf ctx st) (hm : Mem.Fresh m₀) (hA : A.unit = uNauty)
+    (hK : ∀ b, K b → b < m₀.next) (p : Nat → SrcPos) (hI : I (.stmt (fp0.L625_2 p) k A stk M, log))
+    (h : ∀ cs M', Fr L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
+      I (.stmt .null k A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
+    Reach (openLTS L E) I W Q (.stmt (fp0.L625_2 p) k A stk M, log) :=
+  reach_625 hIK hT hF (units_of_state NS hA) (sok_userlevelproc hst hm hA) hst.options.2.2.2.2.2.2.2.2.2.1 hK p hI h
+
+/-- `reach_626` from the search state at `m₀`. -/
+theorem reach_626_of_state (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : Fr L m₀ A S M)
+    (hst : NautyState NS m₀ H inf ctx st) (hm : Mem.Fresh m₀) (hA : A.unit = uNauty)
+    (hK : ∀ b, K b → b < m₀.next) (p : Nat → SrcPos) (hI : I (.stmt (fp0.L626 p) k A stk M, log))
+    (h : ∀ cs M', Fr L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
+      I (.stmt .null k A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
+    Reach (openLTS L E) I W Q (.stmt (fp0.L626 p) k A stk M, log) :=
+  reach_626 hIK hT hF (units_of_state NS hA) (sok_getcanon hst hm hA) hst.options.1 (sok_usercanonproc hst hm hA) hst.options.2.2.2.2.2.2.2.2.2.2.1 hK p hI h
+
+/-- `reach_700` from the search state at `m₀`. -/
+theorem reach_700_of_state (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : Fr L m₀ A S M)
+    (hst : NautyState NS m₀ H inf ctx st) (hm : Mem.Fresh m₀) (hA : A.unit = uNauty)
+    (hK : ∀ b, K b → b < m₀.next) (p : Nat → SrcPos) (hI : I (.stmt (fp0.L700_2 p) k A stk M, log))
+    (h : ∀ cs M', Fr L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
+      I (.stmt .null k A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
+    Reach (openLTS L E) I W Q (.stmt (fp0.L700_2 p) k A stk M, log) :=
+  reach_700 hIK hT hF (units_of_state NS hA) (sok_userlevelproc hst hm hA) hst.options.2.2.2.2.2.2.2.2.2.1 hK p hI h
+
+/-- `reach_810` from the search state at `m₀`. -/
+theorem reach_810_of_state (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : Fr L m₀ A S M)
+    (hst : NautyState NS m₀ H inf ctx st) (hm : Mem.Fresh m₀) (hA : A.unit = uNauty)
+    (hK : ∀ b, K b → b < m₀.next) (p : Nat → SrcPos) (hI : I (.stmt (on0.L810_2 p) k A stk M, log))
+    (h : ∀ cs M', Fr L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
+      I (.stmt .null k A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
+    Reach (openLTS L E) I W Q (.stmt (on0.L810_2 p) k A stk M, log) :=
+  reach_810 hIK hT hF (units_of_state NS hA) (sok_usernodeproc hst hm hA) hst.options.2.2.2.2.2.2.2.1 hK p hI h
+
+/-- `reach_990` from the search state at `m₀`. -/
+theorem reach_990_of_state (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : Fr L m₀ A S M)
+    (hst : NautyState NS m₀ H inf ctx st) (hm : Mem.Fresh m₀) (hA : A.unit = uNauty)
+    (hK : ∀ b, K b → b < m₀.next) (p : Nat → SrcPos) (hI : I (.stmt (pn.L990_2 p) k A stk M, log))
+    (h : ∀ cs M', Fr L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
+      I (.stmt .null k A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
+    Reach (openLTS L E) I W Q (.stmt (pn.L990_2 p) k A stk M, log) :=
+  reach_990 hIK hT hF (units_of_state NS hA) (sok_userautomproc hst hm hA) hst.options.2.2.2.2.2.2.2.2.1 hK p hI h
+
+/-- `reach_1009` from the search state at `m₀`. -/
+theorem reach_1009_of_state (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : Fr L m₀ A S M)
+    (hst : NautyState NS m₀ H inf ctx st) (hm : Mem.Fresh m₀) (hA : A.unit = uNauty)
+    (hK : ∀ b, K b → b < m₀.next) (p : Nat → SrcPos) (hI : I (.stmt (pn.L1009_2 p) k A stk M, log))
+    (h : ∀ cs M', Fr L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
+      I (.stmt .null k A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
+    Reach (openLTS L E) I W Q (.stmt (pn.L1009_2 p) k A stk M, log) :=
+  reach_1009 hIK hT hF (units_of_state NS hA) (sok_userautomproc hst hm hA) hst.options.2.2.2.2.2.2.2.2.1 hK p hI h
+
+/-- `reach_1025` from the search state at `m₀`. -/
+theorem reach_1025_of_state (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : Fr L m₀ A S M)
+    (hst : NautyState NS m₀ H inf ctx st) (hm : Mem.Fresh m₀) (hA : A.unit = uNauty)
+    (hK : ∀ b, K b → b < m₀.next) (p : Nat → SrcPos) (hI : I (.stmt (pn.L1025 p) k A stk M, log))
+    (h : ∀ cs M', Fr L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
+      I (.stmt .null k A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
+    Reach (openLTS L E) I W Q (.stmt (pn.L1025 p) k A stk M, log) :=
+  reach_1025 hIK hT hF (units_of_state NS hA) (sok_getcanon hst hm hA) hst.options.1 (sok_usercanonproc hst hm hA) hst.options.2.2.2.2.2.2.2.2.2.2.1 hK p hI h
+
+end
+
 /-- info: 'LvccNautyProofs.C.PtrTests.reach_265' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms reach_265
@@ -504,5 +640,65 @@ end
 /-- info: 'LvccNautyProofs.C.PtrTests.reach_1025' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms reach_1025
+
+/-- info: 'LvccNautyProofs.C.PtrTests.sok_of_state' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms sok_of_state
+
+/-- info: 'LvccNautyProofs.C.PtrTests.units_of_state' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms units_of_state
+
+/-- info: 'LvccNautyProofs.C.PtrTests.sok_getcanon' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms sok_getcanon
+
+/-- info: 'LvccNautyProofs.C.PtrTests.sok_usernodeproc' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms sok_usernodeproc
+
+/-- info: 'LvccNautyProofs.C.PtrTests.sok_userautomproc' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms sok_userautomproc
+
+/-- info: 'LvccNautyProofs.C.PtrTests.sok_userlevelproc' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms sok_userlevelproc
+
+/-- info: 'LvccNautyProofs.C.PtrTests.sok_usercanonproc' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms sok_usercanonproc
+
+/-- info: 'LvccNautyProofs.C.PtrTests.reach_619_of_state' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms reach_619_of_state
+
+/-- info: 'LvccNautyProofs.C.PtrTests.reach_625_of_state' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms reach_625_of_state
+
+/-- info: 'LvccNautyProofs.C.PtrTests.reach_626_of_state' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms reach_626_of_state
+
+/-- info: 'LvccNautyProofs.C.PtrTests.reach_700_of_state' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms reach_700_of_state
+
+/-- info: 'LvccNautyProofs.C.PtrTests.reach_810_of_state' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms reach_810_of_state
+
+/-- info: 'LvccNautyProofs.C.PtrTests.reach_990_of_state' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms reach_990_of_state
+
+/-- info: 'LvccNautyProofs.C.PtrTests.reach_1009_of_state' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms reach_1009_of_state
+
+/-- info: 'LvccNautyProofs.C.PtrTests.reach_1025_of_state' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms reach_1025_of_state
 
 end LvccNautyProofs.C.PtrTests
