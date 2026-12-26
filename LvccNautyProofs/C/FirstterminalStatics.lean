@@ -41,9 +41,9 @@ theorem reach_ifStatic1 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_lin
     Reach (openLTS L E) I W Q (.stmt (.ite (.mk (.conv .lvalue (.mk (.var (.global s none)) t .lvalue l₁) false false [])
       t .rvalue l₂) th el) k A stk M, log) := by
   refine reach_vcg_iteC hIK hF (x := 1) (condVal_of_pureVal (pv_sok hT hF hu hs hi ht)) hK hI ?_ ?_
-  · intro cs M' hF' hK' _ hI'
+  · intro cs M' hF' _ hK' _ hI'
     exact h _ M' hF' hK' rfl rfl (attrsFrame_addCons m₀ cs) hI'
-  · intro _ _ _ _ hx _
+  · intro _ _ _ _ _ hx _
     exact absurd hx (by decide)
 
 /-- **Two stores of constants into two distinct `int` statics**, as

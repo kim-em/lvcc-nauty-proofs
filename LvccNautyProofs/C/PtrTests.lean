@@ -23,7 +23,7 @@ caller the branch it picks.
   and `dispatch.cleanup` (455, 530), `g == NULL`, `canong == NULL` (463,
   464).
 * One holding a function's block (`pe_nullR`, the block alive, not at
-  address 0 by the frame's placement, `Fr.nonNullB`): `dispatch.check`,
+  address 0 by the frame's placement, `FrB.nonNullB`): `dispatch.check`,
   `dispatch.freedyn` (352, 526), the four `== NULL` tests of 279,
   `dispatch.refine1 && m_arg == 1` (276, a pointer's truth,
   `ptv_blk`), and `options->dispatch == NULL` (265, through `nauty()`'s
@@ -172,9 +172,9 @@ theorem reach_iteV (hIK : VCG.IKeep I K) (hF : Fr L m₀ A S M) {c : Ast.Expr} {
       I (.stmt (if x ≠ 0 then t else e) k A stk M', log) →
       Reach (openLTS L E) I W Q (.stmt (if x ≠ 0 then t else e) k A stk M', log)) :
     Reach (openLTS L E) I W Q (.stmt (.ite c t e) k A stk M, log) :=
-  reach_vcg_iteC hIK hF hv hK hI (fun cs M' hF' hK' hx hI' => by
+  reach_vcg_iteC hIK hF hv hK hI (fun cs M' hF' _ hK' hx hI' => by
       have := h cs M' hF' hK'; simp only [hx, ne_eq, not_false_eq_true, ↓reduceIte] at this; exact this hI')
-    (fun cs M' hF' hK' hx hI' => by
+    (fun cs M' hF' _ hK' hx hI' => by
       have := h cs M' hF' hK'; simp only [hx, ne_eq, not_true_eq_false, ↓reduceIte] at this; exact this hI')
 
 /-- `OPTCALL(usernodeproc)` (nauty.c:619): `usernodeproc` holds `NULL`, so the call is skipped. -/
@@ -339,7 +339,7 @@ theorem reach_352 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (h
     Reach (openLTS L E) I W Q (.stmt (nau.L352_2 p) k A stk M, log) := by
   unfold nau.L352_2 at hI ⊢
   refine reach_iteV hIK hF (x := 1) ?_ hK hI h
-  exact cv_blkNe (pv_staticMember hF hs (by unfold Linked.comps; rw [hu]; rfl) (by unfold Linked.comps; rw [hu]; rfl) (by omega) hL hp rfl (by rw [hT]; rfl) (.inr rfl) (by simp only [volFree, namedObj, Linked.comps, hu]; rfl)) (pv_NULL rfl rfl) (isAlive_blocks (blocks_lt hF hfb) hfa) (Fr.nonNullB hF _ _)
+  exact cv_blkNe (pv_staticMember hF hs (by unfold Linked.comps; rw [hu]; rfl) (by unfold Linked.comps; rw [hu]; rfl) (by omega) hL hp rfl (by rw [hT]; rfl) (.inr rfl) (by simp only [volFree, namedObj, Linked.comps, hu]; rfl)) (pv_NULL rfl rfl) (isAlive_blocks (blocks_lt hF hfb) hfa) (FrB.nonNullB hF _ _)
 
 /-- `OPTCALL(dispatch.freedyn)` (nauty.c:526): the field (offset 56) holds a
 function's block, alive, so the call runs. -/
@@ -353,7 +353,7 @@ theorem reach_526 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (h
     Reach (openLTS L E) I W Q (.stmt (nau.L526_2 p) k A stk M, log) := by
   unfold nau.L526_2 at hI ⊢
   refine reach_iteV hIK hF (x := 1) ?_ hK hI h
-  exact cv_blkNe (pv_staticMember hF hs (by unfold Linked.comps; rw [hu]; rfl) (by unfold Linked.comps; rw [hu]; rfl) (by omega) hL hp rfl (by rw [hT]; rfl) (.inr rfl) (by simp only [volFree, namedObj, Linked.comps, hu]; rfl)) (pv_NULL rfl rfl) (isAlive_blocks (blocks_lt hF hfb) hfa) (Fr.nonNullB hF _ _)
+  exact cv_blkNe (pv_staticMember hF hs (by unfold Linked.comps; rw [hu]; rfl) (by unfold Linked.comps; rw [hu]; rfl) (by omega) hL hp rfl (by rw [hT]; rfl) (.inr rfl) (by simp only [volFree, namedObj, Linked.comps, hu]; rfl)) (pv_NULL rfl rfl) (isAlive_blocks (blocks_lt hF hfb) hfa) (FrB.nonNullB hF _ _)
 
 /-- `if (dispatch.refine == NULL || dispatch.updatecan == NULL ||
 dispatch.targetcell == NULL || dispatch.cheapautom == NULL)` (nauty.c:279-280):
@@ -372,10 +372,10 @@ theorem reach_279 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (h
     Reach (openLTS L E) I W Q (.stmt (nau.L279 p) k A stk M, log) := by
   unfold nau.L279 at hI ⊢
   refine reach_iteV hIK hF (x := 0) ?_ hK hI h
-  exact (cv_logOr (ov_cond ((cv_logOr (ov_cond ((cv_logOr (ov_cond (cv_blkEq (pv_staticMember hF hs (by unfold Linked.comps; rw [hu]; rfl) (by unfold Linked.comps; rw [hu]; rfl) (by omega) hL hp₁ rfl (by rw [hT]; rfl) (.inr rfl) (by simp only [volFree, namedObj, Linked.comps, hu]; rfl)) (pv_NULL rfl rfl) (isAlive_blocks (blocks_lt hF hb₁) ha₁) (Fr.nonNullB hF _ _)))
-    (ov_cond (cv_blkEq (pv_staticMember hF hs (by unfold Linked.comps; rw [hu]; rfl) (by unfold Linked.comps; rw [hu]; rfl) (by omega) hL hp₂ rfl (by rw [hT]; rfl) (.inr rfl) (by simp only [volFree, namedObj, Linked.comps, hu]; rfl)) (pv_NULL rfl rfl) (isAlive_blocks (blocks_lt hF hb₂) ha₂) (Fr.nonNullB hF _ _)))).trans rfl))
-    (ov_cond (cv_blkEq (pv_staticMember hF hs (by unfold Linked.comps; rw [hu]; rfl) (by unfold Linked.comps; rw [hu]; rfl) (by omega) hL hp₃ rfl (by rw [hT]; rfl) (.inr rfl) (by simp only [volFree, namedObj, Linked.comps, hu]; rfl)) (pv_NULL rfl rfl) (isAlive_blocks (blocks_lt hF hb₃) ha₃) (Fr.nonNullB hF _ _)))).trans rfl))
-    (ov_cond (cv_blkEq (pv_staticMember hF hs (by unfold Linked.comps; rw [hu]; rfl) (by unfold Linked.comps; rw [hu]; rfl) (by omega) hL hp₄ rfl (by rw [hT]; rfl) (.inr rfl) (by simp only [volFree, namedObj, Linked.comps, hu]; rfl)) (pv_NULL rfl rfl) (isAlive_blocks (blocks_lt hF hb₄) ha₄) (Fr.nonNullB hF _ _)))).trans rfl
+  exact (cv_logOr (ov_cond ((cv_logOr (ov_cond ((cv_logOr (ov_cond (cv_blkEq (pv_staticMember hF hs (by unfold Linked.comps; rw [hu]; rfl) (by unfold Linked.comps; rw [hu]; rfl) (by omega) hL hp₁ rfl (by rw [hT]; rfl) (.inr rfl) (by simp only [volFree, namedObj, Linked.comps, hu]; rfl)) (pv_NULL rfl rfl) (isAlive_blocks (blocks_lt hF hb₁) ha₁) (FrB.nonNullB hF _ _)))
+    (ov_cond (cv_blkEq (pv_staticMember hF hs (by unfold Linked.comps; rw [hu]; rfl) (by unfold Linked.comps; rw [hu]; rfl) (by omega) hL hp₂ rfl (by rw [hT]; rfl) (.inr rfl) (by simp only [volFree, namedObj, Linked.comps, hu]; rfl)) (pv_NULL rfl rfl) (isAlive_blocks (blocks_lt hF hb₂) ha₂) (FrB.nonNullB hF _ _)))).trans rfl))
+    (ov_cond (cv_blkEq (pv_staticMember hF hs (by unfold Linked.comps; rw [hu]; rfl) (by unfold Linked.comps; rw [hu]; rfl) (by omega) hL hp₃ rfl (by rw [hT]; rfl) (.inr rfl) (by simp only [volFree, namedObj, Linked.comps, hu]; rfl)) (pv_NULL rfl rfl) (isAlive_blocks (blocks_lt hF hb₃) ha₃) (FrB.nonNullB hF _ _)))).trans rfl))
+    (ov_cond (cv_blkEq (pv_staticMember hF hs (by unfold Linked.comps; rw [hu]; rfl) (by unfold Linked.comps; rw [hu]; rfl) (by omega) hL hp₄ rfl (by rw [hT]; rfl) (.inr rfl) (by simp only [volFree, namedObj, Linked.comps, hu]; rfl)) (pv_NULL rfl rfl) (isAlive_blocks (blocks_lt hF hb₄) ha₄) (FrB.nonNullB hF _ _)))).trans rfl
 
 /-- `else if (dispatch.refine1 && m_arg == 1)` (nauty.c:276): `refine1`'s
 field (offset 32) holds a live function's block, so the test is `m_arg == 1`
@@ -426,7 +426,7 @@ theorem reach_265 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (h
       I (.stmt (nau.L272 p) k A stk M', log) → Reach (openLTS L E) I W Q (.stmt (nau.L272 p) k A stk M', log)) :
     Reach (openLTS L E) I W Q (.stmt (nau.L265 p) k A stk M, log) := by
   have he := blocks_lt hF hob
-  have hpo := Fr.ptrVal_at (l₁ := p 0) (l₂ := p 1) (f₁ := false) (f₂ := false) (rp := []) (c := .rvalue)
+  have hpo := FrB.ptrVal_at (l₁ := p 0) (l₂ := p 1) (f₁ := false) (f₂ := false) (rp := []) (c := .rvalue)
     (t' := nau.ty0) hF hl hlo hc
   have hL' : LiveObj M ob 128 := by
     obtain ⟨blk, hb, h1, h2, h3⟩ := hL; exact ⟨blk, he.trans hb, h1, h2, h3⟩
@@ -435,7 +435,7 @@ theorem reach_265 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (h
   refine reach_iteV hIK hF (x := 0) ?_ hK hI h
   exact cv_blkEq (pv_derefMember hpo (by unfold Linked.comps; rw [hu]; rfl) (by unfold Linked.comps; rw [hu]; rfl)
     (by omega) hL' hp' rfl (by rw [hT]; rfl) (.inl rfl) (by simp [volFree, namedObj, ptrObj, pendAcc, Linked.comps, hu]))
-    (pv_NULL rfl rfl) (isAlive_blocks (blocks_lt hF hdb) hda) (Fr.nonNullB hF _ _)
+    (pv_NULL rfl rfl) (isAlive_blocks (blocks_lt hF hdb) hda) (FrB.nonNullB hF _ _)
 
 end
 
