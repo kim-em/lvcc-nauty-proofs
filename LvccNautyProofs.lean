@@ -16,6 +16,7 @@ import LvccNautyProofs.C.StateFrame
 import LvccNautyProofs.C.RecoverTail
 import LvccNautyProofs.C.RecoverLoop
 import LvccNautyProofs.C.FirstterminalStatics
+import LvccNautyProofs.C.NautyEntry
 import LvccNautyProofs.Model.Arrays
 import LvccNautyProofs.Spec.Template
 import LvccNautyProofs.Spec.Mem
