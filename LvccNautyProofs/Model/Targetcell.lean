@@ -83,6 +83,48 @@ theorem targetcell_deep {n : Nat} (ctx : Ctx n) (lab ptn : Array Nat) (level tcL
   simp only [hh, hl, ↓reduceIte]
   exact targetcell_scan hs hin hlo hst
 
+/-- `targetcell` with the hint taken. -/
+theorem targetcell_hint {n : Nat} (ctx : Ctx n) (lab ptn : Array Nat) (level tcLevel : Nat) (hint : Int)
+    (hh : hint ≥ 0 ∧ ptn[hint.toNat]! > level ∧ (hint == 0 ∨ ptn[hint.toNat - 1]! ≤ level)) :
+    targetcell ctx lab ptn level tcLevel hint = hint.toNat := by
+  unfold targetcell; rw [if_pos hh]
+
+/-- `targetcell` up to `tc_level`, with the hint not taken. -/
+theorem targetcell_best {n : Nat} (ctx : Ctx n) (lab ptn : Array Nat) (level tcLevel : Nat) (hint : Int)
+    (hh : ¬ (hint ≥ 0 ∧ ptn[hint.toNat]! > level ∧ (hint == 0 ∨ ptn[hint.toNat - 1]! ≤ level)))
+    (hl : level ≤ tcLevel) : targetcell ctx lab ptn level tcLevel hint = bestcell ctx lab ptn level := by
+  unfold targetcell; simp only [hh, hl, ↓reduceIte]
+
+/-- **The hint test** as the C computes it on the cells `cp` representing `ptn`. -/
+theorem hint_cond_iff {inf : Nat} {cp : List Int} {ptn : Array Nat} {level : Nat} {hint : Int}
+    (hpa : PtnArr inf cp ptn) (hl : level < inf) (hli : (level : Int) < nautyInfinity) (h1 : -1 ≤ hint)
+    (h2 : hint < ptn.size) :
+    (0 ≤ hint ∧ (level : Int) < cp[hint.toNat]?.getD 0 ∧
+        ¬ (if hint = 0 then (1 : Int) else if (level : Int) < cp[hint.toNat - 1]?.getD 0 then 0 else 1) = 0) ↔
+      (hint ≥ 0 ∧ ptn[hint.toNat]! > level ∧ (hint == 0 ∨ ptn[hint.toNat - 1]! ≤ level)) := by
+  by_cases h0 : 0 ≤ hint
+  · have hi : hint.toNat < ptn.size := by omega
+    have g1 := hpa.gt_iff hl hli hi
+    rw [List.getD_eq_getElem?_getD] at g1
+    rw [g1]
+    by_cases hz : hint = 0
+    · simp [hz]
+    · have hi' : hint.toNat - 1 < ptn.size := by omega
+      have g2 := hpa.gt_iff hl hli hi'
+      rw [List.getD_eq_getElem?_getD] at g2
+      simp only [hz, ↓reduceIte, g2, beq_iff_eq, false_or]
+      constructor
+      · rintro ⟨-, ha, hb⟩
+        refine ⟨h0, ha, ?_⟩
+        by_cases hc : level < ptn[hint.toNat - 1]!
+        · simp [hc] at hb
+        · omega
+      · rintro ⟨-, ha, hb⟩
+        refine ⟨h0, ha, ?_⟩
+        have hc : ¬ level < ptn[hint.toNat - 1]! := by omega
+        simp [hc]
+  · simp [h0]
+
 /-- info: 'LvccNautyProofs.targetcell_deep' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms targetcell_deep
 
