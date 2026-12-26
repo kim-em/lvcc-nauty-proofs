@@ -16,8 +16,10 @@ over `PtrTo`, which waits for `permset_open` over `PtrTo`):
 
 * `psPre_of_spec`: `PermsetSpec`'s precondition, the link `S` and `IFits`'s
   bound of the protected blocks give `PsPre`, with `set1`'s words `ws`
-  representing `s` and `perm`'s entries `perm.toList`.
-* `setAt_of_model`: the model's words in `set2`'s block are a `SetAt` of
+  representing `s` and `perm`'s entries `perm.toList`; v16's offsets
+  `o1`, `o2` at 0, as `permset_open` takes them until its offset form.
+* `setAt_of_model_at` (any offset `o2`, v16), `setAt_of_model` (offset 0):
+  the model's words in `set2`'s block are a `SetAt` of
   `permImage s perm`.
 * `iv_mw`: the argument `iv (mw n)` is `permset_open`'s `.int (words n)`.
 
@@ -80,16 +82,20 @@ theorem bt_mem {L : Linked} (S : NautyLink L) : S.blk 1 "bit" ∈ constBlocks S 
   exact .inl ⟨1, by decide, _, .inl rfl, rfl⟩
 
 /-- **`PermsetSpec`'s precondition gives `permset_open`'s** (but for the
-arguments): `set1`'s words `ws` represent `s`, `perm`'s entries are
-`perm.toList`. -/
+arguments), at the offsets `o1 = o2 = 0` that `permset_open` takes until
+its offset form lands: `set1`'s words `ws` represent `s`, `perm`'s entries
+are `perm.toList`. -/
 theorem psPre_of_spec {L : Linked} (S : NautyLink L) {K : BlockId → Prop} (hKc : ∀ b, K b → b ∈ constBlocks S)
     {m : Mem} {n : Nat} {s : VSet n} {perm : Array Nat} {b1 b2 bp : BlockId}
-    (hT : AllTables S m) (hn : n ≤ TrackerTheorems.NautyCanonIO.nMax) (hs : SetAt m n b1 0 s)
+    {o1 o2 : Nat} (ho1 : o1 = 0) (ho2 : o2 = 0)
+    (hT : AllTables S m) (hn : n ≤ TrackerTheorems.NautyCanonIO.nMax) (hs : SetAt m n b1 o1 s)
     (hp : NatsAt m bp 0 perm) (hsz : perm.size = n) (hlt : ∀ i (_h : i < n), perm[i]! < n)
-    (hl2 : Spec.LiveAt m b2 (8 * TrackerTheorems.Graphs.words n) 8) (hW : Writes S m [b2])
+    (hl2 : Spec.LiveAt m b2 (o2 + 8 * TrackerTheorems.Graphs.words n) 8) (hW : Writes S m [b2])
     (h1 : b2 ≠ b1) (hbp : b2 ≠ bp) :
     ∃ ws, Rep n ws s ∧
       PsPre L 1 K m n ws perm.toList b1 b2 bp (S.blk 1 "leftbit") (S.blk 1 "bit") (constBlocks S) := by
+  subst ho1 ho2
+  rw [Nat.zero_add] at hl2
   obtain ⟨ws, hws, hrep⟩ := hs
   obtain ⟨cs, hcs, harr⟩ := hp
   obtain ⟨hbt, hlb, -⟩ := hT.1 1 (by decide)
@@ -129,11 +135,12 @@ theorem psPre_of_spec {L : Linked} (S : NautyLink L) {K : BlockId → Prop} (hKc
 /-- **The model's words are the image's `SetAt`**: in `set2`'s block,
 `permsetModel` of `set1`'s words `ws` (representing `s`) and `perm`'s
 entries is a set of `words n` words representing `permImage s perm`. -/
-theorem setAt_of_model {M : Mem} {n : Nat} {b2 : BlockId} {ws : List (BitVec 64)} {s : VSet n} {perm : Array Nat}
+theorem setAt_of_model_at {M : Mem} {n : Nat} {b2 : BlockId} {o2 : Nat} {ws : List (BitVec 64)} {s : VSet n}
+    {perm : Array Nat}
     (hrep : Rep n ws s) (hsz : perm.size = n) (hlt : ∀ i (_h : i < n), perm[i]! < n)
-    (hC : VerifiedCC.Logic.VCG.CellsAt M b2 0 8 false
+    (hC : VerifiedCC.Logic.VCG.CellsAt M b2 o2 8 false
       ((permsetModel n (TrackerTheorems.Graphs.words n) (ws.map BitVec.toNat) perm.toList).map Int.ofNat)) :
-    SetAt M n b2 0 (permImage s perm) := by
+    SetAt M n b2 o2 (permImage s perm) := by
   obtain ⟨cs, hcs⟩ : ∃ cs, cs = permsetModel n (TrackerTheorems.Graphs.words n) (ws.map BitVec.toNat) perm.toList :=
     ⟨_, rfl⟩
   rw [← hcs] at hC
@@ -143,7 +150,7 @@ theorem setAt_of_model {M : Mem} {n : Nat} {b2 : BlockId} {ws : List (BitVec 64)
       simp only [List.map_map]
       refine List.map_congr_left fun c hc => ?_
       simp [Nat.mod_eq_of_lt (hclt c hc)]
-    show Spec.CellsAt M b2 0 8 false _
+    show Spec.CellsAt M b2 o2 8 false _
     rw [e]; exact cellsAt_conv' hC
   · simp [hcs, model_length]
   · have hw : wmem (cs.map (BitVec.ofNat 64)) v = sMem cs v := by
@@ -177,11 +184,22 @@ theorem setAt_of_model {M : Mem} {n : Nat} {b2 : BlockId} {ws : List (BitVec 64)
       have hge : cs.length ≤ v / 64 := by rw [hl]; omega
       simp [sMem, List.getD_eq_getElem?_getD, List.getElem?_eq_none hge, VerifiedCC.Logic.VCG.Examples.wBit, hvn]
 
+/-- `setAt_of_model_at` at offset 0 (`permset_open`'s `set2`). -/
+theorem setAt_of_model {M : Mem} {n : Nat} {b2 : BlockId} {ws : List (BitVec 64)} {s : VSet n} {perm : Array Nat}
+    (hrep : Rep n ws s) (hsz : perm.size = n) (hlt : ∀ i (_h : i < n), perm[i]! < n)
+    (hC : VerifiedCC.Logic.VCG.CellsAt M b2 0 8 false
+      ((permsetModel n (TrackerTheorems.Graphs.words n) (ws.map BitVec.toNat) perm.toList).map Int.ofNat)) :
+    SetAt M n b2 0 (permImage s perm) :=
+  setAt_of_model_at hrep hsz hlt hC
+
 /-- `PermsetSpec`'s `m` argument is `permset_open`'s. -/
 theorem iv_mw (n : Nat) : iv (mw n) = .int (TrackerTheorems.Graphs.words n) := rfl
 
 /-- info: 'LvccNautyProofs.C.PermsetWrap.psPre_of_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms psPre_of_spec
+
+/-- info: 'LvccNautyProofs.C.PermsetWrap.setAt_of_model_at' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms setAt_of_model_at
 
 /-- info: 'LvccNautyProofs.C.PermsetWrap.setAt_of_model' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms setAt_of_model
