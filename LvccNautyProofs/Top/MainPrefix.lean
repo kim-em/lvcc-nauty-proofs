@@ -3,6 +3,7 @@ Copyright (c) 2026 Lean FRO, LLC.
 Released under the Apache License 2.0.
 -/
 import LvccNautyProofs.Top.StartClosed
+import TrackerTheorems.Logic.Observed
 
 /-!
 # `main`'s prefix, from startup to the `densenauty` call (WP5, O1)
@@ -13,7 +14,10 @@ import LvccNautyProofs.Top.StartClosed
 `Bs` is canonio's `options` or born after startup, `next` has not gone
 down, `M` is `MemOK` (the VCG's invariant), and `options` is writable.
 
-`PrefixOK.start` holds at the placed startup memory (`memOK_start`). Each
+`PrefixOK.init` holds at the startup memory itself (`memOK_init`: its
+placement is `InitMem.placed` and it records no comparison, as `Top.Full`
+discharges `memOK_start`'s `hcs` and `hpl`), and `PrefixOK.start` at a
+placed one. Each
 kind of step of the prefix keeps it, and each missing rule of `main`'s
 body has to reduce its step to one of these:
 
@@ -28,8 +32,9 @@ body has to reduce its step to one of these:
   struct local's bytes) or to `options` (`options.getcanon = TRUE`,
   canonio.c:79): `MemOK` by `memOK_setMem_ints`, since integer bytes store
   no pointer.
-* `PrefixOK.same`: a step that changes no block (a test, as canonio.c:70's
-  `if (!g || …)`, whose observations add constraints only, `addCons`).
+* `PrefixOK.observed`: a test's observations (canonio.c:70's
+  `if (!g || …)`: `Observed`, constraints added, `MemOK.observed`);
+  `PrefixOK.same`: any other step that changes no block.
 
 `densenauty_startPre`: at the call, the `densenauty` precondition's
 startup parts: `AllTables`, `StartStatics`, `MemOK`, `Writes` of
@@ -199,6 +204,26 @@ theorem PrefixOK.same (hm : InitMem L m₀) {M M' : Mem} {Bs : List BlockId} (h 
   h.step hm hok (Nat.le_of_eq hn.symm) (fun b _ _ => by rw [hb]) (fun _ h => by cases h)
     (fun blk hg => h.opts blk (by rw [← hb]; exact hg))
 
+/-- **A test's observations** (`Observed`: constraints added, as the
+condition rules leave, canonio.c:70), `MemOK` by `MemOK.observed`. -/
+theorem PrefixOK.observed (hm : InitMem L m₀) {M M' : Mem} {Bs : List BlockId} (h : PrefixOK S m₀ M Bs)
+    (ho : Observed M M') : PrefixOK S m₀ M' (Bs ++ [] ++ List.range' M.next (M'.next - M.next)) := by
+  have hok := h.ok.observed ho
+  obtain ⟨cs, rfl, -⟩ := ho
+  exact h.same hm hok rfl rfl
+
+/-- **`MemOK` at the startup memory itself**: its recorded comparisons are
+none (`InitMem.constraints`) and it has a placement (`InitMem.placed`), as
+`Top.Full`'s `c_run` gives `memOK_start`. -/
+theorem memOK_init (hU : L.units = General.units) (hm : InitMem L m₀) (hL : L.loaderObjs = []) : MemOK m₀ :=
+  memOK_start hU hm hL (cs := m₀.constraints) (fun c hc => by rw [hm.constraints] at hc; cases hc) hm.placed
+
+/-- **At the startup memory**, with no placement premise. -/
+theorem PrefixOK.init (hU : L.units = General.units) (hm : InitMem L m₀) (hL : L.loaderObjs = []) :
+    PrefixOK S m₀ m₀ [] :=
+  ⟨fun _ _ => rfl, (fun _ h => by cases h), Nat.le_refl _, memOK_init hU hm hL,
+    fun blk hg => opts_writable_start S hU hm blk hg⟩
+
 theorem optsBlk_lt (hm : InitMem L m₀) {M : Mem} {Bs : List BlockId} (h : PrefixOK S m₀ M Bs) :
     optsBlk S < M.next :=
   Nat.lt_of_lt_of_le (kept_lt_next S hm _ List.mem_cons_self) h.next
@@ -288,6 +313,12 @@ theorem densenauty_startPre (hU : L.units = General.units) {m₀ M : Mem} (hm : 
 
 /-- info: 'LvccNautyProofs.Top.PrefixOK.store' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms PrefixOK.store
+
+/-- info: 'LvccNautyProofs.Top.PrefixOK.init' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms PrefixOK.init
+
+/-- info: 'LvccNautyProofs.Top.PrefixOK.observed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms PrefixOK.observed
 
 /-- info: 'LvccNautyProofs.Top.memOK_setMem_ints' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms memOK_setMem_ints
