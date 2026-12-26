@@ -31,6 +31,7 @@ import LvccNautyProofs.C.RecoverLoop
 import LvccNautyProofs.C.PtrTests
 import LvccNautyProofs.C.WorkspaceFacts
 import LvccNautyProofs.C.NautyLocals
+import LvccNautyProofs.C.EntryCall
 import LvccNautyProofs.C.FirstterminalStatics
 import LvccNautyProofs.C.NautyEntry
 import LvccNautyProofs.C.NautyEntryStores
