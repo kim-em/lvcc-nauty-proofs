@@ -21,12 +21,13 @@ A regression guard for the `NautyState`-level search specifications
   `recover`'s interim premises (its literal `ptn` argument, the heap and
   the statics below `next`).
 
-So `RecoverSpec`'s and `FirstterminalSpec`'s preconditions hold of it
-(`recoverPre`, `firstterminalPre`), and `NodeSpec true`'s at level 1 given
+So `RecoverSpec`'s precondition holds of it (`recoverPre`), and `NodeSpec true`'s at level 1 given
 its search-level part, which says nothing of memory (`nodePre_first`). That
 part holds of the same `st` (`nodeHex_root`, from HexGraphIso's
 `initial_firstPre` and `node_noFuel`), so `NodeSpec true`'s whole
 precondition holds at the root, one cell, node fuel `nV + 2` (`nodePre_root`).
+`FirstterminalSpec`'s, at level 1, and the off-path ones are in
+`NonVacuousOff`.
 -/
 
 namespace LvccNautyProofs.Top.NonVacuousSearch
@@ -379,28 +380,6 @@ theorem recoverPre (level : Nat) (hl : level ≤ nV) :
   ⟨memOK S, rfl, heap_lt S, static_lt_next S, allTables S, ⟨argIs_pb _ _, rfl, trivial⟩, by decide, rfl, hl,
     by decide, nautyState S, heapApart S⟩
 
-/-- **`FirstterminalSpec`'s precondition holds** at level 0 (the root's
-`Defined`, `H.dfn = {}`, holds the codes from index 1 = `level + 1`), the
-scratch arrays unallocated.
-
-INTERIM: nauty never calls `firstterminal` at level 0. The witness at a
-level `≥ 1` (with `firsttc` filled) comes from the off-path memory of row
-search-state-witness-offpath, which replaces this one. -/
-theorem firstterminalPre :
-    let args := [pb (H S).lab, iv 0]
-    MemOK (mem S) ∧
-      (AllTables S (mem S) ∧
-        (AllTables S (mem S) ∧ ArgsAre (mem S) args [pb (H S).lab, iv 0] ∧ nV ≤ nMax ∧ inf = nV + 2 ∧ 0 ≤ nV ∧
-          st.lab.size = nV ∧ st.firstlab.size = nV ∧ st.canonlab.size = nV ∧ st.firstcode.size = nV + 2 ∧
-          st.canoncode.size = nV + 2 ∧ nV < st.firsttc.size ∧
-          (H S).dfn.leaf = false ∧ (H S).dfn.firstcode = 0 + 1 ∧ (H S).dfn.firsttc = 0 + 1 ∧ (H S).dfn.mults = 0 ∧
-          NautyState S (mem S) (H S) inf ctx st ∧ HeapApart S (H S) ∧ DynApart S nV Dyns.none (H S)) ∧
-        DynsAt S (mem S) nV Dyns.none ∧ DynsReady nV Dyns.none ∧ Writes S (mem S) (dynBlocks S nV Dyns.none)) :=
-  ⟨memOK S, allTables S, ⟨allTables S, ⟨argIs_pb _ _, rfl, trivial⟩, by decide, rfl, Nat.zero_le _,
-    by simp [st, initial], by simp [st, initial], by simp [st, initial], by simp [st, initial],
-    by simp [st, initial], by simp [st, initial], rfl, rfl, rfl, rfl, nautyState S, heapApart S, dynApart S⟩,
-    dynsAt S, dynsReady, writes_dyn S⟩
-
 /-- **The memory half of `NodeSpec true`'s precondition at level 1**: what
 it asks of the memory and the arguments, the scratch arrays unallocated. -/
 def NodeMem (numcells : Nat) : Prop :=
@@ -494,8 +473,6 @@ theorem nodePre_root :
 #guard_msgs in #print axioms memOK
 /-- info: 'LvccNautyProofs.Top.NonVacuousSearch.recoverPre' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms recoverPre
-/-- info: 'LvccNautyProofs.Top.NonVacuousSearch.firstterminalPre' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms firstterminalPre
 /-- info: 'LvccNautyProofs.Top.NonVacuousSearch.nodePre_first' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms nodePre_first
 /-- info: 'LvccNautyProofs.Top.NonVacuousSearch.nodePre_root' depends on axioms: [propext, Classical.choice, Quot.sound] -/

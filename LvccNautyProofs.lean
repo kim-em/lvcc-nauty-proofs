@@ -109,6 +109,10 @@ import LvccNautyProofs.Top.MainPrefix
 import LvccNautyProofs.Top.MainInternal
 import LvccNautyProofs.Top.NonVacuous
 import LvccNautyProofs.Top.NonVacuousSearch
+import LvccNautyProofs.Top.NonVacuousGen
+import LvccNautyProofs.Top.NonVacuousSmall
+import LvccNautyProofs.Top.NonVacuousPath
+import LvccNautyProofs.Top.NonVacuousOff
 import LvccNautyProofs.Top.NonVacuousDense
 import LvccNautyProofs.Top.NoEmptyLive
 import LvccNautyProofs.Top.SimEntry
