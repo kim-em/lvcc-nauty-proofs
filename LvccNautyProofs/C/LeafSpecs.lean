@@ -4,9 +4,12 @@ Released under the Apache License 2.0.
 -/
 import LvccNautyProofs.C.BreakoutBody
 import LvccNautyProofs.C.LongpruneBody
+import LvccNautyProofs.C.CheapBody
+import LvccNautyProofs.C.OrbjoinBody
+import LvccNautyProofs.C.FmptnBody
 
 /-!
-# `breakout`, `shortprune`, `longprune` meet their `OSpec`s, on literal arguments
+# nautil.c's and naugraph.c's leaves meet their `OSpec`s, on literal arguments
 
 Each wrapper is the Spec's Pre and Post with one more Pre conjunct, the
 arguments exactly the templates (`args = [pb b, …]`), as
@@ -21,6 +24,14 @@ step, through `reach_ofView`.
   conjunct proposed for an empty store, a premise here until v17).
 * `breakoutOSpec_blk`: `BreakoutSpec`; `lab` by `IntArr.eq_cl`, `ptn` by
   `PtnArr.set`, the result by `breakout_eq`.
+* `cheapautomOSpec_blk`: `CheapautomSpec`; the C test on `ptn` by `PtnArr.cmp`.
+* `orbjoinOSpec_blk`: `OrbjoinSpec`, under the body's named premise
+  `IteAsgLtRule`.
+* `fmptnOSpec_blk`: `FmptnSpec` with `8 ∣ ofix ∧ 8 ∣ omcr` (the v17 conjunct
+  proposed), under the body's named premise `IteIdxRule`.
+
+`cheapBody` and `orbjoinBody` return a value: their continuations now carry
+the activation's unit (`a'.unit = u`), as `OpenSpec`'s does.
 
 Built on scratch pin lvcc `0f1fbdea`.
 -/
@@ -218,5 +229,193 @@ theorem breakoutOSpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : St
 
 /-- info: 'LvccNautyProofs.Spec.breakoutOSpec_blk' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms breakoutOSpec_blk
+
+/-- A C `ptn`'s cell against a level below `inf`: the C test `level < ptn[j]`
+is Hex's (an entry at least `inf` is `NAUTY_INFINITY`, above every level). -/
+theorem PtnArr.cmp {inf : Nat} {cs : List Int} {a : Array Nat} (h : PtnArr inf cs a) {level : Nat}
+    (hl : level < inf) (hl2 : (level : Int) < nautyInfinity) {j : Nat} (hj : j < a.size) :
+    ((level : Int) < cs.getD j 0 ↔ level < a[j]!) := by
+  have e : a[j]! = a[j] := by simp [hj]
+  rw [List.getD_eq_getElem?_getD, h.2 j hj, Option.getD_some, e]
+  simp only [nautyInfinity] at hl2 ⊢
+  split <;> omega
+
+theorem cheap_size : (fb uNaugraph "cheapautom").params.size = 4 := by decide
+
+/-- **`cheapautom` meets its `OSpec` on literal arguments**: `CheapautomSpec`'s
+Pre and Post, the arguments exactly the templates. -/
+theorem cheapautomOSpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : State × List Event → Prop}
+    (hI : IFits S I) (n inf : Nat) (ptn : Array Nat) (level : Nat) (bpt : BlockId) :
+    OSpec (L := L) E I W uNaugraph (fd uNaugraph "cheapautom") (fb uNaugraph "cheapautom")
+      (fun args m => args = [pb bpt, iv level, iv 0, iv n] ∧ AllTables S m ∧
+        ArgsAre m args [pb bpt, iv level, iv 0, iv n] ∧ n ≤ nMax ∧ PtnAt m inf bpt 0 ptn ∧ level < inf ∧
+        inf ≤ n + 2 ∧ PtnClosed n ptn level)
+      (fun _ m r M => r = iv (ofBool (cheapautom ptn level n)) ∧ ChangesOnly m M []) := by
+  obtain ⟨Kp, hIK, hKc, -⟩ := hI
+  rintro log Q m stk args - hIe hok ⟨rfl, hAT, -, hn, ⟨cp, hpC, hpa⟩, hlev, hinf, hPC⟩ hk
+  have hfr : Mem.Fresh m := hok.fresh
+  have hlt : ∀ {c blk}, m.blocks c = some blk → c < m.next := fun h =>
+    Nat.lt_of_not_le fun h' => by rw [hfr _ h'] at h; cases h
+  obtain ⟨blkp, hbkp, -⟩ := hpC.1
+  unfold nMax at hn
+  have hlen : cp.length = n := by rw [hpa.1, hPC.1]
+  have hAr := VerifiedCC.Logic.VCG.CellsAt.intsAt hpC (hlt hbkp)
+  rw [hlen] at hAr
+  unfold VerifiedCC.Logic.VCG.entryState at hIe ⊢
+  rw [cheap_size, C.Cheap.cheap_names] at hIe ⊢
+  refine reach_vcg_entry (xs := ["ptn", "level", "digraph", "n"]) (ls := [.ptr, .int 4 true 4, .int 4 true 4, .int 4 true 4])
+    hok rfl rfl (by decide) ?hp hIe (fun M' hF hI' => ?_)
+  case hp =>
+    have hT : L.target = .x86_64_linux := S.target
+    refine ParamsOK.consPtr ?p1 ?v1 (ParamsOK.consInt ?p2 ?x2 ?v2 (ParamsOK.consInt ?p3 ?x3 ?v3
+      (ParamsOK.consInt ?p4 ?x4 ?v4 ParamsOK.nil')))
+    case x2 => show Fits true 4 ((level : Nat) : Int); simp only [Fits, ↓reduceIte]; omega
+    case x3 => show Fits true 4 (0 : Int); simp only [Fits, ↓reduceIte]; omega
+    case x4 => show Fits true 4 ((n : Nat) : Int); simp only [Fits, ↓reduceIte]; omega
+    all_goals c_side
+  obtain ⟨p, hp⟩ := C.Cheap.cheapB.eq
+  rw [hp] at hI' ⊢
+  have hMn : m.next + 4 ≤ M'.next := by
+    have := hF.base.slot_lt (s := ⟨"n", m.next + 3, .int 4 true 4, .int (n : Int)⟩) (by simp [flat, namedSlots, svOf])
+    exact this
+  refine C.Cheap.cheapBody S.target hIK m M' log stk (fun b hb => hAT.2 b (hKc b hb)) hF ?_ hAr
+    (fun j hj => PtnArr.cmp hpa hlev (by simp only [nautyInfinity]; omega) (by rw [hPC.1]; exact hj))
+    (by omega) hPC hMn p hI'
+  intro k m₂ a' r hfn hu hc hok₂ hr hI₂
+  exact hk k m₂ a' _ log hI₂ hfn hu hok₂ ⟨rfl, by rw [hr], hc⟩
+
+/-- info: 'LvccNautyProofs.Spec.cheapautomOSpec_blk' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms cheapautomOSpec_blk
+
+theorem oj_size : (fb uNautil "orbjoin").params.size = 3 := by decide
+
+/-- **`orbjoin` meets its `OSpec` on literal arguments**: `OrbjoinSpec`'s
+Pre and Post, the arguments exactly the templates; `hAsg` the body's one
+named premise, `IteAsgLtRule` (a verbatim copy of lvcc's `reach_vcg_iteAsgLtS`). -/
+theorem orbjoinOSpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : State × List Event → Prop}
+    (hI : IFits S I) (hAsg : C.OrbjoinRules.IteAsgLtRule) (n : Nat) (orbits map : Array Nat) (bo bm : BlockId) :
+    OSpec (L := L) E I W uNautil (fd uNautil "orbjoin") (fb uNautil "orbjoin")
+      (fun args m => args = [pb bo, pb bm, iv n] ∧ AllTables S m ∧ ArgsAre m args [pb bo, pb bm, iv n] ∧
+        n ≤ nMax ∧ NatsAt m bo 0 orbits ∧ NatsAt m bm 0 map ∧ Writes S m [bo] ∧
+        orbits.size = n ∧ map.size = n ∧ (∀ i (_h : i < n), orbits[i]! ≤ i ∧ map[i]! < n) ∧ bo ≠ bm)
+      (fun _ m r M => r = iv (orbjoin orbits map n).2 ∧ NatsAt M bo 0 (orbjoin orbits map n).1 ∧
+        ChangesOnly m M [bo]) := by
+  obtain ⟨Kp, hIK, hKc, -⟩ := hI
+  rintro log Q m stk args - hIe hok ⟨rfl, hAT, -, hn, ⟨co, hCo, hco⟩, ⟨cm, hCm, hcm⟩, hWr, hos, hms, hom, hbm⟩ hk
+  have hfr : Mem.Fresh m := hok.fresh
+  have hlt : ∀ {c blk}, m.blocks c = some blk → c < m.next := fun h =>
+    Nat.lt_of_not_le fun h' => by rw [hfr _ h'] at h; cases h
+  unfold nMax at hn
+  rw [IntArr.eq_cl hco] at hCo
+  rw [IntArr.eq_cl hcm] at hCm
+  obtain ⟨blko, hbko, -⟩ := hCo.1
+  obtain ⟨⟨blkm, hbkm, hma, hmo, hmsz, -⟩, hmv⟩ := hCm
+  have hmA : VerifiedCC.Logic.VCG.IntsAt m bm 0 4 true n (fun j => (map[j]! : Int)) :=
+    ⟨hlt hbkm, ⟨blkm, hbkm, hma, hmo, by simpa [C.Orbjoin.cl, hms] using hmsz⟩, fun i hi => by
+      have := hmv i (by simp [C.Orbjoin.cl, hms, hi])
+      simpa [C.Orbjoin.cl, hms, hi] using this⟩
+  have hnK : ¬ Kp bo := fun h => (hWr bo (by simp)).2 (hKc bo h)
+  unfold VerifiedCC.Logic.VCG.entryState at hIe ⊢
+  rw [oj_size, C.Orbjoin.oj_names] at hIe ⊢
+  refine reach_vcg_entry (xs := ["orbits", "map", "n"]) (ls := [.ptr, .ptr, .int 4 true 4])
+    hok rfl rfl (by decide) ?hp hIe (fun M' hF hI' => ?_)
+  case hp =>
+    have hT : L.target = .x86_64_linux := S.target
+    refine ParamsOK.consPtr ?p1 ?v1 (ParamsOK.consPtr ?p2 ?v2 (ParamsOK.consInt ?p3 ?x3 ?v3 ParamsOK.nil'))
+    case x3 => show Fits true 4 ((n : Nat) : Int); simp only [Fits, ↓reduceIte]; omega
+    all_goals c_side
+  obtain ⟨p, hp⟩ := C.Orbjoin.ojB.eq
+  rw [hp] at hI' ⊢
+  have hMn : m.next + 3 ≤ M'.next := by
+    have := hF.base.slot_lt (s := ⟨"n", m.next + 2, .int 4 true 4, .int (n : Int)⟩) (by simp [flat, namedSlots, svOf])
+    exact this
+  refine C.Orbjoin.orbjoinBody S.target hIK m M' log stk (fun b hb => hAT.2 b (hKc b hb)) hF hCo (hlt hbko)
+    (hWr bo (by simp)).1 hnK hmA (Ne.symm hbm) hfr ⟨hos, fun v hv => (hom v hv).1⟩ (fun i hi => (hom i hi).2)
+    (by omega) ?_ hAsg hMn p hI'
+  intro k m₂ a' r hfn hu hc hok₂ hr hC hI₂
+  exact hk k m₂ a' _ log hI₂ hfn hu hok₂ ⟨rfl, by rw [hr], ⟨_, hC, IntArr.of_cl _⟩, hc⟩
+
+/-- info: 'LvccNautyProofs.Spec.orbjoinOSpec_blk' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms orbjoinOSpec_blk
+
+theorem fm_size : (fb uNautil "fmptn").params.size = 7 := by decide
+
+/-- **`fmptn` meets its `OSpec` on literal arguments**: `FmptnSpec`'s Pre and
+Post, the arguments exactly the templates, and the two sets' offsets
+word-aligned (`8 ∣ ofix ∧ 8 ∣ omcr`, the v17 conjunct proposed: the
+`setword` accesses at `bw + ofix`, `bw + omcr`); `hIdx` the body's one named
+premise, `IteIdxRule`. -/
+theorem fmptnOSpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : State × List Event → Prop}
+    (hI : IFits S I) (hIdx : C.FmptnRules.IteIdxRule) (n inf : Nat) (lab ptn : Array Nat) (level : Nat)
+    (bl bpt bw : BlockId) (ofix omcr : Nat) :
+    OSpec (L := L) E I W uNautil (fd uNautil "fmptn") (fb uNautil "fmptn")
+      (fun args m => args = [pb bl, pb bpt, iv level, .ptr (.blk bw ofix .whole), .ptr (.blk bw omcr .whole),
+          iv (mw n), iv n] ∧ (8 ∣ ofix ∧ 8 ∣ omcr) ∧ AllTables S m ∧
+        ArgsAre m args [pb bl, pb bpt, iv level, .ptr (.blk bw ofix .whole), .ptr (.blk bw omcr .whole),
+          iv (mw n), iv n] ∧ n ≤ nMax ∧ NatsAt m bl 0 lab ∧ PtnAt m inf bpt 0 ptn ∧ level < inf ∧ inf ≤ n + 2 ∧
+        IsPerm n lab ∧ PtnClosed n ptn level ∧
+        LiveAt m bw (max ofix omcr + 8 * TrackerTheorems.Graphs.words n) 8 ∧ Writes S m [bw] ∧ bw ≠ bl ∧ bw ≠ bpt ∧
+        (ofix + 8 * TrackerTheorems.Graphs.words n ≤ omcr ∨ omcr + 8 * TrackerTheorems.Graphs.words n ≤ ofix))
+      (fun _ m _ M => SetAt M n bw ofix (fmptn lab ptn level n).1 ∧ SetAt M n bw omcr (fmptn lab ptn level n).2 ∧
+        ChangesOnly m M [bw]) := by
+  obtain ⟨Kp, hIK, hKc, -⟩ := hI
+  rintro log Q m stk args - hIe hok ⟨rfl, ⟨ha1, ha2⟩, hAT, -, hn, ⟨cl₀, hlC, hla⟩, ⟨cp, hpC, hpa⟩, hlev, hinf,
+    hperm, hPC, hL, hWr, hwl, hwp, hd⟩ hk
+  have hfr : Mem.Fresh m := hok.fresh
+  have hlt : ∀ {c blk}, m.blocks c = some blk → c < m.next := fun h =>
+    Nat.lt_of_not_le fun h' => by rw [hfr _ h'] at h; cases h
+  unfold nMax at hn
+  have hw3 : 64 * TrackerTheorems.Graphs.words n < 2 ^ 31 := by unfold TrackerTheorems.Graphs.words; omega
+  rw [IntArr.eq_cl hla] at hlC
+  obtain ⟨⟨blkl, hbkl, hla', hlo, hlsz, -⟩, hlv⟩ := hlC
+  have hlA : VerifiedCC.Logic.VCG.IntsAt m bl 0 4 true n (fun j => (lab[j]! : Int)) :=
+    ⟨hlt hbkl, ⟨blkl, hbkl, hla', hlo, by simpa [C.Orbjoin.cl, hperm.1] using hlsz⟩, fun i hi => by
+      have := hlv i (by simp [C.Orbjoin.cl, hperm.1, hi])
+      simpa [C.Orbjoin.cl, hperm.1, hi] using this⟩
+  obtain ⟨blkp, hbkp, -⟩ := hpC.1
+  have hlen : cp.length = n := by rw [hpa.1, hPC.1]
+  have hpA := VerifiedCC.Logic.VCG.CellsAt.intsAt hpC (hlt hbkp)
+  rw [hlen] at hpA
+  obtain ⟨blkw, hbkw, -⟩ := id hL
+  obtain ⟨⟨bbk, hbb, hba, hbo, hbsz⟩, hbv⟩ := (hAT.1 1 (by decide)).1
+  have hbA : VerifiedCC.Logic.VCG.IntsAt m (S.blk 1 "bit") 0 8 false 64 (fun j => (bitN j : Int)) :=
+    ⟨hlt hbb, ⟨bbk, hbb, hba, hbo, by omega⟩, fun j hj => by simpa [bitN] using hbv j hj⟩
+  have hbAl : ∀ blk, m.blocks (S.blk 1 "bit") = some blk → BlkAligned blk 8 := fun blk hb => by
+    obtain ⟨blk', -, hb', hr, -⟩ := cellValAt_some (hbv 0 (by decide))
+    rw [hb'] at hb; cases hb; exact hr.2.2.2.2.1
+  have hbC : S.blk 1 "bit" ∈ constBlocks S := by simp only [constBlocks]; simp; exact .inl ⟨1, by decide, .inl rfl⟩
+  have hbnw : S.blk 1 "bit" ≠ bw := fun e => (hWr bw (by simp)).2 (e ▸ hbC)
+  have hnK : ¬ Kp bw := fun h => (hWr bw (by simp)).2 (hKc bw h)
+  unfold VerifiedCC.Logic.VCG.entryState at hIe ⊢
+  rw [fm_size, C.Fmptn.fm_names] at hIe ⊢
+  refine reach_vcg_entry (xs := ["lab", "ptn", "level", "fix", "mcr", "m", "n"])
+    (ls := [.ptr, .ptr, .int 4 true 4, .ptr, .ptr, .int 4 true 4, .int 4 true 4])
+    hok rfl rfl (by decide) ?hp hIe (fun M' hF hI' => ?_)
+  case hp =>
+    have hT : L.target = .x86_64_linux := S.target
+    refine ParamsOK.consPtr ?p1 ?v1 (ParamsOK.consPtr ?p2 ?v2 (ParamsOK.consInt ?p3 ?x3 ?v3
+      (ParamsOK.consPtr ?p4 ?v4 (ParamsOK.consPtr ?p5 ?v5 (ParamsOK.consInt ?p6 ?x6 ?v6
+      (ParamsOK.consInt ?p7 ?x7 ?v7 ParamsOK.nil'))))))
+    case x3 => show Fits true 4 ((level : Nat) : Int); simp only [Fits, ↓reduceIte]; omega
+    case x6 => show Fits true 4 ((TrackerTheorems.Graphs.words n : Nat) : Int); simp only [Fits, ↓reduceIte]; omega
+    case x7 => show Fits true 4 ((n : Nat) : Int); simp only [Fits, ↓reduceIte]; omega
+    all_goals c_side
+  obtain ⟨p, hp⟩ := C.Fmptn.fmB.eq
+  rw [hp] at hI' ⊢
+  have hMn : m.next + 7 ≤ M'.next := by
+    have := hF.base.slot_lt (s := ⟨"n", m.next + 6, .int 4 true 4, .int (n : Int)⟩) (by simp [flat, namedSlots, svOf])
+    exact this
+  refine C.Fmptn.fmptnBody S.target hIK m M' log stk (fun b hb => hAT.2 b (hKc b hb)) (S.units 1 nautil rfl)
+    (S.resolves 1 nautil "bit" rfl (.inr (.inl (by decide)))) hbA hbAl hlA hpA
+    (fun j hj => PtnArr.cmp hpa hlev (by simp only [nautyInfinity]; omega) (by rw [hPC.1]; exact hj))
+    hbnw (Ne.symm hwl) (Ne.symm hwp) hfr hperm.2.1 hPC rfl hF hL (hWr bw (by simp)).1 (by omega) (by omega) ha1 ha2
+    hd hnK (hlt hbkw) hw3 ?_ hIdx hMn p hI'
+  intro a' M₂ hfn hu hc hS1 hS2 hok₂ hI₂
+  refine Only.reachSame hIK only_nullStop rfl rfl hI₂ fun hI₃ => ?_
+  exact hk .stop M₂ a' .void log hI₃ hfn hu (by simpa [Cont.scopes, Mem.freeAll] using hok₂)
+    (by simp only [Cont.scopes, Mem.freeAll]; exact ⟨trivial, hS1, hS2, hc⟩)
+
+/-- info: 'LvccNautyProofs.Spec.fmptnOSpec_blk' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms fmptnOSpec_blk
 
 end LvccNautyProofs.Spec

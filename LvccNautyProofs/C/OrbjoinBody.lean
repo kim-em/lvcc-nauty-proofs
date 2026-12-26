@@ -213,7 +213,7 @@ theorem orbjoinBody {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_li
     (hC : CellsAt m bo 0 4 true (cl o)) (hbo : bo < m.next) (hW : Writable m bo (4 * n)) (hnK : ¬ K bo)
     (hmA : IntsAt m bm 0 4 true n (fun j => (map[j]! : Int))) (hbm : bm ≠ bo) (hfr : Mem.Fresh m)
     (hd : Desc o n) (hm : ∀ i, i < n → map[i]! < n) (hn : n < 2 ^ 31)
-    (hk : ∀ (k : Cont) m₂ (a' : Act) (r : Int), a'.fn = fd uNautil "orbjoin" →
+    (hk : ∀ (k : Cont) m₂ (a' : Act) (r : Int), a'.fn = fd uNautil "orbjoin" → a'.unit = uNautil →
       Spec.ChangesOnly m (m₂.freeAll k.scopes) [bo] → MemOK (m₂.freeAll k.scopes) →
       r = ((orbjoin o map n).2 : Int) → CellsAt (m₂.freeAll k.scopes) bo 0 4 true (cl (orbjoin o map n).1) →
       I (.ret (.int r) k a' stk m₂, log) → Reach (openLTS L E) I W Q (.ret (.int r) k a' stk m₂, log))
@@ -359,7 +359,7 @@ theorem orbjoinBody {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_li
       · obtain ⟨hkp, hok⟩ := FrB.ret hF₂ (k := Cont.seq [] (Cont.endBlock (List.range' M.next 3)
           (Cont.endBlock (List.range' m.next 3) Cont.stop))) (by simp [Cont.scopes, scopes, jS, oS])
         have e := hKI.exit (by omega)
-        refine hk _ M₂ _ _ rfl (sco_keeps hc₂ hkp) hok (by rw [← e]) ?_ ‹_›
+        refine hk _ M₂ _ _ rfl rfl (sco_keeps hc₂ hkp) hok (by rw [← e]) ?_ ‹_›
         rw [← e]
         exact hC₂.of_blocks (hkp.old bo hb₂)
 

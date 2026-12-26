@@ -174,7 +174,8 @@ theorem cheapBody {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_linu
     {n : Nat} {ptn : Array Nat} {level : Nat} {bpt : BlockId}
     (m M : Mem) (log : List Event) (stk : List Frame) (hK : ∀ b, K b → b < m.next)
     (hF : Fr L m (cA m.next) (cS m.next bpt level n) M)
-    (hk : ∀ (k : Cont) m₂ (a' : Act) (r : Int), a'.fn = fd uNaugraph "cheapautom" → ChangesOnly m (m₂.freeAll k.scopes) [] →
+    (hk : ∀ (k : Cont) m₂ (a' : Act) (r : Int), a'.fn = fd uNaugraph "cheapautom" → a'.unit = uNaugraph →
+      ChangesOnly m (m₂.freeAll k.scopes) [] →
       MemOK (m₂.freeAll k.scopes) → r = ofBool (Hex.GraphIso.Nauty.cheapautom ptn level n) →
       I (.ret (.int r) k a' stk m₂, log) → Reach (openLTS L E) I W Q (.ret (.int r) k a' stk m₂, log))
     {f : Nat → Int} (hAr : VCG.IntsAt m bpt 0 4 true n f) (hcmp : ∀ j, j < n → ((level : Int) < f j ↔ level < ptn[j]!))
@@ -251,7 +252,7 @@ theorem cheapBody {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_linu
            obtain ⟨cs, hF'⟩ := hF.observed ho
            obtain ⟨hKp, hOKp⟩ := hF'.ret (k := Cont.seq [] (Cont.endBlock (List.range' M.next 3)
              (Cont.endBlock (List.range' m.next 4) Cont.stop))) (by simp [Cont.scopes, scopes, lS, cS])
-           refine hk _ m' A _ (hA.fn.trans rfl) (changesOnly_of_keeps_addCons hKp _) hOKp ?_ hI'
+           refine hk _ m' A _ (hA.fn.trans rfl) (hA.unit.trans rfl) (changesOnly_of_keeps_addCons hKp _) hOKp ?_ hI'
            have e := hO.exit (by omega)
            rw [← cheapC_value hPC.1]
            unfold cheapResult ofBool
