@@ -302,4 +302,92 @@ theorem options_unshared_start {blk : Block} (hg : m.blocks (S.blk 5 "options.ma
     blk.shared = false :=
   unshared_pairs S hU hm optionsDef_ok optionsAddr_ok _ (List.mem_singleton_self _) blk hg
 
+/-! ### v15: the statics are writable -/
+
+omit hU hm hpd hpa in
+/-- **The kernel's check of the pairs' definitions**: each definition of a
+pair's symbol has a type with no `const` and no `volatile` part in its unit. -/
+def writableB (ps : List (Nat × String)) : Bool :=
+  ps.all fun q => match symOfB q.1 q.2 with
+    | some s => (objDefsU General.units s).all fun d => match General.units[d.1]? with
+      | some p => VerifiedCC.Logic.constFreeIn p.composites d.2.type && VerifiedCC.Logic.volFreeIn p.composites d.2.type
+      | none => false
+    | none => false
+
+theorem writable_ok : writableB staticPairs = true := by decide +kernel
+
+include hU hm hpd in
+/-- **A pair's startup block is writable storage** with no `const` or
+`volatile` part: a unit's object (`InitBlock.objUnit`: `.object true`) of a
+type `writableB` checks. -/
+theorem writable_pairs (hpw : writableB ps = true) : ∀ b ∈ pairBlocks S ps, WritableAt m b := by
+  intro b hb blk hg
+  obtain ⟨s, hs, -, hf, ho⟩ := pair_sym S hpd hb
+  obtain ⟨blk', hg', hib, -⟩ := hm.blocks b s hs
+  rw [hg] at hg'; cases hg'
+  rw [← hU, ← funDecls_eq] at hf
+  rw [← hU, ← objDefs_eq] at ho
+  obtain ⟨q, hq, rfl⟩ := List.mem_map.1 hb
+  have hw := List.all_eq_true.1 hpw q hq
+  have hsq : symOfB q.1 q.2 = some s := by
+    have hd := List.all_eq_true.1 hpd q hq
+    cases e : symOfB q.1 q.2 with
+    | none => rw [e] at hd; cases hd
+    | some s' =>
+      have := syms_blk S (u := q.1) (x := q.2) (by rw [e]; rfl)
+      rw [e, hs] at this
+      exact this.symm
+  rw [hsq] at hw
+  dsimp only at hw
+  cases hib with
+  | fnUnit hd => rw [Linked.funDefs, hf] at hd; cases hd
+  | fnEnv hd => exact absurd hf hd
+  | objEnv _ hd => exact absurd hd ho
+  | @objUnit u g _ _ _ hd _ _ _ _ hkind _ _ hty =>
+    rw [objDefs_eq, hU] at hd
+    rw [hd] at hw
+    simp only [List.all_cons, List.all_nil, Bool.and_true] at hw
+    cases hp : General.units[u]? with
+    | none => rw [hp] at hw; cases hw
+    | some P =>
+      rw [hp, Bool.and_eq_true] at hw
+      have hc : L.comps u = P.composites := by rw [Linked.comps, hU, hp]
+      refine ⟨hkind, ?_, ?_⟩
+      · rw [VerifiedCC.Logic.blockConstFree, hty, Linked.declTy, hc]; exact VerifiedCC.Logic.tyConstFree_of_constFreeIn hw.1
+      · rw [VerifiedCC.Logic.blockVolFree, hty, Linked.declTy, hc]; exact VerifiedCC.Logic.tyVolFree_of_volFreeIn hw.2
+
+include hU hm in
+/-- **Every static is writable storage at startup** (v15's `writable`). -/
+theorem writable_start : ∀ b ∈ staticBlocks S, WritableAt m b := by
+  rw [staticBlocks_eq]
+  exact writable_pairs S hU hm staticDef_ok writable_ok
+
+omit hU hm in
+theorem killSym_ok : symOfB 0 "nauty_kill_request" = some ⟨none, "nauty_kill_request"⟩ := by decide +kernel
+
+include hm in
+/-- **The kill request's address is known at startup** (v15's `killAddr`):
+`nauty_kill_request` is an external symbol of nautil.c, so with no loader
+data object listed (`linkOf`'s link lists none) the environment reaches it
+(`ExportReach.sym`), so its block is shared (`InitMem.sharedIff`) and its
+address revealed (`InitMem.revealed`). -/
+theorem killAddr_start (hL : L.loaderObjs = []) :
+    ∀ blk, m.blocks (S.blk uNauty "nauty_kill_request") = some blk → ∃ ad, blk.addr = some ad := by
+  intro blk hg
+  have hs : L.syms[S.blk uNauty "nauty_kill_request"]? = some ⟨none, "nauty_kill_request"⟩ := by
+    have := syms_blk S (u := 0) (x := "nauty_kill_request") (by rw [killSym_ok]; rfl)
+    rw [killSym_ok] at this
+    exact this
+  have hsh : blk.shared = true :=
+    (hm.sharedIff _ blk hg).2 (.sym hs rfl (Linked.loaderDataOf_nil hL _))
+  have hr := hm.revealed _ blk hg
+  rw [hsh] at hr
+  exact Option.isSome_iff_exists.1 hr
+
+include hU hm in
+/-- **`StartStatics` from the startup memory** (v15), for a link listing no
+loader data object (`linkOf`'s). -/
+theorem startStatics_start (hL : L.loaderObjs = []) (n : Nat) : StartStatics S m n :=
+  startStatics S hU hm n (unshared_start S hU hm) (writable_start S hU hm) (killAddr_start S hm hL)
+
 end LvccNautyProofs.Top

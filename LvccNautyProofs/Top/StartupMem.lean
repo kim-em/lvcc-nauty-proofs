@@ -646,16 +646,64 @@ theorem killVol : VolIntAt m (S.blk uNauty "nauty_kill_request") 0 0 := by
   rw [hb, intsOf_map, Option.map_some, intOfBytes_bytesOfInt]
   exact congrArg some (wrap4 (v := 0) (by decide))
 
-/-- **The statics at `densenauty`'s entry, from the startup memory** (`StartStatics`). -/
-theorem startStatics (n : Nat) : StartStatics S m n where
+/-! ### v15: the statics `nauty()` sets first -/
+
+/-- nauty.c's statics `nauty()` stores to before it reads them (v15's
+`entryInts`, `entryULongs`, `entryPtrs`, `dispatch88`): name, bytes, alignment. -/
+def entryList : List (String × Nat × Nat) :=
+  (entryInts.map fun x => (x, 4, 4)) ++ ((entryULongs ++ entryPtrs).map fun x => (x, 8, 8)) ++ [("dispatch", 88, 8)]
+
+omit hU hm in
+theorem entryList_ok : entryList.all (fun e => staticB 0 e.1 0 e.2.1 e.2.2 (List.replicate e.2.1 (.int 0))) = true := by
+  decide +kernel
+
+theorem entry_sblk {x : String} {n al : Nat} (he : (x, n, al) ∈ entryList) :
+    SBlk m (S.blk uNauty x) n al (List.replicate n (.int 0)) :=
+  static_sblk S hU hm (List.all_eq_true.1 entryList_ok _ he)
+
+theorem entryInts_start : ∀ v ∈ entryInts, IntAt m (S.blk uNauty v) 0 0 := by
+  intro v hv
+  exact (entry_sblk S hU hm (x := v) (n := 4) (al := 4) (by
+    simp only [entryList, List.mem_append, List.mem_map]; exact .inl (.inl ⟨v, hv, rfl⟩))).zeroCell (w := 4)
+    (by decide) (Nat.dvd_refl _) (Nat.le_refl _) true
+
+theorem entryULongs_start : ∀ v ∈ entryULongs, ULongAt m (S.blk uNauty v) 0 0 := by
+  intro v hv
+  exact (entry_sblk S hU hm (x := v) (n := 8) (al := 8) (by
+    simp only [entryList, List.mem_append, List.mem_map]; exact .inl (.inr ⟨v, .inl hv, rfl⟩))).zeroCell (w := 8)
+    (by decide) (Nat.dvd_refl _) (Nat.le_refl _) false
+
+theorem entryPtrs_start : ∀ v ∈ entryPtrs, NullAt m (S.blk uNauty v) 0 := by
+  intro v hv
+  exact .inr ((entry_sblk S hU hm (x := v) (n := 8) (al := 8) (by
+    simp only [entryList, List.mem_append, List.mem_map]; exact .inl (.inr ⟨v, .inr hv, rfl⟩))).zeroCell (w := 8)
+    (by decide) (Nat.dvd_refl _) (Nat.le_refl _) false)
+
+theorem dispatch88_start : LiveAt m (S.blk uNauty "dispatch") 88 8 :=
+  (entry_sblk S hU hm (x := "dispatch") (n := 88) (al := 8) (by simp [entryList])).live (Nat.le_refl _)
+    (Nat.dvd_refl _)
+
+/-- **The statics at `densenauty`'s entry, from the startup memory** (`StartStatics`),
+given v15's `unshared`, `killAddr` (`Top.startStatics_start`) and `writable`. -/
+theorem startStatics (n : Nat) (hun : ∀ b ∈ staticBlocks S, ∀ blk, m.blocks b = some blk → blk.shared = false)
+    (hwr : ∀ b ∈ staticBlocks S, WritableAt m b)
+    (hka : ∀ blk, m.blocks (S.blk uNauty "nauty_kill_request") = some blk → ∃ ad, blk.addr = some ad) :
+    StartStatics S m n where
   nautySz := nautySz S hU hm
   dyns := dynsNone S hU hm n
   dnwork := zero_ulong S hU hm (ud := 2) (by simp [zeroList, uNaugraph])
   kill := killVol S hU hm
+  killAddr := hka
   tcnode0 := tcnode0_null S hU hm
   allocM := zero_int S hU hm (ud := 0) (by simp [zeroList, uNauty])
   dispatch := dispatchGraphAt S hU hm
   searchInts := searchInts S hU hm
+  entryInts := entryInts_start S hU hm
+  entryULongs := entryULongs_start S hU hm
+  entryPtrs := entryPtrs_start S hU hm
+  dispatch88 := dispatch88_start S hU hm
+  unshared := hun
+  writable := hwr
 
 /-! ### canonio's options -/
 
