@@ -103,13 +103,16 @@ symbol's, so shared and revealed at `killAd` (v15's `killAddr`). -/
 def killBlk : Block := mkBlk 64 8 (some killAd) true .unit (pad 64 [])
 
 /-- **The units' tables** (`AllTables`): `bit`, `leftbit` and `bytecount`
-of units 0, 1 and 2. -/
+of units 0, 1 and 2; and glibc's `stdout` object, a constant block kept
+with them (64 zero bytes: live and nonempty, as `AllTables` asks of every
+constant block). -/
 def tabPairs : List (Nat × String) :=
-  (List.range 3).flatMap fun u => ["bit", "leftbit", "bytecount"].map ((u, ·))
+  ((List.range 3).flatMap fun u => ["bit", "leftbit", "bytecount"].map ((u, ·))) ++ [(uNauty, "stdout")]
 
 /-- A table's bytes, by its name. -/
 def tabBytes (x : String) : List AByte :=
-  if x = "bit" then bitBytes else if x = "leftbit" then leftBytes else countBytes
+  if x = "bit" then bitBytes else if x = "leftbit" then leftBytes else if x = "stdout" then pad 64 []
+  else countBytes
 
 /-- A table's block: a unit's object, aligned to 8, not shared. -/
 def tabBlk (x : String) : Block := mkBlk (tabBytes x).length 8 none false .unit (tabBytes x)
@@ -364,7 +367,11 @@ theorem static_ne_kill {b : BlockId} (hb : b ∈ staticBlocks S) : b ≠ S.blk 0
 /-- The tables are constant blocks. -/
 theorem tab_const {q : Nat × String} (hq : q ∈ tabPairs) : S.blk q.1 q.2 ∈ constBlocks S := by
   rw [constBlocks_eq]
-  exact List.mem_map.2 ⟨q, List.mem_append_left _ (by simpa [tabPairs, constPairs] using hq), rfl⟩
+  refine List.mem_map.2 ⟨q, ?_, rfl⟩
+  simp only [tabPairs, constPairs, List.mem_append] at hq ⊢
+  rcases hq with h | h
+  · exact .inl h
+  · exact .inr (by simp [h])
 
 /-- No static is a table. -/
 theorem static_not_tab {b : BlockId} (hb : b ∈ staticBlocks S) : ¬ ∃ q ∈ tabPairs, S.blk q.1 q.2 = b :=

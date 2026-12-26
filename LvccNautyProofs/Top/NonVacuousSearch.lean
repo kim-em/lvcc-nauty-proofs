@@ -44,7 +44,7 @@ variable {L : Linked} (S : NautyLink L)
 and the tables. -/
 def lowBlocks : List Nat := staticBlocks S ++ tabPairs.map fun q => S.blk q.1 q.2
 
-theorem lowBlocks_length : (lowBlocks S).length = 83 := by
+theorem lowBlocks_length : (lowBlocks S).length = 84 := by
   simp [lowBlocks, staticBlocks, tabPairs]; decide
 
 /-- Every byte of a heap block and of `nauty_kill_request`'s is an integer
@@ -102,7 +102,9 @@ theorem blocks_cases {b : Nat} {blk : Block} (h : (mem S).blocks b = some blk) :
         · rw [bitBytes, length_intTab]; decide
         · split
           · rw [leftBytes, length_intTab]; decide
-          · rw [countBytes, length_intTab]; decide
+          · split
+            · decide
+            · rw [countBytes, length_intTab]; decide
       · simp only [ht, ↓reduceDIte] at h
         by_cases hs : ∃ q ∈ specials S, S.blk 0 q.1 = b
         · simp only [hs, ↓reduceDIte, Option.some.injEq] at h
@@ -147,7 +149,7 @@ theorem pl_low {b : Nat} (hb : b < base S) (hk : b ≠ S.blk 0 "nauty_kill_reque
     pl S b = 4096 * ((lowBlocks S).idxOf b + 1) := by
   simp [pl, Nat.not_le.2 hb, hk]
 
-theorem idx_lt {b : Nat} (hb : b ∈ lowBlocks S) : (lowBlocks S).idxOf b < 83 :=
+theorem idx_lt {b : Nat} (hb : b ∈ lowBlocks S) : (lowBlocks S).idxOf b < 84 :=
   lowBlocks_length S ▸ List.idxOf_lt_length_of_mem hb
 
 theorem idx_inj {b b' : Nat} (hb : b ∈ lowBlocks S) (hb' : b' ∈ lowBlocks S)
