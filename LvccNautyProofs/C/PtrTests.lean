@@ -435,4 +435,74 @@ theorem reach_265 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (h
 
 end
 
+/-! ### Axioms -/
+
+/-- info: 'LvccNautyProofs.C.PtrTests.reach_265' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms reach_265
+
+/-- info: 'LvccNautyProofs.C.PtrTests.reach_276' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms reach_276
+
+/-- info: 'LvccNautyProofs.C.PtrTests.reach_279' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms reach_279
+
+/-- info: 'LvccNautyProofs.C.PtrTests.reach_352' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms reach_352
+
+/-- info: 'LvccNautyProofs.C.PtrTests.reach_455' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms reach_455
+
+/-- info: 'LvccNautyProofs.C.PtrTests.reach_463' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms reach_463
+
+/-- info: 'LvccNautyProofs.C.PtrTests.reach_464' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms reach_464
+
+/-- info: 'LvccNautyProofs.C.PtrTests.reach_526' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms reach_526
+
+/-- info: 'LvccNautyProofs.C.PtrTests.reach_530' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms reach_530
+
+/-- info: 'LvccNautyProofs.C.PtrTests.reach_619' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms reach_619
+
+/-- info: 'LvccNautyProofs.C.PtrTests.reach_625' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms reach_625
+
+/-- info: 'LvccNautyProofs.C.PtrTests.reach_626' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms reach_626
+
+/-- info: 'LvccNautyProofs.C.PtrTests.reach_700' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms reach_700
+
+/-- info: 'LvccNautyProofs.C.PtrTests.reach_810' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms reach_810
+
+/-- info: 'LvccNautyProofs.C.PtrTests.reach_990' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms reach_990
+
+/-- info: 'LvccNautyProofs.C.PtrTests.reach_1009' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms reach_1009
+
+/-- info: 'LvccNautyProofs.C.PtrTests.reach_1025' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms reach_1025
+
 end LvccNautyProofs.C.PtrTests
