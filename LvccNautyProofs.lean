@@ -19,6 +19,7 @@ import LvccNautyProofs.C.PtrTests
 import LvccNautyProofs.C.FirstterminalStatics
 import LvccNautyProofs.C.NautyEntry
 import LvccNautyProofs.C.NautyEntryStores
+import LvccNautyProofs.C.NautyEntryChain
 import LvccNautyProofs.Model.Arrays
 import LvccNautyProofs.Spec.Template
 import LvccNautyProofs.Spec.Mem
