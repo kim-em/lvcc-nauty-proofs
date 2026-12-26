@@ -63,17 +63,17 @@ def Cell.size : Cell → Nat
   | .bytes _ bs => bs.length
 
 /-- **A block that can take stores**: a live, writable, unshared object of
-at least `sz` bytes, aligned to 8, with no `volatile` or `const` part. -/
-def ObjB (m : Mem) (b : BlockId) (sz : Nat) : Prop :=
+at least `sz` bytes, aligned to `al`, with no `volatile` or `const` part. -/
+def ObjB (m : Mem) (b : BlockId) (sz al : Nat) : Prop :=
   ∃ blk, m.blocks b = some blk ∧ blk.alive = true ∧ blk.kind = .object true ∧ sz ≤ blk.size ∧
-    VerifiedCC.Logic.BlkAligned blk 8 ∧ blockVolFree blk = true ∧ blockConstFree blk = true ∧ blk.shared = false
+    VerifiedCC.Logic.BlkAligned blk al ∧ blockVolFree blk = true ∧ blockConstFree blk = true ∧ blk.shared = false
 
-theorem ObjB.blocks {m m' : Mem} {b : BlockId} {sz : Nat} (he : m'.blocks b = m.blocks b) (h : ObjB m b sz) :
-    ObjB m' b sz := by
+theorem ObjB.blocks {m m' : Mem} {b : BlockId} {sz al : Nat} (he : m'.blocks b = m.blocks b) (h : ObjB m b sz al) :
+    ObjB m' b sz al := by
   obtain ⟨blk, hb, h⟩ := h; exact ⟨blk, he.trans hb, h⟩
 
-theorem ObjB.setMem {m : Mem} {b b' : BlockId} {sz off : Nat} {bs : List AByte} (h : ObjB m b sz) :
-    ObjB (setMem m b' off bs) b sz := by
+theorem ObjB.setMem {m : Mem} {b b' : BlockId} {sz al off : Nat} {bs : List AByte} (h : ObjB m b sz al) :
+    ObjB (setMem m b' off bs) b sz al := by
   by_cases hb : b = b'
   · subst hb
     obtain ⟨blk, hb, h1, h2, h3, h4, h5, h6, h7⟩ := h
@@ -81,35 +81,36 @@ theorem ObjB.setMem {m : Mem} {b b' : BlockId} {sz off : Nat} {bs : List AByte} 
       by simpa [Mem.setBytes, blockVolFree] using h5, by simpa [Mem.setBytes, blockConstFree] using h6, h7⟩
   · exact h.blocks (setMem_blocks_ne hb)
 
-theorem ObjB.readAt {m : Mem} {b : BlockId} {sz : Nat} (h : ObjB m b sz) {off w : Nat} (hw : w = 4 ∨ w = 8)
+theorem ObjB.readAt {m : Mem} {b : BlockId} {sz al : Nat} (h : ObjB m b sz al) {off w : Nat} (hw : w = 4 ∨ w = 8)
+    (hwal : w ∣ al)
     (hoff : w ∣ off) (hle : off + w ≤ sz) : ReadAt m b off w w := by
   obtain ⟨blk, hb, h1, h2, h3, h4, h5, -, -⟩ := h
   have hal : VerifiedCC.Logic.BlkAligned blk w := by
-    rcases hw with rfl | rfl
-    · rcases h4 with h4 | ⟨a, ha, h4⟩
-      · exact .inl (Nat.dvd_trans (by decide) h4)
-      · exact .inr ⟨a, ha, Nat.dvd_trans (by decide) h4⟩
-    · exact h4
+    rcases h4 with h4 | ⟨a, ha, h4⟩
+    · exact .inl (Nat.dvd_trans hwal h4)
+    · exact .inr ⟨a, ha, Nat.dvd_trans hwal h4⟩
   exact ⟨blk, hb, by rcases hw with rfl | rfl <;> omega, h1, by simp [Block.isObject, h2], by omega, hal, hoff,
     by rcases hw with rfl | rfl <;> omega, h5⟩
 
-theorem ObjB.slotAt {m : Mem} {b : BlockId} {sz : Nat} (h : ObjB m b sz) {off w : Nat} (hw : w = 4 ∨ w = 8)
+theorem ObjB.slotAt {m : Mem} {b : BlockId} {sz al : Nat} (h : ObjB m b sz al) {off w : Nat} (hw : w = 4 ∨ w = 8)
+    (hwal : w ∣ al)
     (hoff : w ∣ off) (hle : off + w ≤ sz) : SlotAt m b off w w := by
-  obtain ⟨blk, hb, hok⟩ := h.readAt hw hoff hle
+  obtain ⟨blk, hb, hok⟩ := h.readAt hw hwal hoff hle
   obtain ⟨blk', hb', -, h2, -, -, -, h6, -⟩ := h
   rw [hb] at hb'; cases hb'
   exact ⟨blk, hb, hok, writableBytes_of_blockConstFree (by simp [Block.isWritable, h2]) h6 _ _⟩
 
-theorem ObjB.shared {m : Mem} {b : BlockId} {sz : Nat} (h : ObjB m b sz) :
+theorem ObjB.shared {m : Mem} {b : BlockId} {sz al : Nat} (h : ObjB m b sz al) :
     ∀ blk, m.blocks b = some blk → blk.shared = false := by
   obtain ⟨blk, hb, -, -, -, -, -, -, h⟩ := h
   intro blk' hb'; rw [hb] at hb'; cases hb'; exact h
 
 /-- A store of `v` into a cell of an `ObjB` block reads back (`CellsAt`). -/
-theorem ObjB.store_num {m : Mem} {b : BlockId} {sz : Nat} (h : ObjB m b sz) {off w : Nat} (hw : w = 4 ∨ w = 8)
+theorem ObjB.store_num {m : Mem} {b : BlockId} {sz al : Nat} (h : ObjB m b sz al) {off w : Nat} (hw : w = 4 ∨ w = 8)
+    (hwal : w ∣ al)
     (hoff : w ∣ off) (hle : off + w ≤ sz) {sg : Bool} {v : Int} (hv : wrapInt sg w v = v) :
     (Cell.num off w sg v).Holds (VerifiedCC.Logic.setMem m b off ((bytesOfInt w v).map VerifiedCC.C.AByte.int)) b := by
-  have hr := h.readAt hw hoff hle
+  have hr := h.readAt hw hwal hoff hle
   obtain ⟨blk, hb, h1, h2, h3, h4, -⟩ := h
   have hal : Spec.BlkAligned blk w := by
     obtain ⟨blk', hb', hok⟩ := hr
@@ -129,7 +130,7 @@ structure Wc (m₀ m : Mem) (ws : List (BlockId × Cell)) : Prop where
   attrs : AttrsFrame m₀ m
   keep : ∀ b, b ∉ ws.map Prod.fst → m.blocks b = m₀.blocks b
   vals : ∀ e ∈ ws, e.2.Holds m e.1
-  objB : ∀ b sz, ObjB m₀ b sz → ObjB m b sz
+  objB : ∀ b sz al, ObjB m₀ b sz al → ObjB m b sz al
 
 theorem Cell.Holds.blocks {m m' : Mem} {b : BlockId} (he : m'.blocks b = m.blocks b) {c : Cell}
     (h : c.Holds m b) : c.Holds m' b := by
@@ -159,13 +160,13 @@ theorem Cell.Holds.setMem_disj {m : Mem} {b : BlockId} {off : Nat} {bs : List AB
     rw [bytesAt_setMem_disjoint (by simpa [Cell.off, Cell.size] using hd)]; exact h
 
 theorem Wc.refl (m : Mem) : Wc m m [] :=
-  ⟨rfl, fun _ blk h => ⟨blk, h, rfl, rfl, rfl⟩, fun _ _ => rfl, fun _ h => by simp at h, fun _ _ h => h⟩
+  ⟨rfl, fun _ blk h => ⟨blk, h, rfl, rfl, rfl⟩, fun _ _ => rfl, fun _ h => by simp at h, fun _ _ _ h => h⟩
 
 /-- A `Wc` is kept by a condition's observations (same blocks). -/
 theorem Wc.same {m₀ m m' : Mem} {ws : List (BlockId × Cell)} (h : Wc m₀ m ws) (hn : m'.next = m.next)
     (hb : m'.blocks = m.blocks) (hA : AttrsFrame m m') : Wc m₀ m' ws :=
   ⟨hn.trans h.next, AttrsFrame.trans h.attrs hA, fun b hb' => by rw [hb]; exact h.keep b hb',
-    fun e he => (h.vals e he).blocks (by rw [hb]), fun b sz h' => (h.objB b sz h').blocks (by rw [hb])⟩
+    fun e he => (h.vals e he).blocks (by rw [hb]), fun b sz al h' => (h.objB b sz al h').blocks (by rw [hb])⟩
 
 /-- **A write into block `b`**: its new cell holds, and so does every
 cell of `b` written before. -/
@@ -173,7 +174,7 @@ theorem Wc.setMem {m₀ m : Mem} {ws : List (BlockId × Cell)} (h : Wc m₀ m ws
     {bs : List AByte} {c : Cell} (hnew : c.Holds (setMem m b off bs) b)
     (hold : ∀ e ∈ ws, e.1 = b → e.2.Holds (setMem m b off bs) b) : Wc m₀ (setMem m b off bs) ((b, c) :: ws) := by
   refine ⟨by simpa using h.next, AttrsFrame.trans h.attrs (attrsFrame_setMem _ _ _ _), fun b' hb' => ?_,
-    fun e he => ?_, fun b' sz h' => (h.objB b' sz h').setMem⟩
+    fun e he => ?_, fun b' sz al h' => (h.objB b' sz al h').setMem⟩
   · simp only [List.map_cons, List.mem_cons, not_or] at hb'
     exact (setMem_blocks_ne hb'.1).trans (h.keep b' hb'.2)
   · simp only [List.mem_cons] at he
@@ -205,35 +206,35 @@ theorem reach_wc (hIK : VCG.IKeep I K) {m : Mem} (hF : Fr L m A S M) {ws : List 
 
 /-- **`s = rhs;` into an `int` static**, the static's block an `ObjB`. -/
 theorem asgL_staticInt (hT : L.target = Target.x86_64_linux) {m : Mem} (hF : Fr L m A S M) {s : String}
-    {b : BlockId} {P : Ast.Program} (hu : L.units[A.unit]? = some P) (hs : SOK L A P m s b) (hob : ObjB m b 4)
+    {b : BlockId} {P : Ast.Program} (hu : L.units[A.unit]? = some P) (hs : SOK L A P m s b) (hob : ObjB m b 4 4)
     {rhs : Ast.Expr} {v : Int} (hr : pureVal ⟨L, A⟩ M rhs = some v) {nm : Option String} {l : SrcPos} :
     AsgL ⟨L, A⟩ M (.mk (.var (.global s none)) (.mk (.int .int) {} nm) .lvalue l) rhs b 0 (.int 4 true) 4 (.int v)
       ((bytesOfInt 4 v).map VerifiedCC.C.AByte.int) :=
   asgL_int (locVal_var (show refBlock ⟨L, A⟩ (.global s none) = some b from hs.1)) (volFree_global hu hs.2.1) rfl
-    (by rw [hT]; rfl) ((hob.blocks (blocks_lt hF hs.2.2.1)).slotAt (.inl rfl) (Nat.dvd_zero _) (by omega)) hr
+    (by rw [hT]; rfl) ((hob.blocks (blocks_lt hF hs.2.2.1)).slotAt (.inl rfl) (Nat.dvd_refl _) (Nat.dvd_zero _) (by omega)) hr
 
 /-- **`s = rhs;` into a pointer static**, the static's block an `ObjB`. -/
 theorem asgL_staticPtr {m : Mem} (hF : Fr L m A S M) {s : String}
-    {b : BlockId} {P : Ast.Program} (hu : L.units[A.unit]? = some P) (hs : SOK L A P m s b) (hob : ObjB m b 8)
+    {b : BlockId} {P : Ast.Program} (hu : L.units[A.unit]? = some P) (hs : SOK L A P m s b) (hob : ObjB m b 8 8)
     {rhs : Ast.Expr} {q : Ptr} (hr : ptrVal ⟨L, A⟩ M rhs = some q) {t : QualType} (ht : ptrTy t = true)
     (hacc : accessOf L.target (L.enums A.unit) t = some (.ptr, 8)) {l : SrcPos} :
     AsgL ⟨L, A⟩ M (.mk (.var (.global s none)) t .lvalue l) rhs b 0 .ptr 8 (.ptr q) (ptrFrags q) :=
   asgL_ptr (locVal_var (show refBlock ⟨L, A⟩ (.global s none) = some b from hs.1)) (volFree_global hu hs.2.1) ht
-    hacc ((hob.blocks (blocks_lt hF hs.2.2.1)).slotAt (.inr rfl) (Nat.dvd_zero _) (by omega)) hr
+    hacc ((hob.blocks (blocks_lt hF hs.2.2.1)).slotAt (.inr rfl) (Nat.dvd_refl _) (Nat.dvd_zero _) (by omega)) hr
 
 /-- A store of `v` into an `int` static's cell reads back. -/
-theorem storeInt_holds {m : Mem} {b : BlockId} (hob : ObjB m b 4) {v : Int} (h1 : -2 ^ 31 ≤ v) (h2 : v < 2 ^ 31) :
+theorem storeInt_holds {m : Mem} {b : BlockId} (hob : ObjB m b 4 4) {v : Int} (h1 : -2 ^ 31 ≤ v) (h2 : v < 2 ^ 31) :
     (Cell.num 0 4 true v).Holds (VerifiedCC.Logic.setMem m b 0 ((bytesOfInt 4 v).map VerifiedCC.C.AByte.int)) b :=
-  hob.store_num (.inl rfl) (Nat.dvd_zero _) (by omega) (wrapInt_signed (by simpa using h1) (by simpa using h2) (by decide))
+  hob.store_num (.inl rfl) (Nat.dvd_refl _) (Nat.dvd_zero _) (by omega) (wrapInt_signed (by simpa using h1) (by simpa using h2) (by decide))
 
-theorem ObjB.mono {m : Mem} {b : BlockId} {sz sz' : Nat} (h : ObjB m b sz) (hle : sz' ≤ sz) : ObjB m b sz' := by
+theorem ObjB.mono {m : Mem} {b : BlockId} {sz sz' al : Nat} (h : ObjB m b sz al) (hle : sz' ≤ sz) : ObjB m b sz' al := by
   obtain ⟨blk, hb, h1, h2, h3, h4⟩ := h
   exact ⟨blk, hb, h1, h2, Nat.le_trans hle h3, h4⟩
 
 /-- A store of `q` into a pointer static's cell reads back. -/
-theorem storePtr_holds {m : Mem} {b : BlockId} (hob : ObjB m b 8) (q : Ptr) :
+theorem storePtr_holds {m : Mem} {b : BlockId} (hob : ObjB m b 8 8) (q : Ptr) :
     (Cell.ptr 0 q).Holds (VerifiedCC.Logic.setMem m b 0 (ptrFrags q)) b :=
-  ptrCellAt_storePtrMem (hob.readAt (.inr rfl) (Nat.dvd_zero _) (by omega)) q
+  ptrCellAt_storePtrMem (hob.readAt (.inr rfl) (Nat.dvd_refl _) (Nat.dvd_zero _) (by omega)) q
 
 /-- `SOK` and `ObjB` of a static carried to the current entry memory. -/
 theorem Wc.sok {m₀ m : Mem} {ws : List (BlockId × Cell)} (h : Wc m₀ m ws) {P : Ast.Program} {s : String}
@@ -247,8 +248,8 @@ theorem seg380 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (NL :
     (hF : Fr L m₀ A S M) (hu : L.units[A.unit]? = some nauty) (hK : ∀ b, K b → b < m₀.next)
     {so : Slot} (hlo : look S "orbits_arg" = some so) (hlayo : so.lay = .ptr) {qo : Ptr} (hvo : so.v = .ptr qo)
     {ss : Slot} (hls : look S "stats_arg" = some ss) (hlays : ss.lay = .ptr) {qs : Ptr} (hvs : ss.v = .ptr qs)
-    (hso : SOK L A nauty m₀ "orbits" (NL.blk uNauty "orbits")) (hoo : ObjB m₀ (NL.blk uNauty "orbits") 8)
-    (hss : SOK L A nauty m₀ "stats" (NL.blk uNauty "stats")) (hos : ObjB m₀ (NL.blk uNauty "stats") 8)
+    (hso : SOK L A nauty m₀ "orbits" (NL.blk uNauty "orbits")) (hoo : ObjB m₀ (NL.blk uNauty "orbits") 8 8)
+    (hss : SOK L A nauty m₀ "stats" (NL.blk uNauty "stats")) (hos : ObjB m₀ (NL.blk uNauty "stats") 8 8)
     (hne : NL.blk uNauty "orbits" ≠ NL.blk uNauty "stats")
     (hKo : ¬ K (NL.blk uNauty "orbits")) (hKs : ¬ K (NL.blk uNauty "stats"))
     (p : Nat → SrcPos) {rest : List Stmt}
@@ -265,7 +266,7 @@ theorem seg380 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (NL :
   refine reach_nullSeq hIK hI₁ fun hI₁ => ?_
   unfold nau.L381 at hI₁ ⊢
   have hss₁ := hW₁.sok hss
-  have hos₁ := hW₁.objB _ _ hos
+  have hos₁ := hW₁.objB _ _ _ hos
   exact reach_wc hIK hF₁ hW₁ hK
     (asgL_staticPtr hF₁ hu hss₁ hos₁ (Fr.ptrVal hF₁ hls hlays hvs ⟨rfl, by rw [hT]; rfl⟩) rfl (by rw [hT]; rfl))
     hss₁.2.2.1 hos₁.shared hKs (storePtr_holds hos₁ qs)
@@ -309,11 +310,11 @@ theorem seg478 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (NL :
     (hvw : sw.v = .int ws)
     {sa : Slot} (hla : look S "ws_arg" = some sa) (hlaya : sa.lay = .ptr) {qa : Ptr} (hva : sa.v = .ptr qa)
     (hs1 : SOK L A nauty m₀ "noncheaplevel" (NL.blk uNauty "noncheaplevel"))
-    (ho1 : ObjB m₀ (NL.blk uNauty "noncheaplevel") 4)
+    (ho1 : ObjB m₀ (NL.blk uNauty "noncheaplevel") 4 4)
     (hs2 : SOK L A nauty m₀ "eqlev_canon" (NL.blk uNauty "eqlev_canon"))
-    (ho2 : ObjB m₀ (NL.blk uNauty "eqlev_canon") 4)
+    (ho2 : ObjB m₀ (NL.blk uNauty "eqlev_canon") 4 4)
     (hs3 : SOK L A nauty m₀ "workspace" (NL.blk uNauty "workspace"))
-    (ho3 : ObjB m₀ (NL.blk uNauty "workspace") 8)
+    (ho3 : ObjB m₀ (NL.blk uNauty "workspace") 8 8)
     (hsm : SOK L A nauty m₀ "m" (NL.blk uNauty "m")) {mv : Int} (him : IntAt m₀ (NL.blk uNauty "m") 0 mv)
     (h12 : NL.blk uNauty "noncheaplevel" ≠ NL.blk uNauty "eqlev_canon")
     (h13 : NL.blk uNauty "noncheaplevel" ≠ NL.blk uNauty "workspace")
@@ -336,7 +337,7 @@ theorem seg478 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (NL :
   refine reach_nullSeq hIK hI₁ fun hI₁ => ?_
   unfold nau.L479 at hI₁ ⊢
   have hs2₁ := hW₁.sok hs2
-  have ho2₁ := hW₁.objB _ _ ho2
+  have ho2₁ := hW₁.objB _ _ _ ho2
   refine reach_wc hIK hF₁ hW₁ hK (asgL_staticInt hT hF₁ hu hs2₁ ho2₁ (v := -1) pv_neg1) hs2₁.2.2.1 ho2₁.shared hK2
     (storeInt_holds ho2₁ (by omega) (by omega))
     (fun e he hb => by simp only [List.mem_singleton] at he; subst he; exact absurd hb h12) hI₁ ?_
@@ -356,7 +357,7 @@ theorem seg478 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (NL :
   have hW₃ := hW₂.same (m' := addCons m₂ cs) rfl rfl (attrsFrame_addCons m₂ cs)
   unfold nau.L482 at hI₃ ⊢
   have hs3₃ := hW₃.sok hs3
-  have ho3₃ := hW₃.objB _ _ ho3
+  have ho3₃ := hW₃.objB _ _ _ ho3
   exact reach_wc hIK hF₃ hW₃ hK
     (asgL_staticPtr hF₃ hu hs3₃ ho3₃ (Fr.ptrVal hF₃ hla hlaya hva ⟨rfl, by rw [hT]; rfl⟩) rfl (by rw [hT]; rfl))
     hs3₃.2.2.1 ho3₃.shared hK3 (storePtr_holds ho3₃ qa)
@@ -368,7 +369,7 @@ theorem seg478 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (NL :
 
 /-! ### Stores into `stats`'s counters -/
 
-theorem ObjB.lt_size {m : Mem} {b : BlockId} {sz : Nat} (h : ObjB m b sz) :
+theorem ObjB.lt_size {m : Mem} {b : BlockId} {sz al : Nat} (h : ObjB m b sz al) :
     ∃ blk, m.blocks b = some blk ∧ blk.alive = true ∧ blk.isObject = true ∧ sz ≤ blk.size := by
   obtain ⟨blk, hb, h1, h2, h3, -⟩ := h
   exact ⟨blk, hb, h1, by simp [Block.isObject, h2], h3⟩
@@ -383,7 +384,7 @@ that the static `stats` points at, recorded as a cell. -/
 theorem reach_statsNum (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) {m : Mem}
     (hF : Fr L m A S M) (hu : L.units[A.unit]? = some nauty) {ws : List (BlockId × Cell)} (hW : Wc m₀ m ws)
     (hK : ∀ b, K b → b < m₀.next) {sb bst : BlockId} (hs : SOK L A nauty m₀ "stats" sb)
-    (hp : PtrAt m₀ sb 0 (.blk bst 0 .whole)) (hsb : sb ∉ ws.map Prod.fst) (hob : ObjB m₀ bst 88)
+    (hp : PtrAt m₀ sb 0 (.blk bst 0 .whole)) (hsb : sb ∉ ws.map Prod.fst) (hob : ObjB m₀ bst 88 8)
     (hbn : bst < m₀.next) (hKb : ¬ K bst) {i o : Nat}
     (hmo : (memberOf (L.comps A.unit) 39 i).map Member.offset = some o) {w : Nat} (hw : w = 4 ∨ w = 8)
     (hd : w ∣ o) (hle : o + w ≤ 88) {t : QualType} (ht : intTy t = true) {sg : Bool}
@@ -396,13 +397,14 @@ theorem reach_statsNum (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linu
       Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
     Reach (openLTS L E) I W Q (.stmt (.expr (.mk (.assign (statsM i t l₁ l₂ l₃ l₄) rhs) ty cat loc)) k A stk M, log) := by
   have hsz : compSize (L.comps A.unit) 39 = some 88 := by unfold Linked.comps; rw [hu]; rfl
+  have hw8 : w ∣ 8 := by rcases hw with rfl | rfl <;> decide
   obtain ⟨mb, hmb, rfl⟩ : ∃ mb, memberOf (L.comps A.unit) 39 i = some mb ∧ mb.offset = o := by
     cases h' : memberOf (L.comps A.unit) 39 i with
     | none => rw [h'] at hmo; cases hmo
     | some mb => rw [h'] at hmo; exact ⟨mb, rfl, Option.some.inj hmo⟩
   have hs' := hW.sok hs
   have hp' := hW.ptrAt hsb hp
-  have hob₁ := hW.objB _ _ hob
+  have hob₁ := hW.objB _ _ _ hob
   have hbn₁ : bst < m.next := by rw [hW.next]; exact hbn
   have hobM := hob₁.blocks (blocks_lt hF hbn₁)
   have hpe := pv_staticPtr (t' := nau.ty22) (cat := .rvalue) (l := l₁) (l' := l₂) (f₁ := false) (f₂ := false)
@@ -414,8 +416,8 @@ theorem reach_statsNum (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linu
   simp only [Nat.zero_add] at hl
   have hvf : volFree ⟨L, A⟩ (statsM i t l₁ l₂ l₃ l₄) = true := by
     simp [volFree, namedObj, ptrObj, pendAcc, Linked.comps, hu]
-  refine reach_wc hIK hF hW hK (asgL_int hl hvf ht hacc (hobM.slotAt hw hd hle) hr) hbn₁ hob₁.shared hKb
-    (hob₁.store_num hw hd hle hv) (fun e he hb' => ?_) hI h
+  refine reach_wc hIK hF hW hK (asgL_int hl hvf ht hacc (hobM.slotAt hw hw8 hd hle) hr) hbn₁ hob₁.shared hKb
+    (hob₁.store_num hw hw8 hd hle hv) (fun e he hb' => ?_) hI h
   have hv' := hW.vals e he
   rw [hb'] at hv'
   exact hv'.setMem_disj (by rw [VerifiedCC.Logic.bytesInt_length]; exact hold e he hb')
@@ -429,7 +431,7 @@ theorem seg470 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (NL :
     (hF : Fr L m₀ A S M) (hu : L.units[A.unit]? = some nauty) (hK : ∀ b, K b → b < m₀.next)
     {bst : BlockId} (hs : SOK L A nauty m₀ "stats" (NL.blk uNauty "stats"))
     (hp : PtrAt m₀ (NL.blk uNauty "stats") 0 (.blk bst 0 .whole)) (hsb : NL.blk uNauty "stats" ≠ bst)
-    (hob : ObjB m₀ bst 88) (hbn : bst < m₀.next) (hKb : ¬ K bst)
+    (hob : ObjB m₀ bst 88 8) (hbn : bst < m₀.next) (hKb : ¬ K bst)
     (hsn : SOK L A nauty m₀ "n" (NL.blk uNauty "n")) {nv : Int} (hin : IntAt m₀ (NL.blk uNauty "n") 0 nv)
     (hnb : NL.blk uNauty "n" ≠ bst) (hnv : -2 ^ 31 ≤ nv ∧ nv < 2 ^ 31)
     (p : Nat → SrcPos) {rest : List Stmt}
@@ -492,13 +494,13 @@ theorem seg489 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (NL :
     (hF : Fr L m₀ A S M) (hu : L.units[A.unit]? = some nauty) (hK : ∀ b, K b → b < m₀.next)
     (hsw : SOK L A nauty m₀ "workspace" (NL.blk uNauty "workspace")) {qw : Ptr}
     (hpw : PtrAt m₀ (NL.blk uNauty "workspace") 0 qw)
-    (hsf : SOK L A nauty m₀ "fmptr" (NL.blk uNauty "fmptr")) (hof : ObjB m₀ (NL.blk uNauty "fmptr") 8)
+    (hsf : SOK L A nauty m₀ "fmptr" (NL.blk uNauty "fmptr")) (hof : ObjB m₀ (NL.blk uNauty "fmptr") 8 8)
     {bst : BlockId} (hs : SOK L A nauty m₀ "stats" (NL.blk uNauty "stats"))
-    (hp : PtrAt m₀ (NL.blk uNauty "stats") 0 (.blk bst 0 .whole)) (hob : ObjB m₀ bst 88) (hbn : bst < m₀.next)
+    (hp : PtrAt m₀ (NL.blk uNauty "stats") 0 (.blk bst 0 .whole)) (hob : ObjB m₀ bst 88 8) (hbn : bst < m₀.next)
     (hsp : SOK L A nauty m₀ "needshortprune" (NL.blk uNauty "needshortprune"))
-    (hop : ObjB m₀ (NL.blk uNauty "needshortprune") 4)
+    (hop : ObjB m₀ (NL.blk uNauty "needshortprune") 4 4)
     (hsi : SOK L A nauty m₀ "invarsuclevel" (NL.blk uNauty "invarsuclevel"))
-    (hoi : ObjB m₀ (NL.blk uNauty "invarsuclevel") 4)
+    (hoi : ObjB m₀ (NL.blk uNauty "invarsuclevel") 4 4)
     (hfs : NL.blk uNauty "fmptr" ≠ NL.blk uNauty "stats") (hfb : NL.blk uNauty "fmptr" ≠ bst)
     (hfp : NL.blk uNauty "fmptr" ≠ NL.blk uNauty "needshortprune")
     (hfi : NL.blk uNauty "fmptr" ≠ NL.blk uNauty "invarsuclevel")
@@ -529,7 +531,7 @@ theorem seg489 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (NL :
   refine reach_nullSeq hIK hI₂ fun hI₂ => ?_
   unfold nau.L493 at hI₂ ⊢
   have hsp₂ := hW₂.sok hsp
-  have hop₂ := hW₂.objB _ _ hop
+  have hop₂ := hW₂.objB _ _ _ hop
   refine reach_wc hIK hF₂ hW₂ hK (asgL_staticInt hT hF₂ hu hsp₂ hop₂ (v := 0) rfl) hsp₂.2.2.1 hop₂.shared hKp
     (storeInt_holds hop₂ (by omega) (by omega))
     (fun e he hb => by
@@ -541,7 +543,7 @@ theorem seg489 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (NL :
   refine reach_nullSeq hIK hI₃ fun hI₃ => ?_
   unfold nau.L494 at hI₃ ⊢
   have hsi₃ := hW₃.sok hsi
-  have hoi₃ := hW₃.objB _ _ hoi
+  have hoi₃ := hW₃.objB _ _ _ hoi
   exact reach_wc hIK hF₃ hW₃ hK (asgL_staticInt hT hF₃ hu hsi₃ hoi₃ (v := 2000000002) rfl) hsi₃.2.2.1 hoi₃.shared
     hKi (storeInt_holds hoi₃ (by omega) (by omega))
     (fun e he hb => by
@@ -571,8 +573,8 @@ theorem seg289 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (NL :
     {sm : Slot} (hlm : look S "m_arg" = some sm) (hlaym : sm.lay = .int 4 true 4) {mv : Int} (hvm : sm.v = .int mv)
     {sn : Slot} (hln : look S "n_arg" = some sn) (hlayn : sn.lay = .int 4 true 4) {nv : Int} (hvn : sn.v = .int nv)
     (hn1 : 0 < nv) (hn2 : nv ≤ 64 * mv) (hn3 : nv ≤ 2000000000) (hm : mv ≤ 31250001)
-    (hsm : SOK L A nauty m₀ "m" (NL.blk uNauty "m")) (hom : ObjB m₀ (NL.blk uNauty "m") 4)
-    (hsn : SOK L A nauty m₀ "n" (NL.blk uNauty "n")) (hon : ObjB m₀ (NL.blk uNauty "n") 4)
+    (hsm : SOK L A nauty m₀ "m" (NL.blk uNauty "m")) (hom : ObjB m₀ (NL.blk uNauty "m") 4 4)
+    (hsn : SOK L A nauty m₀ "n" (NL.blk uNauty "n")) (hon : ObjB m₀ (NL.blk uNauty "n") 4 4)
     (hmn : NL.blk uNauty "m" ≠ NL.blk uNauty "n") (hKm : ¬ K (NL.blk uNauty "m")) (hKn : ¬ K (NL.blk uNauty "n"))
     (p : Nat → SrcPos) {rest : List Stmt}
     (hI : I (.stmt (nau.L289 p) (.seq (nau.L296 p :: nau.L318 p :: nau.L348 p :: nau.L349 p :: rest) k) A stk M,
@@ -614,7 +616,7 @@ theorem seg289 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (NL :
   refine reach_nullSeq hIK hI₃ fun hI₃ => ?_
   unfold nau.L348 at hI₃ ⊢
   have hsm₃ := hW₃.sok hsm
-  have hom₃ := hW₃.objB _ _ hom
+  have hom₃ := hW₃.objB _ _ _ hom
   refine reach_wc hIK hF₃ hW₃ hK (asgL_staticInt hT hF₃ hu hsm₃ hom₃
       (Fr.pureVal hF₃ hlm hlaym hvm ⟨rfl, by rw [hT]; rfl⟩)) hsm₃.2.2.1 hom₃.shared hKm
     (storeInt_holds hom₃ (by omega) (by omega)) (by simp) hI₃ ?_
@@ -622,7 +624,7 @@ theorem seg289 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (NL :
   refine reach_nullSeq hIK hI₄ fun hI₄ => ?_
   unfold nau.L349 at hI₄ ⊢
   have hsn₄ := hW₄.sok hsn
-  have hon₄ := hW₄.objB _ _ hon
+  have hon₄ := hW₄.objB _ _ _ hon
   exact reach_wc hIK hF₄ hW₄ hK (asgL_staticInt hT hF₄ hu hsn₄ hon₄
       (Fr.pureVal hF₄ hln hlayn hvn ⟨rfl, by rw [hT]; rfl⟩)) hsn₄.2.2.1 hon₄.shared hKn
     (storeInt_holds hon₄ (by omega) (by omega))
@@ -635,8 +637,8 @@ theorem seg374 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (NL :
     (hF : Fr L m₀ A S M) (hu : L.units[A.unit]? = some nauty) (hK : ∀ b, K b → b < m₀.next)
     (hsm : SOK L A nauty m₀ "m" (NL.blk uNauty "m")) {mv : Int} (him : IntAt m₀ (NL.blk uNauty "m") 0 mv)
     (hmv : -2 ^ 31 ≤ mv ∧ mv < 2 ^ 31)
-    (hsa : SOK L A nauty m₀ "alloc_m" (NL.blk uNauty "alloc_m")) (hoa : ObjB m₀ (NL.blk uNauty "alloc_m") 4)
-    (hst : SOK L A nauty m₀ "tcnode0" (NL.blk uNauty "tcnode0")) (hot : ObjB m₀ (NL.blk uNauty "tcnode0") 16)
+    (hsa : SOK L A nauty m₀ "alloc_m" (NL.blk uNauty "alloc_m")) (hoa : ObjB m₀ (NL.blk uNauty "alloc_m") 4 4)
+    (hst : SOK L A nauty m₀ "tcnode0" (NL.blk uNauty "tcnode0")) (hot : ObjB m₀ (NL.blk uNauty "tcnode0") 16 8)
     (hat : NL.blk uNauty "alloc_m" ≠ NL.blk uNauty "tcnode0")
     (hKa : ¬ K (NL.blk uNauty "alloc_m")) (hKt : ¬ K (NL.blk uNauty "tcnode0"))
     (p : Nat → SrcPos) {rest : List Stmt}
@@ -652,7 +654,7 @@ theorem seg374 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (NL :
   refine reach_nullSeq hIK hI₁ fun hI₁ => ?_
   unfold nau.L375 at hI₁ ⊢
   have hst₁ := hW₁.sok hst
-  have hot₁ := hW₁.objB _ _ hot
+  have hot₁ := hW₁.objB _ _ _ hot
   have hbn : NL.blk uNauty "tcnode0" < m₁.next := hst₁.2.2.1
   have hotM := hot₁.blocks (blocks_lt hF₁ hbn)
   obtain ⟨mb, hmb, hoff⟩ : ∃ mb, memberOf (L.comps A.unit) 50 0 = some mb ∧ mb.offset = 0 := by
@@ -668,7 +670,7 @@ theorem seg374 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (NL :
   rw [hoff] at hl
   exact reach_wc hIK hF₁ hW₁ hK
     (asgL_ptr hl (by simp only [volFree, namedObj, Linked.comps, hu]; rfl) rfl (by rw [hT]; rfl)
-      (hotM.slotAt (.inr rfl) (Nat.dvd_zero _) (by omega)) (pv_NULL rfl rfl))
+      (hotM.slotAt (.inr rfl) (Nat.dvd_refl _) (Nat.dvd_zero _) (by omega)) (pv_NULL rfl rfl))
     hbn hot₁.shared hKt (storePtr_holds (hot₁.mono (by omega)) (.addr 0))
     (fun e he hb => by simp only [List.mem_singleton] at he; subst he; exact absurd hb hat) hI₁ h
 
@@ -744,7 +746,7 @@ theorem noPad_ptrs {T : Target} {es : Array EnumInfo} {cs : Array Composite} {c 
       cases this
     · cases hcov
 
-theorem ObjB.slotAt8 {m : Mem} {b : BlockId} {sz : Nat} (h : ObjB m b sz) {n : Nat} (hn : 0 < n) (hle : n ≤ sz) :
+theorem ObjB.slotAt8 {m : Mem} {b : BlockId} {sz : Nat} (h : ObjB m b sz 8) {n : Nat} (hn : 0 < n) (hle : n ≤ sz) :
     SlotAt m b 0 n 8 := by
   obtain ⟨blk, hb, h1, h2, h3, h4, h5, h6, -⟩ := h
   exact ⟨blk, hb, ⟨hn, h1, by simp [Block.isObject, h2], by omega, h4, Nat.dvd_zero _, by decide, h5⟩,
@@ -760,7 +762,7 @@ theorem seg272 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (NL :
     (hc : ptrCellAt M sl.b 0 8 = some (.blk ob 0 .whole)) (hob : ob < m₀.next) (hL : LiveObj m₀ ob 128)
     {dg : BlockId} (hp : PtrAt m₀ ob 104 (.blk dg 0 .whole)) (hdb : dg < m₀.next) (hdr : ReadAt m₀ dg 0 88 8)
     {bs : List AByte} (hbs : bytesAt m₀ dg 0 88 = some bs)
-    (hsd : SOK L A nauty m₀ "dispatch" (NL.blk uNauty "dispatch")) (hod : ObjB m₀ (NL.blk uNauty "dispatch") 88)
+    (hsd : SOK L A nauty m₀ "dispatch" (NL.blk uNauty "dispatch")) (hod : ObjB m₀ (NL.blk uNauty "dispatch") 88 8)
     (hne : NL.blk uNauty "dispatch" ≠ dg) (hKd : ¬ K (NL.blk uNauty "dispatch"))
     (p : Nat → SrcPos) (hI : I (.stmt (nau.L272 p) k A stk M, log))
     (h : ∀ m' M', Fr L m' A S M' → Wc m₀ m' [(NL.blk uNauty "dispatch", .bytes 0 bs)] →

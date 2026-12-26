@@ -66,13 +66,13 @@ theorem CanonOpts.blocks {L : Linked} {NL : NautyLink L} {m m' : Mem} {b : Block
 /-- A `Wc` from a condition's observed memory is one from its base. -/
 theorem Wc.ofAddCons {m₀ m : Mem} {cs : List PlaceCon} {ws : List (BlockId × Cell)} (h : Wc (addCons m₀ cs) m ws) :
     Wc m₀ m ws :=
-  ⟨h.next, AttrsFrame.trans (attrsFrame_addCons m₀ cs) h.attrs, h.keep, h.vals, fun b sz hb => h.objB b sz hb⟩
+  ⟨h.next, AttrsFrame.trans (attrsFrame_addCons m₀ cs) h.attrs, h.keep, h.vals, fun b sz al hb => h.objB b sz al hb⟩
 
 /-- **Two runs of writes**, the second's blocks apart from the first's. -/
 theorem Wc.trans {m₀ m₁ m₂ : Mem} {ws₁ ws₂ : List (BlockId × Cell)} (h₁ : Wc m₀ m₁ ws₁) (h₂ : Wc m₁ m₂ ws₂)
     (hd : ∀ e ∈ ws₁, e.1 ∉ ws₂.map Prod.fst) : Wc m₀ m₂ (ws₂ ++ ws₁) := by
   refine ⟨h₂.next.trans h₁.next, AttrsFrame.trans h₁.attrs h₂.attrs, fun b hb => ?_, fun e he => ?_,
-    fun b sz hb => h₂.objB b sz (h₁.objB b sz hb)⟩
+    fun b sz al hb => h₂.objB b sz al (h₁.objB b sz al hb)⟩
   · simp only [List.map_append, List.mem_append, not_or] at hb
     exact (h₂.keep b hb.1).trans (h₁.keep b hb.2)
   · rcases List.mem_append.mp he with he | he
@@ -149,7 +149,7 @@ theorem stretch265 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (
     {ob : BlockId} (hv : sl.v = .ptr (.blk ob 0 .whole)) (hob : ob < m₀.next) (hL : LiveObj m₀ ob 128)
     {dg : BlockId} (hp : PtrAt m₀ ob 104 (.blk dg 0 .whole)) (hda : m₀.isAlive dg) (hdb : dg < m₀.next)
     (hdr : ReadAt m₀ dg 0 88 8) {bs : List AByte} (hbs : bytesAt m₀ dg 0 88 = some bs)
-    (hsd : SOK L A nauty m₀ "dispatch" (NL.blk uNauty "dispatch")) (hod : ObjB m₀ (NL.blk uNauty "dispatch") 88)
+    (hsd : SOK L A nauty m₀ "dispatch" (NL.blk uNauty "dispatch")) (hod : ObjB m₀ (NL.blk uNauty "dispatch") 88 8)
     (hne : NL.blk uNauty "dispatch" ≠ dg) (hKd : ¬ K (NL.blk uNauty "dispatch"))
     (p : Nat → SrcPos) (hI : I (.stmt (nau.L265 p) k A stk M, log))
     (h : ∀ m' M', Fr L m' A S M' → Wc m₀ m' [(NL.blk uNauty "dispatch", .bytes 0 bs)] →
@@ -175,8 +175,8 @@ theorem stretch279 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (
     {sm : Slot} (hlm : look S "m_arg" = some sm) (hlaym : sm.lay = .int 4 true 4) {mv : Int} (hvm : sm.v = .int mv)
     {sn : Slot} (hln : look S "n_arg" = some sn) (hlayn : sn.lay = .int 4 true 4) {nv : Int} (hvn : sn.v = .int nv)
     (hn1 : 0 < nv) (hn2 : nv ≤ 64 * mv) (hn3 : nv ≤ 2000000000) (hm : mv ≤ 31250001)
-    (hsm : SOK L A nauty m₀ "m" (NL.blk uNauty "m")) (hom : ObjB m₀ (NL.blk uNauty "m") 4)
-    (hsn : SOK L A nauty m₀ "n" (NL.blk uNauty "n")) (hon : ObjB m₀ (NL.blk uNauty "n") 4)
+    (hsm : SOK L A nauty m₀ "m" (NL.blk uNauty "m")) (hom : ObjB m₀ (NL.blk uNauty "m") 4 4)
+    (hsn : SOK L A nauty m₀ "n" (NL.blk uNauty "n")) (hon : ObjB m₀ (NL.blk uNauty "n") 4 4)
     (hKm : ¬ K (NL.blk uNauty "m")) (hKn : ¬ K (NL.blk uNauty "n"))
     (p : Nat → SrcPos) {rest : List Stmt}
     (hI : I (.stmt (nau.L279 p) (.seq (nau.L289 p :: nau.L296 p :: nau.L318 p :: nau.L348 p :: nau.L349 p :: rest)
@@ -202,14 +202,14 @@ theorem stretch374_of (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux
     (hF : Fr L m₀ A S M) (hu : L.units[A.unit]? = some nauty) (hK : ∀ b, K b → b < m₀.next)
     (hsm : SOK L A nauty m₀ "m" (NL.blk uNauty "m")) {mv : Int} (him : IntAt m₀ (NL.blk uNauty "m") 0 mv)
     (hmv : -2 ^ 31 ≤ mv ∧ mv < 2 ^ 31)
-    (hsa : SOK L A nauty m₀ "alloc_m" (NL.blk uNauty "alloc_m")) (hoa : ObjB m₀ (NL.blk uNauty "alloc_m") 4)
-    (hst : SOK L A nauty m₀ "tcnode0" (NL.blk uNauty "tcnode0")) (hot : ObjB m₀ (NL.blk uNauty "tcnode0") 16)
+    (hsa : SOK L A nauty m₀ "alloc_m" (NL.blk uNauty "alloc_m")) (hoa : ObjB m₀ (NL.blk uNauty "alloc_m") 4 4)
+    (hst : SOK L A nauty m₀ "tcnode0" (NL.blk uNauty "tcnode0")) (hot : ObjB m₀ (NL.blk uNauty "tcnode0") 16 8)
     (hat : NL.blk uNauty "alloc_m" ≠ NL.blk uNauty "tcnode0")
     (hKa : ¬ K (NL.blk uNauty "alloc_m")) (hKt : ¬ K (NL.blk uNauty "tcnode0"))
     {so : Slot} (hlo : look S "orbits_arg" = some so) (hlayo : so.lay = .ptr) {qo : Ptr} (hvo : so.v = .ptr qo)
     {ss : Slot} (hls : look S "stats_arg" = some ss) (hlays : ss.lay = .ptr) {qs : Ptr} (hvs : ss.v = .ptr qs)
-    (hso : SOK L A nauty m₀ "orbits" (NL.blk uNauty "orbits")) (hoo : ObjB m₀ (NL.blk uNauty "orbits") 8)
-    (hss : SOK L A nauty m₀ "stats" (NL.blk uNauty "stats")) (hos : ObjB m₀ (NL.blk uNauty "stats") 8)
+    (hso : SOK L A nauty m₀ "orbits" (NL.blk uNauty "orbits")) (hoo : ObjB m₀ (NL.blk uNauty "orbits") 8 8)
+    (hss : SOK L A nauty m₀ "stats" (NL.blk uNauty "stats")) (hos : ObjB m₀ (NL.blk uNauty "stats") 8 8)
     (hne : NL.blk uNauty "orbits" ≠ NL.blk uNauty "stats")
     (hKo : ¬ K (NL.blk uNauty "orbits")) (hKs : ¬ K (NL.blk uNauty "stats"))
     (hd₁ : ∀ x ∈ ["alloc_m", "tcnode0"], ∀ y ∈ ["orbits", "stats"], NL.blk uNauty x ≠ NL.blk uNauty y)
@@ -241,8 +241,8 @@ theorem stretch374_of (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux
     intro x hx
     simp only [List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false, not_or]
     exact ⟨fun e => hd₁ "tcnode0" (by simp) x hx e.symm, fun e => hd₁ "alloc_m" (by simp) x hx e.symm⟩
-  refine seg380 hIK hT NL hF₁ hu hK₁ hlo hlayo hvo hls hlays hvs (hW₁.sok hso) (hW₁.objB _ _ hoo) (hW₁.sok hss)
-    (hW₁.objB _ _ hos) hne hKo hKs p hI₁ ?_
+  refine seg380 hIK hT NL hF₁ hu hK₁ hlo hlayo hvo hls hlays hvs (hW₁.sok hso) (hW₁.objB _ _ _ hoo) (hW₁.sok hss)
+    (hW₁.objB _ _ _ hos) hne hKo hKs p hI₁ ?_
   intro m₂ M₂ hF₂ hW₂ hI₂
   have hW := hW₁.trans hW₂ (by
     intro e he
@@ -275,13 +275,13 @@ theorem stretch374 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (
     (hF : Fr L m₀ A S M) (hu : L.units[A.unit]? = some nauty) (hK : ∀ b, K b → b < m₀.next)
     (hsm : SOK L A nauty m₀ "m" (NL.blk uNauty "m")) {mv : Int} (him : IntAt m₀ (NL.blk uNauty "m") 0 mv)
     (hmv : -2 ^ 31 ≤ mv ∧ mv < 2 ^ 31)
-    (hsa : SOK L A nauty m₀ "alloc_m" (NL.blk uNauty "alloc_m")) (hoa : ObjB m₀ (NL.blk uNauty "alloc_m") 4)
-    (hst : SOK L A nauty m₀ "tcnode0" (NL.blk uNauty "tcnode0")) (hot : ObjB m₀ (NL.blk uNauty "tcnode0") 16)
+    (hsa : SOK L A nauty m₀ "alloc_m" (NL.blk uNauty "alloc_m")) (hoa : ObjB m₀ (NL.blk uNauty "alloc_m") 4 4)
+    (hst : SOK L A nauty m₀ "tcnode0" (NL.blk uNauty "tcnode0")) (hot : ObjB m₀ (NL.blk uNauty "tcnode0") 16 8)
     (hKa : ¬ K (NL.blk uNauty "alloc_m")) (hKt : ¬ K (NL.blk uNauty "tcnode0"))
     {so : Slot} (hlo : look S "orbits_arg" = some so) (hlayo : so.lay = .ptr) {qo : Ptr} (hvo : so.v = .ptr qo)
     {ss : Slot} (hls : look S "stats_arg" = some ss) (hlays : ss.lay = .ptr) {qs : Ptr} (hvs : ss.v = .ptr qs)
-    (hso : SOK L A nauty m₀ "orbits" (NL.blk uNauty "orbits")) (hoo : ObjB m₀ (NL.blk uNauty "orbits") 8)
-    (hss : SOK L A nauty m₀ "stats" (NL.blk uNauty "stats")) (hos : ObjB m₀ (NL.blk uNauty "stats") 8)
+    (hso : SOK L A nauty m₀ "orbits" (NL.blk uNauty "orbits")) (hoo : ObjB m₀ (NL.blk uNauty "orbits") 8 8)
+    (hss : SOK L A nauty m₀ "stats" (NL.blk uNauty "stats")) (hos : ObjB m₀ (NL.blk uNauty "stats") 8 8)
     (hKo : ¬ K (NL.blk uNauty "orbits")) (hKs : ¬ K (NL.blk uNauty "stats"))
     {sl : Slot} (hl : look S "options" = some sl) (hlay : sl.lay = .ptr) {bo : BlockId}
     (hv : sl.v = .ptr (.blk bo 0 .whole)) (hbo : bo < m₀.next) (hopt : CanonOpts NL m₀ bo)
