@@ -31,6 +31,14 @@ for `al`-byte cells (v6b; `malloc`'s blocks are 16-aligned). -/
 def LiveAt (m : Mem) (b : BlockId) (sz al : Nat) : Prop :=
   ∃ blk, m.blocks b = some blk ∧ blk.alive = true ∧ blk.isObject = true ∧ sz ≤ blk.size ∧ BlkAligned blk al
 
+/-- Block `b` is writable storage with no `const` and no `volatile` part
+(v14): a store to it is `WritableBytes` (`writableBytes_of_blockConstFree`)
+and its cells are `ReadOK` (`blockVolFree`). `NautyState.writable`'s
+condition, for one block, plus the volatile check. -/
+def WritableAt (m : Mem) (b : BlockId) : Prop :=
+  ∀ blk, m.blocks b = some blk → blk.kind = .object true ∧ VerifiedCC.Logic.blockConstFree blk = true ∧
+    VerifiedCC.Logic.blockVolFree blk = true
+
 /-- Cells of `w` bytes, signed `sg`, aligned `w`, from offset `off` of `b`, hold `cs`. -/
 def CellsAt (m : Mem) (b : BlockId) (off w : Nat) (sg : Bool) (cs : List Int) : Prop :=
   LiveAt m b (off + w * cs.length) w ∧ ∀ i (h : i < cs.length), cellValAt m b (off + w * i) w sg w = some cs[i]
