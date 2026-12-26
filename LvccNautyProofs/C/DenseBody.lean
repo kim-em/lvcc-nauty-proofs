@@ -4,6 +4,7 @@ import TrackerTheorems.VCG.ReachPtrCompound
 import TrackerTheorems.VCG.Arrays
 import TrackerTheorems.VCG.ReachMember
 import TrackerTheorems.VCG.PtrEq
+import LvccNautyProofs.C.DenseFrame
 
 namespace LvccNautyProofs.C.DenseBody
 open VerifiedCC VerifiedCC.C VerifiedCC.Logic VerifiedCC.Logic.VCG LeanCFrontend LeanCFrontend.Ast
@@ -250,6 +251,7 @@ theorem reach_head (hT : L.target = Target.x86_64_linux) (hIK : VCG.IKeep I K)
     (hI : I (.stmt (dnB.L655 p) (.seq [dnB.L661 p, dnB.L662 p, dnB.L673_8 p, .null, dnB.L676 p, dnB.L677 p] kk)
       (dAl b c) stk M, log))
     (h : ∀ m₁ M', (∀ b, K b → b < m₁.next) → m₁.next = m₀.next → m₁.blocks = m₀.blocks →
+      LvccNautyProofs.C.DenseFrame.Moves m₀ m₁ →
       FrB heap L m₁ (dAl b c) (headS b c bg bl bpt bo bopt bst bh n) M' →
       I (.stmt (dnB.L673_8 p) (.seq [.null, dnB.L676 p, dnB.L677 p] kk) (dAl b c) stk M', log) →
       Reach (openLTS L E) I W Q (.stmt (dnB.L673_8 p) (.seq [.null, dnB.L676 p, dnB.L677 p] kk) (dAl b c) stk M', log)) :
@@ -288,11 +290,12 @@ theorem reach_head (hT : L.target = Target.x86_64_linux) (hIK : VCG.IKeep I K)
   c_vcg
   case h.ht.h.h.h.h.h.h =>
     c_loop (fun (j : Nat) A' M'' => A' = dAl b c ∧ j ≤ n ∧ ∃ m₁ : Mem, (∀ b, K b → b < m₁.next) ∧
-      m₁.next = m₀.next ∧ m₁.blocks = m₀.blocks ∧
+      m₁.next = m₀.next ∧ m₁.blocks = m₀.blocks ∧ LvccNautyProofs.C.DenseFrame.Moves m₀ m₁ ∧
       FrB heap L m₁ A' (scanS b c bg bl bpt bo bopt bst bh n j) M'') (fun j => n - j) 0
-    case start => exact ⟨rfl, Nat.zero_le _, _, hK₁, rfl, rfl, by simpa using ‹FrB heap L (addCons m₀ cs) _ _ _›⟩
+    case start => exact ⟨rfl, Nat.zero_le _, _, hK₁, rfl, rfl, LvccNautyProofs.C.DenseFrame.Moves.addCons m₀ cs,
+      by simpa using ‹FrB heap L (addCons m₀ cs) _ _ _›⟩
     case pass =>
-      rintro j A' M'' ⟨rfl, hj, m₁, hK₂, hn₂, hb₂, hF₃⟩ hI₃ ih
+      rintro j A' M'' ⟨rfl, hj, m₁, hK₂, hn₂, hb₂, hmv₂, hF₃⟩ hI₃ ih
       c_enter
       case ht =>
         have hjn : j < n := by assumption
@@ -331,14 +334,15 @@ theorem reach_head (hT : L.target = Target.x86_64_linux) (hIK : VCG.IKeep I K)
             8 * (TrackerTheorems.Graphs.words n * (j + 1)) := by
           unfold cpdBy mw; simp only [Bool.false_eq_true, ite_false]; rw [Nat.mul_succ]; push_cast; omega
         rw [e2] at hF₅
-        refine ih (j + 1) _ _ ⟨rfl, hjn, addCons m₁ cs', hK₄, hn₂, hb₂, ?_⟩ (by omega) hI₅
+        refine ih (j + 1) _ _ ⟨rfl, hjn, addCons m₁ cs', hK₄, hn₂, hb₂,
+          hmv₂.trans (LvccNautyProofs.C.DenseFrame.Moves.addCons m₁ cs'), ?_⟩ (by omega) hI₅
         simpa [scanS, lS, dS] using hF₅
       all_goals first
         | exact ⟨rfl, by rw [hT]; rfl⟩
         | omega
         | skip
       obtain rfl : j = n := by omega
-      exact h m₁ M'' hK₂ hn₂ hb₂ hF₃ (by assumption)
+      exact h m₁ M'' hK₂ hn₂ hb₂ hmv₂ hF₃ (by assumption)
   all_goals first
     | exact ⟨rfl, by rw [hT]; rfl⟩
     | exact absurd (by decide) ‹¬wrapInt true 4 0 = 0›

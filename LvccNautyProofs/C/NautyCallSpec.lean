@@ -30,8 +30,9 @@ It is an `ASpecD` of unit 0's `nauty`, from the scratch arrays' state
 densenauty's proof makes of it:
 * `ret`: the value is `void`;
 * `canonlab`, `canong`, `errstatus`: DensenautySpec's three results;
-* `frame`: the call's frame, v16's `CallFrame` (`∃ cs, KeepsOn`, a538's
-  form; `KeepsH` with the written blocks exempt). Only the blocks
+* `frame`: the call's frame, Spec v16's `ChangesOnly` (`∃ cs, CallFrame`,
+  field for field a538's `KeepsOn`; at the real pin a bridge lemma between
+  lvcc's `KeepsOn` and `Spec.CallFrame` will be needed). Only the blocks
   `nauty()` writes (`callBlocks`) change below the call's `next`, and each
   keeps its shape. Above it, every block is the environment's heap or
   dead and private.
@@ -70,38 +71,6 @@ namespace LvccNautyProofs.C.NautyCall
 
 open VerifiedCC VerifiedCC.C VerifiedCC.C.Mem VerifiedCC.Logic LeanCFrontend LeanCFrontend.Ast
   TrackerTheorems.NautyCanonIO LvccNautyProofs LvccNautyProofs.Spec Hex.GraphIso.Nauty
-
-/-- Block `o` became `n` by byte writes, or (a heap block) by a `free`
-(a538's `BlkShape`, copied). -/
-def BlkShape : Option Block → Option Block → Prop
-  | none, n => n = none
-  | some o, n => ∃ blk, n = some blk ∧ blk.size = o.size ∧ blk.align = o.align ∧
-      blk.shared = o.shared ∧ blk.exposed = o.exposed ∧ blk.addr = o.addr ∧ blk.kind = o.kind ∧
-      blk.owner = o.owner ∧ blk.born = o.born ∧ blk.ty = o.ty ∧
-      ((blk.alive = o.alive ∧ blk.died = o.died) ∨ (EnvHeap o ∧ blk.alive = false))
-
-/-- `M` with the parts a call may change taken from `m` (a538's `callRest`). -/
-def callRest (m M : Mem) : Mem :=
-  { M with blocks := m.blocks, next := m.next, clock := m.clock, extCalls := m.extCalls,
-           ambNext := m.ambNext, ambChoice := m.ambChoice, constraints := m.constraints }
-
-/-- **What a call does to its caller's memory**: v16's `CallFrame`, a copy
-of a538's `KeepsOn` (TrackerTheorems/Logic/KeepsOn.lean, branch
-a538-callframe 2d2341991, not on scratch pin 0f1fbdea), field for field. -/
-structure KeepsOn (m M : Mem) (bs : List BlockId) (cs : List PlaceCon) : Prop where
-  next_le : m.next ≤ M.next
-  old : ∀ b, b < m.next → b ∉ bs → M.blocks b = m.blocks b
-  shape : ∀ b ∈ bs, b < m.next → BlkShape (m.blocks b) (M.blocks b)
-  dead : ∀ b blk, m.next ≤ b → M.blocks b = some blk →
-    EnvHeap blk ∨ (blk.alive = false ∧ ∃ d, blk.died = some d ∧ d < M.clock)
-  priv : ∀ b blk, m.next ≤ b → M.blocks b = some blk →
-    EnvHeap blk ∨ (blk.shared = false ∧ blk.exposed = false)
-  fresh : Mem.Fresh M
-  clock_le : m.clock ≤ M.clock
-  ambNext_le : m.ambNext ≤ M.ambNext
-  choice : ∀ i v, m.ambChoice i = some v → M.ambChoice i = some v
-  cons : M.constraints = cs ++ m.constraints
-  rest : callRest m M = m
 
 variable {L : Linked} (NL : NautyLink L)
 
@@ -149,7 +118,7 @@ structure NautyPost (n : Nat) (G : TrackerTheorems.Graphs.Graph n) (bl bpt bo bs
   canonlab : NatsAt M bl 0 (run n (rowsOf ((toHex G).singleColor pos)) (List.range n).toArray [n - 1]).canonlab
   canong : RowsAt M n bh 0 (run n (rowsOf ((toHex G).singleColor pos)) (List.range n).toArray [n - 1]).canong
   errstatus : IntAt M bst (stOff "errstatus") 0
-  frame : ∃ cs, KeepsOn m M (callBlocks NL bl bpt bo bst bh bw) cs
+  frame : LvccNautyProofs.Spec.ChangesOnly m M (callBlocks NL bl bpt bo bst bh bw)
 
 variable (E : EnvSpec) (I W : State × List Event → Prop)
 

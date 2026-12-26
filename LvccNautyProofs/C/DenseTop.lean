@@ -8,6 +8,7 @@ import TrackerTheorems.VCG.CallStmt
 import TrackerTheorems.VCG.ReachStore
 import VerifiedCCSpec.C.Libc.Library
 import LvccNautyProofs.Top.StaticApart
+import LvccNautyProofs.C.DenseFrame
 
 /-!
 # densenauty's body (WP5, untrusted; scratch pin 0f1fbdea)
@@ -42,8 +43,26 @@ premises, stated against `FrB true`:
   `dnB.L673_8`. a9fd's DYNALLOC1 rule (PR3c) is to prove it. The
   continuation is given the success path. The `alloc_error` path (malloc
   returns `NULL`) is the rule's to discharge (`W`'s stop at the exit).
+  Its continuation also gets the frame's entry memory's step,
+  `∃ cs, CallFrame m₀ m₁ (dnworkBlocks NL none) cs`. This is pending a9fd.
 * `CallFrameRule`: the frame after a call whose callee keeps `KeepsOn`
-  (`NautyCallSpec`'s `frame`): a538's `FrB.overwrite_keep` (layer 4).
+  (`NautyCallSpec`'s `frame`). This is a verbatim copy of a538's
+  `FrB.overwrite_keepOn` (lvcc 2c67c76f, TrackerTheorems/VCG/CallFrame.lean:301,
+  pending: not on the pin).
+
+Both rules quantify over `Spec.CallFrame` where lvcc has `KeepsOn`. The two
+are equal field for field. At the real pin, a bridge lemma between lvcc's
+`KeepsOn` and `Spec.CallFrame` will be needed.
+
+v16's `ChangesOnly` (a full `CallFrame`) is carried along the frame's entry
+memories (`DenseFrame`):
+* from `ChangesOnly.refl` at entry;
+* through `reach_head`'s observations (`Moves`);
+* through each rule's `CallFrame` step (`cf_trans`);
+* through the store to `options` (`sco_setMem`);
+* to the return's `KeepsH` (`sco_keepsH`).
+
+`CallFrameRule`'s `Mem.Fresh` premise is that `ChangesOnly`'s `fresh`.
 -/
 
 namespace LvccNautyProofs.C.DenseTop
@@ -78,6 +97,7 @@ def Dynalloc1Rule : Prop :=
     I (.stmt (dnB.L673_8 p) kk A stk M, log) →
     (∀ (m₁ M' : Mem) (log' : List Event) (bw : BlockId), FrB true L m₁ A Sc M' → (∀ b, K b → b < m₁.next) →
       m₁.next = m₀.next → (∀ b, b ≠ dnwB NL → b ≠ dnwSzB NL → m₁.blocks b = m₀.blocks b) →
+      (∃ cs, LvccNautyProofs.Spec.CallFrame m₀ m₁ (dnworkBlocks NL none) cs) →
       M.next ≤ M'.next → (∀ b, b < M.next → b ≠ dnwB NL → b ≠ dnwSzB NL → M'.blocks b = M.blocks b) →
       M.next ≤ bw → VCG.HeapBlock M' bw → WritableAt M' bw →
       DynAt M' (dnwB NL) (dnwSzB NL) 8 (some (bw, 1000 * TrackerTheorems.Graphs.words n)) →
@@ -86,15 +106,18 @@ def Dynalloc1Rule : Prop :=
       I (.stmt .null kk A stk M', log') → Reach (openLTS L E) I W Q (.stmt .null kk A stk M', log')) →
     Reach (openLTS L E) I W Q (.stmt (dnB.L673_8 p) kk A stk M, log)
 
-/-- **The frame after a call that keeps `KeepsOn`** (a538's
-`FrB.overwrite_keep`, layer 4, branch a538-callframe, not on the pin):
-the frame's memory moves to the callee's return memory `M'`, its entry
-memory overlaid with the written blocks (some `m₁`: `overlay m₀ M' bs cs`).
-No slot of the frame is among the written blocks. -/
+/-- **The frame after a call that keeps `KeepsOn`**: a verbatim copy of
+a538's `FrB.overwrite_keepOn` (lvcc 2c67c76f, branch a538-callframe,
+TrackerTheorems/VCG/CallFrame.lean:301; pending, not on the pin), with
+`KeepsOn` as `Spec.CallFrame`. The frame's memory moves to the callee's
+return memory `M'`. Its entry memory moves by the same `KeepsOn`. No slot of
+the frame is among the written blocks. -/
 def CallFrameRule : Prop :=
-  ∀ {m₀ : Mem} {A : Act} {Sc : List Scope} {M M' : Mem} {bs : List BlockId} {cs : List PlaceCon},
-    FrB true L m₀ A Sc M → KeepsOn M M' bs cs → (∀ s ∈ flat Sc, s.b ∉ bs) → MemOK M' →
-    ∃ m₁ : Mem, m₁.next = m₀.next ∧ (∀ b, b ∉ bs → m₁.blocks b = m₀.blocks b) ∧ FrB true L m₁ A Sc M'
+  ∀ {m₀ : Mem} {A : Act} {S : List Scope} {M : Mem}, FrB true L m₀ A S M →
+    ∀ {M' : Mem} {bs : List BlockId} {cs : List PlaceCon},
+    LvccNautyProofs.Spec.CallFrame M M' bs cs → (∀ s ∈ flat S, s.b ∉ bs) → MemOK M' → Mem.Fresh m₀ →
+    ∃ m₁ : Mem, m₁.next = m₀.next ∧ (∀ b, b ∉ bs → m₁.blocks b = m₀.blocks b) ∧
+      LvccNautyProofs.Spec.CallFrame m₀ m₁ bs cs ∧ FrB true L m₁ A S M'
 
 variable {NL E I W K}
 
@@ -358,12 +381,14 @@ theorem reach_tail {n : Nat} {bg bl bpt bo bopt bst bh : BlockId}
     {m₀ m₁ M : Mem} {b c : BlockId} {kk : Cont} (p : Nat → SrcPos)
     (hD : DPre NL n G bg bl bpt bo bopt bst bh m₀) (hfn : FnBlock m₀ (NL.blk uNauty "nauty") uNauty "nauty")
     (hKo : ¬ K bopt)
-    (hK : ∀ b, K b → b < m₁.next) (hn : m₁.next = m₀.next) (hb : m₁.blocks = m₀.blocks)
+    (hK : ∀ b, K b → b < m₁.next) (hn : m₁.next = m₀.next) (hb : m₁.blocks = m₀.blocks) {r : Mem}
+    (hCO : LvccNautyProofs.Spec.ChangesOnly r m₁ ([bl, bpt, bo, bopt, bst, bh] ++ staticBlocks NL))
     (hF : FrB true L m₁ (dAl b c) (headS b c bg bl bpt bo bopt bst bh n) M)
     (hI : I (.stmt (dnB.L673_8 p) (.seq [.null, dnB.L676 p, dnB.L677 p] kk) (dAl b c) stk M, log))
     (hk : ∀ (m₄ M₄ : Mem) (log₄ : List Event), FrB true L m₄ (dAl b c) (headS b c bg bl bpt bo bopt bst bh n) M₄ →
       (∀ b, K b → b < m₄.next) → m₄.next = m₀.next →
       (∀ x, x < m₀.next → x ∉ [bl, bpt, bo, bopt, bst, bh] ++ staticBlocks NL → m₄.blocks x = m₀.blocks x) →
+      LvccNautyProofs.Spec.ChangesOnly r m₄ ([bl, bpt, bo, bopt, bst, bh] ++ staticBlocks NL) →
       (∃ evs, log₄ = log ++ evs ∧ Quiet evs) → ∀ (h : 0 < n),
       NatsAt M₄ bl 0 (run n (rowsOf ((toHex G).singleColor h)) (List.range n).toArray [n - 1]).canonlab →
       RowsAt M₄ n bh 0 (run n (rowsOf ((toHex G).singleColor h)) (List.range n).toArray [n - 1]).canong →
@@ -393,7 +418,7 @@ theorem reach_tail {n : Nat} {bg bl bpt bo bopt bst bh : BlockId}
     obtain ⟨h1, h2, h3⟩ := hdws x hx
     refine ⟨by rw [hn]; exact h1, writableAt_of_blocks (hbl x h1) h2, fun blk hb' => h3 blk ?_⟩
     rw [← hbl x h1]; exact hb'
-  · intro m₂ M₂ log₂ bw hF₂ hK₂ hn₂ hb₂ hMn hMb hbw hHB hWB hDA hdw₂ hQ hI₂
+  · intro m₂ M₂ log₂ bw hF₂ hK₂ hn₂ hb₂ ⟨cs₂, hcf₂⟩ hMn hMb hbw hHB hWB hDA hdw₂ hQ hI₂
     refine reach_nullSeq hIK hI₂ fun hI₃ => reach_nullSeq hIK hI₃ fun hI₄ => ?_
     unfold dnB.L676 at hI₄ ⊢
     have hS := hNS bw
@@ -564,7 +589,24 @@ theorem reach_tail {n : Nat} {bg bl bpt bo bopt bst bh : BlockId}
         rcases hcb _ hm with h | h
         · exact Nat.not_le.2 h this.1
         · exact Nat.not_le.2 this.2 h
-    obtain ⟨m₃, hn₃, hb₃, hF₃⟩ := hCF hF₂ hKO hslot hok₃
+    have hCO₂ := LvccNautyProofs.C.DenseFrame.cf_trans hCO hcf₂ fun x hx _ => by
+      refine List.mem_append_right _ ?_
+      simp only [dnworkBlocks, Option.map_none, Option.toList_none, List.append_nil, List.mem_cons,
+        List.not_mem_nil, or_false] at hx
+      rcases hx with rfl | rfl
+      · exact dnw_static
+      · exact dnwSz_static
+    obtain ⟨m₃, hn₃, hb₃, hcf₃, hF₃⟩ := hCF hF₂ hKO hslot hok₃ (hCO₂.choose_spec.fresh)
+    have hCO₃ := LvccNautyProofs.C.DenseFrame.cf_trans hCO₂ hcf₃ fun x hx hlt => by
+      have hlt' : x < m₀.next := by rw [hn₂, hn] at hlt; exact hlt
+      unfold callBlocks at hx
+      rcases List.mem_append.1 hx with hx | hx
+      · simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+        rcases hx with rfl | rfl | rfl | rfl | rfl | rfl
+        all_goals first
+          | exact absurd hlt' (Nat.not_lt.2 (Nat.le_trans hm₀M hbw))
+          | simp
+      · exact List.mem_append_right _ hx
     refine reach_nullSeq hIK hI₅ fun hI₆ => ?_
     unfold dnB.L677 at hI₆ ⊢
     have hT := NL.target
@@ -627,7 +669,8 @@ theorem reach_tail {n : Nat} {bg bl bpt bo bopt bst bh : BlockId}
       fun x hx => setMem_blocks_ne hx
     have hnd1 := hD.apart.1
     simp only [List.nodup_cons, List.mem_cons, List.not_mem_nil, or_false, not_or] at hnd1
-    refine hk _ _ _ hF₄ hK₄ (by rw [setMem_next, hn₃, hn₂, hn]) ?_ ?_ hP.pos
+    refine hk _ _ _ hF₄ hK₄ (by rw [setMem_next, hn₃, hn₂, hn]) ?_
+      (LvccNautyProofs.C.DenseFrame.sco_setMem hCO₃ (by simp) _ _) ?_ hP.pos
       (natsAt_of_blocks (hne bl hnd1.2.1.2.2.1) hP.canonlab)
       (rowsAt_of_blocks (hne bh fun e => hnd1.2.2.2.2.1.2 e.symm) hP.canong)
       (cellsAt_of_blocks (hne bst fun e => hnd1.2.2.2.2.1.1 e.symm) hP.errstatus) hI₇
@@ -762,9 +805,10 @@ theorem denseBody (hIK : VCG.IKeep I K) (hDyn : Dynalloc1Rule NL E I W K) (hCF :
     obtain ⟨blk, h1, h2, h3, h4, -⟩ := hD.opts.1; exact ⟨blk, h1, h2, h3, h4⟩
   refine reach_head (heap := true) hT hIK p hK hF hu hopt.1 hLo hdp hrdg ⟨dblk, hdb, hdr.2.1⟩
     (lt_of_blocks hD.ok hdb) hD.opts.2.2.1 hD.n1 hD.nMax (graph_ints hD.ok hD.n1 hD.rows) (graph_noLoop G) hres
-    hBit hBal (by assumption) fun m₁ M₁ hK₁ hn₁ hb₁ hF₁ hI₁ => ?_
+    hBit hBal (by assumption) fun m₁ M₁ hK₁ hn₁ hb₁ hmv₁ hF₁ hI₁ => ?_
   refine reach_tail hIK hDyn hNS hnr hCF hstk p hD hfn (fun h => (hD.writes bopt (by simp)).2 (hKc _ h))
-    hK₁ hn₁ hb₁ hF₁ hI₁ fun m₄ M₄ log₄ hF₄ hK₄ hn₄ hb₄ hlog hpos hlab hcg herr hI₄ => ?_
+    hK₁ hn₁ hb₁ (r := m) (hmv₁ m _ (LvccNautyProofs.Spec.ChangesOnly.refl hD.ok.fresh _)) hF₁ hI₁
+    fun m₄ M₄ log₄ hF₄ hK₄ hn₄ hb₄ hco₄ hlog hpos hlab hcg herr hI₄ => ?_
   refine reach_nullSeqEnd hIK hI₄ fun hI₅ => ?_
   refine reach_vcg_end hIK hF₄ hI₅ fun M₅ hF₅ hI₆ => ?_
   refine reach_vcg_end hIK hF₅ hI₆ fun M₆ hF₆ hI₇ => ?_
@@ -776,8 +820,7 @@ theorem denseBody (hIK : VCG.IKeep I K) (hDyn : Dynalloc1Rule NL E I W K) (hCF :
   refine hk .stop M₆ _ log₄ rfl rfl hok hlog hpos
     (natsAt_of_blocks (hto bl (hD.args_lt bl (by simp)).1) hlab)
     (rowsAt_of_blocks (hto bh (hD.args_lt bh (by simp)).1) hcg)
-    (cellsAt_of_blocks (hto bst (hD.args_lt bst (by simp)).1) herr) ⟨hn₄ ▸ hKH.next_le, fun x hx hm => ?_⟩ hI₈
-  rw [hKH.old x (by rw [hn₄]; exact hx)]
-  exact hb₄ x hx hm
+    (cellsAt_of_blocks (hto bst (hD.args_lt bst (by simp)).1) herr)
+    (LvccNautyProofs.C.DenseFrame.sco_keepsH hco₄ hKH) hI₈
 
 end LvccNautyProofs.C.DenseTop
