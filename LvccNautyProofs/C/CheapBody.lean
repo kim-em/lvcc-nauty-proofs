@@ -28,6 +28,19 @@ namespace LvccNautyProofs.C.Cheap
 open VerifiedCC VerifiedCC.C VerifiedCC.Logic VerifiedCC.Logic.VCG LeanCFrontend LeanCFrontend.Ast
   TrackerTheorems.Run LvccNautyProofs LvccNautyProofs.Spec
 
+/-- **A call whose frame was taken after observations `cs`** (v16): `Keeps`
+from `addCons m cs` gives the call's frame from `m`, with `cs` added. -/
+theorem changesOnly_of_keeps_addCons {m M : Mem} {cs : List PlaceCon} (h : Keeps (VCG.addCons m cs) M)
+    (bs : List BlockId) : Spec.ChangesOnly m M bs := by
+  obtain ⟨cs', hc⟩ := Spec.ChangesOnly.of_keeps h bs
+  refine ⟨cs' ++ cs, hc.next_le, hc.old, hc.shape, hc.dead, hc.priv, hc.fresh, hc.clock_le, hc.ambNext_le,
+    hc.choice, by rw [hc.cons]; simp [VCG.addCons], ?_⟩
+  have e := hc.rest
+  cases m; cases M
+  simp only [Spec.callRest, VCG.addCons, Mem.mk.injEq] at e ⊢
+  simp_all
+
+
 
 section
 variable {L : Linked} {E : EnvSpec} {I W Q : State × List Event → Prop} {K : BlockId → Prop} {log : List Event}
@@ -36,6 +49,7 @@ variable {L : Linked} {E : EnvSpec} {I W Q : State × List Event → Prop} {K : 
 /-- **`x++;`, `--x;`** for an integer slot `x`: the conversions of the
 operand (`hzc`) and of the result (`hrc`) are premises of their own, so
 `c_val` computes them before `intArith` and `wrapInt`. -/
+
 theorem reach_vcg_incStmt (hIK : VCG.IKeep I K) (hF : Fr L m₀ A S M) {x : String}
     {s : Slot} (hl : look S x = some s) {n : Nat} {sg : Bool}
     {al : Nat} (hlay : s.lay = .int n sg al) {z : Int} (hv : s.v = .int z) {t : QualType} {l : SrcPos}
@@ -237,7 +251,7 @@ theorem cheapBody {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_linu
            obtain ⟨cs, hF'⟩ := hF.observed ho
            obtain ⟨hKp, hOKp⟩ := hF'.ret (k := Cont.seq [] (Cont.endBlock (List.range' M.next 3)
              (Cont.endBlock (List.range' m.next 4) Cont.stop))) (by simp [Cont.scopes, scopes, lS, cS])
-           refine hk _ m' A _ (hA.fn.trans rfl) ⟨hKp.next_le, fun b hb _ => hKp.old b hb⟩ hOKp ?_ hI'
+           refine hk _ m' A _ (hA.fn.trans rfl) (changesOnly_of_keeps_addCons hKp _) hOKp ?_ hI'
            have e := hO.exit (by omega)
            rw [← cheapC_value hPC.1]
            unfold cheapResult ofBool
