@@ -23,7 +23,10 @@ A regression guard for the `NautyState`-level search specifications
 
 So `RecoverSpec`'s and `FirstterminalSpec`'s preconditions hold of it
 (`recoverPre`, `firstterminalPre`), and `NodeSpec true`'s at level 1 given
-its search-level part, which says nothing of memory (`nodePre_first`).
+its search-level part, which says nothing of memory (`nodePre_first`). That
+part holds of the same `st` (`nodeHex_root`, from HexGraphIso's
+`initial_firstPre` and `node_noFuel`), so `NodeSpec true`'s whole
+precondition holds at the root, one cell, node fuel `nV + 2` (`nodePre_root`).
 -/
 
 namespace LvccNautyProofs.Top.NonVacuousSearch
@@ -376,7 +379,11 @@ theorem recoverPre (level : Nat) (hl : level ≤ nV) :
 
 /-- **`FirstterminalSpec`'s precondition holds** at level 0 (the root's
 `Defined`, `H.dfn = {}`, holds the codes from index 1 = `level + 1`), the
-scratch arrays unallocated. -/
+scratch arrays unallocated.
+
+INTERIM: nauty never calls `firstterminal` at level 0. The witness at a
+level `≥ 1` (with `firsttc` filled) comes from the off-path memory of row
+search-state-witness-offpath, which replaces this one. -/
 theorem firstterminalPre :
     let args := [pb (H S).lab, iv 0]
     MemOK (mem S) ∧
@@ -434,6 +441,51 @@ theorem nodePre_first (numcells fuel : Nat) (hx : NodeHex S numcells fuel) :
   obtain ⟨x1, x2, x3, x4⟩ := hx
   exact ⟨h1, h2, ⟨h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, x1, x2, h13, fun _ => x3, x4⟩, h14, h15, h16⟩
 
+/-! ## The search half at the root -/
+
+/-- The coloured graph behind `ctx`: `G` with one colour. -/
+abbrev Gc := (toHex G).singleColor nV_pos
+
+/-- HexGraphIso's initial partition of `Gc` is the one `st` starts from. -/
+theorem initialPartition_Gc : initialPartition Gc = ((List.range nV).toArray, [nV - 1]) := by
+  decide +kernel
+
+theorem firstPre_root : FirstPre Gc ctx 1 1 st := by
+  have h := initial_firstPre Gc nV_pos
+  rw [initialPartition_Gc] at h
+  exact h
+
+theorem bounds_root : SearchBounds true st := by
+  unfold SearchBounds; decide +kernel
+
+theorem orbitCount_root : OrbitCount st := by
+  unfold OrbitCount Orbit.Flat; decide +kernel
+
+theorem orbits_root : ∀ v, v < nV → st.orbits[v]! = v := by decide +kernel
+
+/-- **`NodeSpec true`'s search half holds at the root**: one cell, node fuel
+`nV + 2` (`runState`'s). -/
+theorem nodeHex_root : NodeHex S 1 (nV + 2) := by
+  refine ⟨⟨by decide, by decide, ⟨1, Gc, rfl, firstPre_root, orbits_root⟩, by decide +kernel,
+    bounds_root, orbitCount_root, fun h => nomatch h⟩,
+    ⟨rfl, rfl, rfl, [], rfl, fun _ h => absurd h (Nat.not_lt_zero _), fun _ h => nomatch h⟩, rfl, ?_⟩
+  exact node_noFuel true nV_pos (Nat.le_refl _) firstPre_root.partition (by decide)
+
+/-- **`NodeSpec true`'s whole precondition holds** at the root, level 1. -/
+theorem nodePre_root :
+    let args := [pb (H S).lab, pb (H S).ptn, iv 1, iv 1, .ptr (.blk (parentNode S (H S) 1) 0 .whole)]
+    MemOK (mem S) ∧ AllTables S (mem S) ∧
+      (AllTables S (mem S) ∧
+        ArgsAre (mem S) args [pb (H S).lab, pb (H S).ptn, iv 1, iv 1, .ptr (.blk (parentNode S (H S) 1) 0 .whole)] ∧
+        nV ≤ nMax ∧ inf = nV + 2 ∧ 1 ≤ 1 ∧ 1 ≤ nV ∧ 1 - 1 ≤ (H S).tcells.length ∧
+        NautyState S (mem S) (H S) inf ctx st ∧
+        HeapApart S (H S) ∧ DynApart S nV Dyns.none (H S) ∧ IntAt (mem S) (S.blk uNauty "needshortprune") 0 0 ∧
+        SearchInv true ctx 1 1 (nV + 2) st ∧ DefinedInv true ctx 1 (H S).dfn st ∧
+        (H S).dfn.mults + 1 ≤ nV ∧ (true = true → (H S).dfn.mults = 0) ∧
+        (node true ctx inf 100 (nV + 2) 1 1 st).1 ≠ .fuel) ∧
+      DynsAt S (mem S) nV Dyns.none ∧ DynsReady nV Dyns.none ∧ Writes S (mem S) (dynBlocks S nV Dyns.none) :=
+  nodePre_first S 1 (nV + 2) (nodeHex_root S)
+
 /-! The theorems use only the standard axioms. -/
 
 /-- info: 'LvccNautyProofs.Top.NonVacuousSearch.memOK' depends on axioms: [propext, Classical.choice, Quot.sound] -/
@@ -444,5 +496,7 @@ theorem nodePre_first (numcells fuel : Nat) (hx : NodeHex S numcells fuel) :
 #guard_msgs in #print axioms firstterminalPre
 /-- info: 'LvccNautyProofs.Top.NonVacuousSearch.nodePre_first' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms nodePre_first
+/-- info: 'LvccNautyProofs.Top.NonVacuousSearch.nodePre_root' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms nodePre_root
 
 end LvccNautyProofs.Top.NonVacuousSearch
