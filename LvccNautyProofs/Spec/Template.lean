@@ -32,6 +32,10 @@ not on any tactic.
 `SilentSpec.open` turns the first into the second, so a caller in the open
 semantics can use either.
 
+v16: specs before v16 that quantified over all stacks were false for stacks with
+a pending external frame, and none was proved. On this branch the shapes are
+lvcc's own, whose `OpenSpec` asks `Internal stk` (main's copies follow it).
+
 The postcondition is continuation-passing, as in lvcc's tracker proofs
 (`TrackerTheorems.Heapsort.SiftSpec`): the specification holds for every
 continuation that accepts every return the postcondition allows.

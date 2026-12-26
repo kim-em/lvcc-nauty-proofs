@@ -171,7 +171,7 @@ theorem nextelementOSpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W :
     (fun b h => by rw [hlb] at h; cases h; exact hd.2.2.2) ?_ hIe
   intro k m₂ a' hI' hfn hun hKeeps hok₂
   rw [hR] at hI' ⊢
-  exact hk k m₂ a' _ log hI' hfn hun hok₂ ⟨rfl, rfl, hKeeps.next_le, fun b hb _ => hKeeps.old b hb⟩
+  exact hk k m₂ a' _ log hI' hfn hun hok₂ ⟨rfl, rfl, ChangesOnly.of_keeps hKeeps _⟩
 
 end LvccNautyProofs.Spec
 
