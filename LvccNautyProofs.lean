@@ -18,6 +18,7 @@ import LvccNautyProofs.C.OrbjoinBody
 import LvccNautyProofs.C.IncAsgStep
 import LvccNautyProofs.C.BreakoutBody
 import LvccNautyProofs.C.ShortpruneBody
+import LvccNautyProofs.C.LongpruneBody
 import LvccNautyProofs.C.Check
 import LvccNautyProofs.C.NextVcg
 import LvccNautyProofs.C.StateFrame
