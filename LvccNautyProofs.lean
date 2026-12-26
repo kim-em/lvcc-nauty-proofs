@@ -21,6 +21,7 @@ import LvccNautyProofs.C.ShortpruneBody
 import LvccNautyProofs.C.LongpruneBody
 import LvccNautyProofs.C.LeafSpecs
 import LvccNautyProofs.C.Check
+import LvccNautyProofs.C.PermsetWrap
 import LvccNautyProofs.C.NextVcg
 import LvccNautyProofs.C.StateFrame
 import LvccNautyProofs.C.RecoverTail
