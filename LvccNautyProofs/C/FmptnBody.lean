@@ -110,6 +110,52 @@ set_option maxHeartbeats 1000000 in
 /-- **`ADDELEMENT`**: `*lhs |= rhs;` with `lhs` the word `j` of a set of
 words `cs` at offset `o` of the block `bw`, and `rhs` the value `bit[k]`:
 the word becomes `cs[j] | bitN k`, by a write of 8 bytes there. -/
+theorem addel_stepK {L : Linked} {E : EnvSpec} {I W Q : State × List Event → Prop} {K : BlockId → Prop}
+    (hIK : VCG.IKeep I K) {log : List Event} {stk : List Frame} (hT : L.target = Target.x86_64_linux)
+    {m₀ : Mem} {A : Act} {S : List Scope} {M : Mem} {k' : Cont} {bw : BlockId} {o j kb sz : Nat} {cs : List Nat}
+    {heap : Bool} (hF : FrB heap L m₀ A S M) (hC : CellsAt m₀ bw o 8 false (cs.map Int.ofNat)) (hW : Writable m₀ bw sz)
+    (hsz : o + 8 * cs.length ≤ sz) (ha : 8 ∣ o) (hj : j < cs.length) (hwc : ∀ x ∈ cs, x < 2 ^ 64)
+    (hb : bw < m₀.next) (hnK : ¬ K bw) (hK : ∀ b, K b → b < m₀.next)
+    {lhs rhs : Ast.Expr} {ct : QualType} {tc fc : ConvKind} {fe : Bool} {ty : QualType} {cat : ValueCat} {loc : SrcPos}
+    (hloc : locVal ⟨L, A⟩ M lhs = some (.blk bw (o + 8 * j) .whole)) (hvol : volFree ⟨L, A⟩ lhs = true)
+    (hity : intTy lhs.ty = true) (hkind : lhs.ty.ty = .int .ulong)
+    (hacc : accessOf L.target (L.enums A.unit) lhs.ty = some (.int 8 false, 8))
+    (hrhs : pureVal ⟨L, A⟩ M rhs = some (bitN kb : Int)) (hct : ct.ty = .int .ulong)
+    (hconv : intConvKind tc = true ∧ intConvKind fc = true)
+    (hI : I (.stmt (.expr (.mk (.compoundAssign .bitOr (.unsigned 64) lhs rhs ct tc fc fe) ty cat loc)) k' A stk M, log))
+    (h : ∀ (bs : List AByte) M', bs.length = 8 → FrB heap L (VerifiedCC.Logic.setMem m₀ bw (o + 8 * j) bs) A S M' →
+      KeptOut [bw] M M' → M'.next = M.next →
+      (∀ b, K b → b < (VerifiedCC.Logic.setMem m₀ bw (o + 8 * j) bs).next) →
+      CellsAt (VerifiedCC.Logic.setMem m₀ bw (o + 8 * j) bs) bw o 8 false
+        ((cs.set j (cs.getD j 0 ||| bitN kb)).map Int.ofNat) →
+      I (.stmt .null k' A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null k' A stk M', log)) :
+    Reach (openLTS L E) I W Q
+      (.stmt (.expr (.mk (.compoundAssign .bitOr (.unsigned 64) lhs rhs ct tc fc fe) ty cat loc)) k' A stk M, log) := by
+  have he := hF.base.chain.blocks_lt hb
+  have hC3 := hC.of_blocks he
+  have hW3 := hW.of_blocks he
+  have hcj : cs.getD j 0 < 2 ^ 64 := getD_lt hwc (by decide) _
+  have hjm : j < (cs.map Int.ofNat).length := by simpa using hj
+  have hor : cs.getD j 0 ||| bitN kb < 2 ^ 64 := Nat.or_lt_two_pow hcj (bitN_lt _)
+  refine reach_compoundLStmt (b := bw) (off := o + 8 * j) (n := 8) (s := false) (al := 8)
+    (x := ((cs.getD j 0 : Nat) : Int)) (kl := .ulong) hIK
+    ⟨hloc, hvol, hity, hkind, hacc,
+      by simpa using hC3.slotAt hW3 (by simp; omega) (by decide) ha (i := j) hjm,
+      by
+        rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hj]
+        have hcv := hC3.2 j hjm; rw [List.getElem_map] at hcv; simpa using hcv,
+      hrhs, hconv, .ulong, false, 64, hct, rfl,
+      by rw [convU64_nat hT hcj]; exact ia_or_u hcj (bitN_lt _)⟩
+    hnK hI ?_
+  intro hI₄
+  rw [convU64_nat hT hor] at hI₄ ⊢
+  refine h _ _ (cpdLBytes_length _ _) (hF.setMemS_lt hb StoreOK.ints _) (keptOut_setMem _ _ _ _)
+    setMem_next (by simpa using hK) ?_ hI₄
+  have h1 := hC.set (i := j) hjm (((cs.getD j 0 ||| bitN kb : Nat) : Int))
+  rw [wrapU8_nat hor] at h1
+  simpa [cpdLBytes, List.map_set] using h1
+
+/-- `addel_stepK` without the continuation's memory facts. -/
 theorem addel_step {L : Linked} {E : EnvSpec} {I W Q : State × List Event → Prop} {K : BlockId → Prop}
     (hIK : VCG.IKeep I K) {log : List Event} {stk : List Frame} (hT : L.target = Target.x86_64_linux)
     {m₀ : Mem} {A : Act} {S : List Scope} {M : Mem} {k' : Cont} {bw : BlockId} {o j kb sz : Nat} {cs : List Nat}
@@ -129,29 +175,9 @@ theorem addel_step {L : Linked} {E : EnvSpec} {I W Q : State × List Event → P
         ((cs.set j (cs.getD j 0 ||| bitN kb)).map Int.ofNat) →
       I (.stmt .null k' A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null k' A stk M', log)) :
     Reach (openLTS L E) I W Q
-      (.stmt (.expr (.mk (.compoundAssign .bitOr (.unsigned 64) lhs rhs ct tc fc fe) ty cat loc)) k' A stk M, log) := by
-  have he := hF.base.chain.blocks_lt hb
-  have hC3 := hC.of_blocks he
-  have hW3 := hW.of_blocks he
-  have hcj : cs.getD j 0 < 2 ^ 64 := getD_lt hwc (by decide) _
-  have hjm : j < (cs.map Int.ofNat).length := by simpa using hj
-  refine reach_vcg_compoundLt (b := bw) (off := o + 8 * j) (n := 8) (s := false) (al := 8)
-    (x := ((cs.getD j 0 : Nat) : Int)) (kl := .ulong) hIK hF
-    ⟨hloc, hvol, hity, hkind, hacc,
-      by simpa using hC3.slotAt hW3 (by simp; omega) (by decide) ha (i := j) hjm,
-      by
-        rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hj]
-        have hcv := hC3.2 j hjm; rw [List.getElem_map] at hcv; simpa using hcv,
-      hrhs, hconv, .ulong, false, 64, hct, rfl,
-      by rw [convU64_nat hT hcj]; exact ia_or_u hcj (bitN_lt _)⟩
-    hb hnK hK hI ?_
-  intro M₄ hF₄ hK₄ hI₄
-  have hor : cs.getD j 0 ||| bitN kb < 2 ^ 64 := Nat.or_lt_two_pow hcj (bitN_lt _)
-  rw [convU64_nat hT hor] at hF₄ hK₄
-  refine h _ M₄ (cpdLBytes_length _ _) hF₄ hK₄ ?_ hI₄
-  have h1 := hC.set (i := j) hjm (((cs.getD j 0 ||| bitN kb : Nat) : Int))
-  rw [wrapU8_nat hor] at h1
-  simpa [cpdLBytes, List.map_set] using h1
+      (.stmt (.expr (.mk (.compoundAssign .bitOr (.unsigned 64) lhs rhs ct tc fc fe) ty cat loc)) k' A stk M, log) :=
+  addel_stepK hIK hT hF hC hW hsz ha hj hwc hb hnK hK hloc hvol hity hkind hacc hrhs hct hconv hI
+    fun bs M' hl hF' _ _ hK' hC' hI' => h bs M' hl hF' hK' hC' hI'
 
 /-- The activation in `EMPTYSET(mcr, m)`'s block, after `EMPTYSET(fix, m)`'s. -/
 abbrev eA2 (mn Mi Me₀ Me : BlockId) : Act := bindFrom (eA "es_" mn Mi Me₀) ["es_.0"] Me
