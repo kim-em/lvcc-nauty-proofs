@@ -14,6 +14,11 @@ this branch yet. Once both are on vcg-pinned, this file should import it instead
 `sco_keepsH` is new: the return of a frame that may call the environment's heap
 (`KeepsH`). `Moves m₀ m₁` says that the frame's entry memory moved from `m₀`
 to `m₁` keeping every `ChangesOnly` into it.
+
+At the real pin, `cf_trans` and `blkShape_trans` should give way to lvcc's
+`KeepsOn.trans` and `BlkShape.trans` (a538-callframe db37c597,
+TrackerTheorems/VCG/CallFrame.lean:138 and :118). The `KeepsOn` → `Spec.CallFrame`
+bridge then covers less.
 -/
 
 namespace LvccNautyProofs.C.DenseFrame
