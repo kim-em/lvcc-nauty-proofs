@@ -15,6 +15,8 @@ import LvccNautyProofs.C.CallFrameSteps
 import LvccNautyProofs.C.FmptnBody
 import LvccNautyProofs.C.OrbjoinRules
 import LvccNautyProofs.C.OrbjoinBody
+import LvccNautyProofs.C.IncAsgStep
+import LvccNautyProofs.C.BreakoutBody
 import LvccNautyProofs.C.Check
 import LvccNautyProofs.C.NextVcg
 import LvccNautyProofs.C.StateFrame

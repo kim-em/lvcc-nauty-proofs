@@ -104,6 +104,19 @@ theorem sco_keeps (h : Spec.ChangesOnly m m₀ bs) (hk : Keeps m₀ M) : Spec.Ch
     simp only [Spec.callRest, Mem.mk.injEq] at e er ⊢
     simp_all
 
+/-- **More blocks**: a frame changing only `bs` changes only any `bs'`
+containing them (a block of `bs'` not in `bs` keeps its block, so its shape). -/
+theorem sco_mono (h : Spec.ChangesOnly m M bs) {bs' : List BlockId} (hs : ∀ b ∈ bs, b ∈ bs') :
+    Spec.ChangesOnly m M bs' := by
+  obtain ⟨cs, hc⟩ := h
+  refine ⟨cs, { hc with old := fun b hb hn => hc.old b hb (fun h => hn (hs b h)), shape := fun b hb hl => ?_ }⟩
+  by_cases hm : b ∈ bs
+  · exact hc.shape b hm hl
+  · rw [hc.old b hl hm]
+    cases m.blocks b with
+    | none => rfl
+    | some o => exact ⟨o, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, .inl ⟨rfl, rfl⟩⟩
+
 /-- The VCG's `ChangesOnly` (its first two parts). -/
 theorem sco_vcg (h : Spec.ChangesOnly m M bs) : VerifiedCC.Logic.VCG.ChangesOnly m M bs := h.blocks
 
@@ -112,5 +125,8 @@ theorem sco_vcg (h : Spec.ChangesOnly m M bs) : VerifiedCC.Logic.VCG.ChangesOnly
 
 /-- info: 'LvccNautyProofs.C.CallFrameSteps.sco_keeps' depends on axioms: [propext] -/
 #guard_msgs in #print axioms sco_keeps
+
+/-- info: 'LvccNautyProofs.C.CallFrameSteps.sco_mono' depends on axioms: [propext] -/
+#guard_msgs in #print axioms sco_mono
 
 end LvccNautyProofs.C.CallFrameSteps
