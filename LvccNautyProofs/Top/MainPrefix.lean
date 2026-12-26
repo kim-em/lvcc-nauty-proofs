@@ -90,48 +90,8 @@ theorem wholePtr_of_setBytes_ints {blk : Block} {off : Nat} {bs : List AByte} (h
 no pointer, so every pointer and fragment the environment reaches was there
 before). -/
 theorem memOK_setMem_ints {m : Mem} (h : MemOK m) (b : BlockId) (off : Nat) {bs : List AByte}
-    (hbs : ∀ x ∈ bs, ∃ v, x = .int v) : MemOK (VerifiedCC.Logic.setMem m b off bs) := by
-  unfold VerifiedCC.Logic.setMem
-  split
-  · next blk hblk =>
-    have hrel : ∀ b' blk'', (m.update b (Mem.setBytes blk off bs)).blocks b' = some blk'' →
-        ∃ blk₀, m.blocks b' = some blk₀ ∧ (blk'' = blk₀ ∨ blk'' = Mem.setBytes blk₀ off bs) := by
-      intro b' blk'' hb'
-      by_cases e : b' = b
-      · subst e; simp [Mem.update] at hb'; exact ⟨blk, hblk, .inr hb'.symm⟩
-      · simp [Mem.update, e] at hb'; exact ⟨blk'', hb', .inl rfl⟩
-    have hback : ∀ b' blk₀, m.blocks b' = some blk₀ → ∃ blk'', (m.update b (Mem.setBytes blk off bs)).blocks b' =
-        some blk'' ∧ blk''.shared = blk₀.shared ∧ blk''.addr = blk₀.addr := by
-      intro b' blk₀ hb'
-      by_cases e : b' = b
-      · subst e; rw [hblk] at hb'; cases hb'; exact ⟨Mem.setBytes blk off bs, by simp [Mem.update], rfl, rfl⟩
-      · exact ⟨blk₀, by simp [Mem.update, e, hb'], rfl, rfl⟩
-    refine ⟨(VerifiedCC.Proof.CStep.pres_update (blk' := Mem.setBytes blk off bs) hblk
-      ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl h.minv).1, ?_, fun c hc => h.cons c (by simpa [Mem.update] using hc),
-      ?_, ?_, ?_⟩
-    · have := clocked_setMem h.clocked b off bs
-      simpa [VerifiedCC.Logic.setMem, hblk] using this
-    · intro b' blk'' hb' he
-      obtain ⟨blk₀, hb₀, rfl | rfl⟩ := hrel b' blk'' hb'
-      · exact h.exposed b' _ hb₀ he
-      · exact h.exposed b' blk₀ hb₀ he
-    · intro b' blk'' i p hb' hs hi hp b₀ hpb
-      obtain ⟨blk₀, hb₀, rfl | rfl⟩ := hrel b' blk'' hb'
-      · obtain ⟨blk₁, hb₁, hs₁⟩ := h.words b' _ i p hb₀ hs hi hp b₀ hpb
-        obtain ⟨blk₂, hb₂, hs₂, -⟩ := hback b₀ blk₁ hb₁
-        exact ⟨blk₂, hb₂, hs₂ ▸ hs₁⟩
-      · obtain ⟨blk₁, hb₁, hs₁⟩ := h.words b' _ i p hb₀ hs hi (wholePtr_of_setBytes_ints hbs hp) b₀ hpb
-        obtain ⟨blk₂, hb₂, hs₂, -⟩ := hback b₀ blk₁ hb₁
-        exact ⟨blk₂, hb₂, hs₂ ▸ hs₁⟩
-    · intro b' blk'' i p k hb' hobj hs hi hc b₀ hpb
-      obtain ⟨blk₀, hb₀, rfl | rfl⟩ := hrel b' blk'' hb'
-      · obtain ⟨blk₁, hb₁, hs₁, ha₁⟩ := h.frags b' _ i p k hb₀ hobj hs hi hc b₀ hpb
-        obtain ⟨blk₂, hb₂, hs₂, ha₂⟩ := hback b₀ blk₁ hb₁
-        exact ⟨blk₂, hb₂, hs₂ ▸ hs₁, ha₂ ▸ ha₁⟩
-      · obtain ⟨blk₁, hb₁, hs₁, ha₁⟩ := h.frags b' _ i p k hb₀ hobj hs hi (frag_of_setBytes_ints hbs hc) b₀ hpb
-        obtain ⟨blk₂, hb₂, hs₂, ha₂⟩ := hback b₀ blk₁ hb₁
-        exact ⟨blk₂, hb₂, hs₂ ▸ hs₁, ha₂ ▸ ha₁⟩
-  · exact h
+    (hbs : ∀ x ∈ bs, ∃ v, x = .int v) : MemOK (VerifiedCC.Logic.setMem m b off bs) :=
+  h.setMem_ints b off hbs
 
 /-- **An integer store to any block** (`storeMem`: integer bytes). -/
 theorem memOK_storeMem_any {m : Mem} (h : MemOK m) (b : BlockId) (n : Nat) (v : Int) :

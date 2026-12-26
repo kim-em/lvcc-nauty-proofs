@@ -168,7 +168,7 @@ theorem pv_optInt (hF : Fr L m₀ A S M) (hT : L.target = Target.x86_64_linux) (
   obtain ⟨mb, hmb, rfl, hle, hmv⟩ := hm
   have he := blocks_lt hF hbo
   obtain ⟨blk, hb, ha, ho, hsz, -⟩ := hlive
-  have hp := Fr.ptrVal hF hl hlay hv (t := nauB.ty0) (t' := nauB.ty0) (l₁ := l₀) (l₂ := l₁) (f₁ := false) (f₂ := false)
+  have hp := FrB.ptrVal hF hl hlay hv (t := nauB.ty0) (t' := nauB.ty0) (l₁ := l₀) (l₂ := l₁) (f₁ := false) (f₂ := false)
     (rp := []) (c := .rvalue) ⟨rfl, by rw [hT]; rfl⟩
   refine pv_memberInt (b := bo) (off := 0 + mb.offset) (s := .whole) (sg := true) (n := 4) (al := 4) ?_ hit ?_ hacc ?_
   · rw [locVal_memberDeref hp (mb := mb) (sz := 128) (by rw [comps_nauty hu]; exact hmb)
@@ -205,7 +205,7 @@ theorem reach_sok_storeT (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_li
     (asgL_int (locVal_var (show refBlock ⟨L, A⟩ (.global s none) = some b from hres)) (volFree_global hu hvol) rfl
       hacc (slotAt_of_cellAt (cellAt_of_cellVal hc')) hr)
     hlt (fun blk' h' => by rw [he, hb] at h'; cases h'; exact hsh) hKb hK hI
-    (fun M' hF' hK' hI' => h _ M' hF' hK' (by simp) (intAt_setMem_self hi h1 h2)
+    (fun M' hF' _ hK' hI' => h _ M' hF' hK' (by simp) (intAt_setMem_self hi h1 h2)
       (fun b' hne => setMem_blocks_ne hne) (attrsFrame_setMem _ _ _ _) hI')
 
 /-- **`s = options->f;`** for an `int` static `s` not yet written: the
@@ -258,9 +258,9 @@ theorem reach_ifStatic0 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_lin
   have hn := hW.next
   refine reach_vcg_iteC hIK hF (x := 0) (condVal_of_pureVal (pv_sok hT hF hu (hs.of hW.attrs hn) hi ht))
     (by rw [hn]; exact hK) hI ?_ ?_
-  · intro _ _ _ _ hx _
+  · intro _ _ _ _ _ hx _
     exact absurd rfl hx
-  · intro cs M' hF' _ _ hI'
+  · intro cs M' hF' _ _ _ hI'
     exact h _ M' hF' (hW.same rfl rfl (attrsFrame_addCons m₁ cs)) hI'
 
 /-- **`if (s) t else e`** for an `int` static `s` holding 1: the
@@ -381,7 +381,7 @@ theorem cv_optNeg (hF : Fr L m₀ A S M) (hT : L.target = Target.x86_64_linux) (
   have hacc3 : accessOf L.target (L.enums A.unit) nauB.ty3 = some (.int 4 true, 4) := by rw [hT]; rfl
   have hp := pv_optInt (l₀ := l₀) (l₁ := l₁) (l₂ := l₂) (l₃ := l₃) (l₄ := l₄) hF hT hu hl hlay hv hbo hlive hm hiv
     (t := nauB.ty3) rfl hacc3
-  apply cv_logAnd0
+  apply condVal_logAnd0
   apply ov_cond
   apply condVal_of_pureVal
   rw [pv_cmpLt hp (y := 0) rfl rfl rfl l₆]
@@ -415,8 +415,8 @@ theorem optCopiesB (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (
   -- 400: the test is false; 403 copies `mininvarlevel`.
   unfold nauB.L400 at hI ⊢
   refine reach_vcg_iteC hIK hF (x := 0) (cv_optNeg hF hT hu hl hlay hv hbo hlive optMem_mininvarlevel h92 (by omega))
-    hK hI (fun _ _ _ _ hx _ => absurd rfl hx) ?_
-  intro cs M₀ hF₀ hK₀ _ hI₀
+    hK hI (fun _ _ _ _ _ hx _ => absurd rfl hx) ?_
+  intro cs M₀ hF₀ _ hK₀ _ hI₀
   have hW₀ : Wr m₀ (addCons m₀ cs) [] := (Wr.refl m₀).same rfl rfl (attrsFrame_addCons m₀ cs)
   unfold nauB.L403 at hI₀ ⊢
   refine reach_optCopy hIK hT hF₀ hW₀ hu hK hl hlay hv hbo (by simp) hlive
@@ -429,8 +429,8 @@ theorem optCopiesB (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (
   have hn₁ := hW₁.next
   refine reach_vcg_iteC hIK hF₁ (x := 0) (cv_optNeg hF₁ hT hu hl hlay hv (hn₁ ▸ hbo)
     (hW₁.liveAt (by bomem hst) hlive) optMem_maxinvarlevel (hW₁.intAt (by bomem hst) h96) (by omega))
-    (by rw [hn₁]; exact hK) hI₁ (fun _ _ _ _ hx _ => absurd rfl hx) ?_
-  intro cs₂ M₂ hF₂ _ _ hI₂
+    (by rw [hn₁]; exact hK) hI₁ (fun _ _ _ _ _ hx _ => absurd rfl hx) ?_
+  intro cs₂ M₂ hF₂ _ _ _ hI₂
   have hW₂ : Wr m₀ (addCons m₁ cs₂) [(NL.blk uNauty "mininvarlevel", 0)] := hW₁.same rfl rfl (attrsFrame_addCons m₁ cs₂)
   unfold nauB.L407 at hI₂ ⊢
   refine reach_optCopy hIK hT hF₂ hW₂ hu hK hl hlay hv hbo (by bomem hst) hlive
@@ -455,10 +455,10 @@ theorem optCopiesB (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (
   obtain ⟨blk, hb, ha, -⟩ := hlh
   have hal : M₅.isAlive bh := ⟨blk, (blocks_lt hF₅ hbh₅).trans ((hW₅.keep bh hbhB).trans hb), ha⟩
   refine reach_vcg_iteC hIK hF₅ (x := 0)
-    (cv_ptrEq (Fr.ptrVal hF₅ hlc hlayc hvc ⟨rfl, by rw [hT]; rfl⟩) (pv_nullPtr rfl (pv_null rfl rfl))
-      (pe_nullR hal (Fr.nonNullB hF₅ _ _)))
-    (by rw [hn₅]; exact hK) hI₅ (fun _ _ _ _ hx _ => absurd rfl hx) ?_
-  intro cs₆ M₆ hF₆ _ _ hI₆
+    (cv_ptrEq (FrB.ptrVal hF₅ hlc hlayc hvc ⟨rfl, by rw [hT]; rfl⟩) (pv_nullPtr rfl (pv_null rfl rfl))
+      (pe_nullR hal (FrB.nonNullB hF₅ _ _)))
+    (by rw [hn₅]; exact hK) hI₅ (fun _ _ _ _ _ hx _ => absurd rfl hx) ?_
+  intro cs₆ M₆ hF₆ _ _ _ hI₆
   exact h _ M₆ hF₆ (hW₅.same rfl rfl (attrsFrame_addCons m₅ cs₆)) hI₆
 
 /-! ### The v13 obligation at 394-399: its memory-level halves

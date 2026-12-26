@@ -7,6 +7,7 @@ import LvccNautyProofs.Top.StaticApart
 import LvccNautyProofs.Model.Words
 import LvccNautyProofs.Bridge.Graph
 import LvccNautyProofs.Model.RefineCBasic
+import LvccNautyProofs.Model.NautyTop
 
 /-!
 # `NautyState` holds of a memory whose heap is `malloc`'s (non-vacuity)
@@ -31,17 +32,23 @@ no heap cell is readable there, and `XBlk.cell` builds `ReadOK` with the
 heap-align, `ReadOK` asks `BlkAligned blk al`, which a block's 16-aligned
 address meets.
 
-The state is small: the graph has the one edge `{0, 64}`, across the two
-words of its rows; `lab` and `orbits` are the identity, `ptn` the unit
-partition at the bound `n + 2`; the rest is the root's (nothing written
-of the arrays `nauty()` leaves unwritten, `H.dfn` the default), with no
-automorphism stored and no `tcnode`. The callback copies hold stored null
-pointers (`.addr 0`, v13).
+The state is small: the graph is the path on the 65 vertices (`G`), whose
+edge `{63, 64}` crosses the two words of its rows, and the state is HexGraphIso's `initial` one of the
+one-cell partition, the state `runState` gives `firstpathnode`'s call at
+level 1: `lab` and `orbits` the identity, `ptn` the unit partition at the
+bound `n + 2`, the active set `{0}`; nothing written of the arrays
+`nauty()` leaves unwritten (`H.dfn` the default), no automorphism stored
+and no `tcnode`. The callback copies hold stored null pointers (`.addr 0`,
+v13).
 
 The memory is built over the link's own resolution `S.blk`: the statics'
 blocks are distinct (`staticBlocks_nodup`), `nauty_kill_request` is none
 of them (`staticBlocks_not_const`), and the heap's blocks lie past all of
-them.
+them. The three units' tables `bit`, `leftbit` and `bytecount` hold their
+values (`tabBlk`; their blocks distinct from each other and from
+`nauty_kill_request`'s, `tabSyms_ok`), and no other block is below the
+heap, so `Top/NonVacuousSearch.lean` places every block (`MemOK`) and has
+`AllTables` of the same memory.
 -/
 
 namespace LvccNautyProofs.Top.NonVacuous
@@ -94,6 +101,21 @@ def pad (k : Nat) (bs : List AByte) : List AByte := bs ++ List.replicate (k - bs
 /-- `nauty_kill_request`'s block: 64 zero bytes, aligned to 8, an external
 symbol's, so shared and revealed at `killAd` (v15's `killAddr`). -/
 def killBlk : Block := mkBlk 64 8 (some killAd) true .unit (pad 64 [])
+
+/-- **The units' tables** (`AllTables`): `bit`, `leftbit` and `bytecount`
+of units 0, 1 and 2; and glibc's `stdout` object, a constant block kept
+with them (64 zero bytes: live and nonempty, as `AllTables` asks of every
+constant block). -/
+def tabPairs : List (Nat × String) :=
+  ((List.range 3).flatMap fun u => ["bit", "leftbit", "bytecount"].map ((u, ·))) ++ [(uNauty, "stdout")]
+
+/-- A table's bytes, by its name. -/
+def tabBytes (x : String) : List AByte :=
+  if x = "bit" then bitBytes else if x = "leftbit" then leftBytes else if x = "stdout" then pad 64 []
+  else countBytes
+
+/-- A table's block: a unit's object, aligned to 8, not shared. -/
+def tabBlk (x : String) : Block := mkBlk (tabBytes x).length 8 none false .unit (tabBytes x)
 
 /-- The bytes of `int`s. -/
 def ints4 (cs : List Int) : List AByte := cs.flatMap fun c => (bytesOfInt 4 c).map .int
@@ -168,13 +190,15 @@ abbrev nV : Nat := 65
 
 theorem words_nV : Graphs.words nV = 2 := by decide
 
-/-- **The graph**: the one edge `{0, 64}`, across the words of its rows. -/
+/-- **The graph**: the path `0 - 1 - … - 64`. Its edge `{63, 64}` crosses
+the words of its rows. The search is shallow: refinement at the root splits
+the vertices into the pairs `{i, 64 - i}` and the middle, and one
+individualization makes the partition discrete, so the first leaf is at
+level 2 and its sibling is the one off-path node (the reversal). -/
 def G : Graphs.Graph nV where
-  adj i j := (i.val == 0 && j.val == 64) || (i.val == 64 && j.val == 0)
-  symm i j := by
-    cases i.val == 0 <;> cases j.val == 64 <;> cases i.val == 64 <;> cases j.val == 0 <;> rfl
-  loopless i := by
-    by_cases h : i.val = 0 <;> simp [h]
+  adj i j := i.val + 1 == j.val || j.val + 1 == i.val
+  symm i j := Bool.or_comm _ _
+  loopless i := by simp
 
 theorem nV_pos : 0 < nV := by decide
 
@@ -184,13 +208,11 @@ def ctx : Ctx nV := ⟨rowsOf ((toHex G).singleColor nV_pos)⟩
 /-- `ptn`'s bound (`runState`'s `n + 2`). -/
 abbrev inf : Nat := nV + 2
 
-/-- **The root's search state**, with `lab` and `orbits` the identity and
-`ptn` the unit partition. -/
-def st : Search nV :=
-  { lab := Array.range nV, ptn := (Array.replicate (nV - 1) inf).push 0, active := .empty,
-    orbits := Array.range nV, firstcode := Array.replicate (nV + 2) 0, canoncode := Array.replicate (nV + 2) 0,
-    firsttc := Array.replicate (nV + 2) 0, firstlab := Array.replicate nV 0, canonlab := Array.replicate nV 0,
-    canong := Array.replicate nV .empty, numorbits := nV, workperm := Array.replicate nV 0 }
+/-- **The root's search state**: HexGraphIso's `initial` state of the
+one-cell partition, the state of `firstpathnode`'s call at level 1
+(`runState`): `lab` and `orbits` the identity, `ptn` the unit partition, the
+active set the cell's start. -/
+def st : Search nV := initial nV (List.range nV).toArray [nV - 1]
 
 /-! ## The memory -/
 
@@ -211,7 +233,7 @@ def heapBytes : Nat → List AByte
   | 3 => intTab 8 gw (nV * Graphs.words nV)                   -- g
   | 4 => intTab 8 (fun _ => 0) (nV * Graphs.words nV)         -- canong
   | 5 => statsBytes                                           -- stats
-  | 6 => intTab 8 (fun _ => 0) (Graphs.words nV)              -- active
+  | 6 => intTab 8 (fun j => if j = 0 then 2 ^ 63 else 0) (Graphs.words nV)   -- active: {0}
   | 7 => intTab 8 (fun _ => 0) (Graphs.words nV)              -- fixedpts
   | 8 => intTab 2 (fun _ => 0) (nV + 2)                       -- firstcode
   | 9 => intTab 2 (fun _ => 0) (nV + 2)                       -- canoncode
@@ -266,15 +288,19 @@ def specials : List (String × List AByte) :=
    ("usercanonproc", pad 64 (fr (.addr 0))),
    ("dispatch", dispatchBytes S)]
 
-/-- **The blocks**: the heap's past `base S`; below it, a special static's
-bytes, `nauty_kill_request`'s `killBlk`, or 64 zero bytes. -/
+/-- **The blocks**: the heap's past `base S`; below it, `nauty_kill_request`'s
+`killBlk`, a table's bytes (`tabBlk`), a special static's bytes, any other
+static's 64 zero bytes, and no other block (so `MemOK`'s placement has
+finitely many blocks to place). -/
 noncomputable def blocks (b : BlockId) : Option Block :=
   if base S ≤ b then
     if b - base S < 15 then some (heapBlk (heapBytes (b - base S)).length (heapAddr (b - base S)) (heapBytes (b - base S)))
     else none
   else if b = S.blk 0 "nauty_kill_request" then some killBlk
+  else if h : ∃ q ∈ tabPairs, S.blk q.1 q.2 = b then some (tabBlk (Classical.choose h).2)
   else if h : ∃ q ∈ specials S, S.blk 0 q.1 = b then some (stBlk (Classical.choose h).2)
-  else some (stBlk (pad 64 []))
+  else if b ∈ staticBlocks S then some (stBlk (pad 64 []))
+  else none
 
 /-- **The memory.** -/
 noncomputable def mem : Mem := { Mem.empty with blocks := blocks S, next := base S + 15 }
@@ -338,13 +364,64 @@ theorem specials_blk_static {q : String × List AByte} (hq : q ∈ specials S) :
 theorem static_ne_kill {b : BlockId} (hb : b ∈ staticBlocks S) : b ≠ S.blk 0 "nauty_kill_request" :=
   fun he => staticBlocks_not_const S _ hb (by rw [he]; exact kill_mem S)
 
+/-- The tables are constant blocks. -/
+theorem tab_const {q : Nat × String} (hq : q ∈ tabPairs) : S.blk q.1 q.2 ∈ constBlocks S := by
+  rw [constBlocks_eq]
+  refine List.mem_map.2 ⟨q, ?_, rfl⟩
+  simp only [tabPairs, constPairs, List.mem_append] at hq ⊢
+  rcases hq with h | h
+  · exact .inl h
+  · exact .inr (by simp [h])
+
+/-- No static is a table. -/
+theorem static_not_tab {b : BlockId} (hb : b ∈ staticBlocks S) : ¬ ∃ q ∈ tabPairs, S.blk q.1 q.2 = b :=
+  fun ⟨_, hq, he⟩ => staticBlocks_not_const S _ hb (he ▸ tab_const S hq)
+
+/-- **The kernel's check**: every table's name and `nauty_kill_request`'s
+resolve, to distinct symbols. -/
+def tabSymsB : Bool :=
+  ((tabPairs ++ [(0, "nauty_kill_request")]).all fun (q : Nat × String) => (symOfB q.1 q.2).isSome) &&
+    ((tabPairs ++ [(0, "nauty_kill_request")]).map fun (q : Nat × String) => symOfB q.1 q.2).Nodup
+
+theorem tabSyms_ok : tabSymsB = true := by decide +kernel
+
+/-- The tables' blocks and `nauty_kill_request`'s are distinct. -/
+theorem tab_nodup : ((tabPairs ++ [(0, "nauty_kill_request")]).map fun (q : Nat × String) => S.blk q.1 q.2).Nodup := by
+  have hc := tabSyms_ok
+  simp only [tabSymsB, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hc
+  obtain ⟨hs, hn⟩ := hc
+  have hm := syms_map S hs
+  rw [← hm] at hn
+  exact (List.pairwise_map.1 hn).imp fun h e => h (congrArg _ e)
+
+theorem tab_inj {q q' : Nat × String} (hq : q ∈ tabPairs) (hq' : q' ∈ tabPairs)
+    (h : S.blk q.1 q.2 = S.blk q'.1 q'.2) : q = q' :=
+  inj_of_nodup (tab_nodup S) q (List.mem_append_left _ hq) q' (List.mem_append_left _ hq') h
+
+theorem tab_ne_kill {q : Nat × String} (hq : q ∈ tabPairs) : S.blk q.1 q.2 ≠ S.blk 0 "nauty_kill_request" :=
+  fun h => by
+    have := inj_of_nodup (tab_nodup S) q (List.mem_append_left _ hq) (0, "nauty_kill_request")
+      (List.mem_append_right _ (List.mem_singleton_self _)) h
+    subst this; revert hq; decide
+
+theorem tab_lt {q : Nat × String} (hq : q ∈ tabPairs) : S.blk q.1 q.2 < base S :=
+  lt_sum_succ (List.mem_append_right _ (tab_const S hq))
+
+/-- **A table's block.** -/
+theorem blocks_tab {q : Nat × String} (hq : q ∈ tabPairs) : blocks S (S.blk q.1 q.2) = some (tabBlk q.2) := by
+  have hex : ∃ q' ∈ tabPairs, S.blk q'.1 q'.2 = S.blk q.1 q.2 := ⟨q, hq, rfl⟩
+  simp only [blocks, Nat.not_le.2 (tab_lt S hq), ↓reduceIte, tab_ne_kill S hq, hex, ↓reduceDIte]
+  obtain ⟨hm, he⟩ := Classical.choose_spec hex
+  rw [tab_inj S hm hq he]
+
 /-- **A special static's block.** -/
 theorem blocks_special {x : String} {c : List AByte} (hq : (x, c) ∈ specials S) :
     blocks S (S.blk 0 x) = some (stBlk c) := by
   have hlt := static_lt S (specials_blk_static S hq)
   have hex : ∃ q ∈ specials S, S.blk 0 q.1 = S.blk 0 x := ⟨_, hq, rfl⟩
   have hk := static_ne_kill S (specials_blk_static S hq)
-  simp only [blocks, Nat.not_le.2 hlt, ↓reduceIte, hk, hex, ↓reduceDIte]
+  have ht := static_not_tab S (specials_blk_static S hq)
+  simp only [blocks, Nat.not_le.2 hlt, ↓reduceIte, hk, ht, hex, ↓reduceDIte]
   obtain ⟨hm, he⟩ := Classical.choose_spec hex
   have h1 := blk0_inj S (specials_static S hm) (specials_static S hq) he
   have hnd : ((specials S).map Prod.fst).Nodup := by rw [specials_names]; decide
@@ -352,10 +429,10 @@ theorem blocks_special {x : String} {c : List AByte} (hq : (x, c) ∈ specials S
   rw [this]
 
 /-- **Any other block below `base S`**: 64 zero bytes. -/
-theorem blocks_other {b : BlockId} (hlt : b < base S) (hk : b ≠ S.blk 0 "nauty_kill_request")
-    (hn : ¬ ∃ q ∈ specials S, S.blk 0 q.1 = b) :
+theorem blocks_other {b : BlockId} (hs : b ∈ staticBlocks S) (hn : ¬ ∃ q ∈ specials S, S.blk 0 q.1 = b) :
     blocks S b = some (stBlk (pad 64 [])) := by
-  simp only [blocks, Nat.not_le.2 hlt, ↓reduceIte, hk, hn, ↓reduceDIte]
+  simp only [blocks, Nat.not_le.2 (static_lt S hs), ↓reduceIte, static_ne_kill S hs, static_not_tab S hs, hn,
+    ↓reduceDIte, hs]
 
 /-- **Heap block `k`.** -/
 theorem blocks_heap {k : Nat} (hk : k < 15) :
@@ -371,7 +448,13 @@ theorem blocks_shape {b : BlockId} {blk : Block} (h : blocks S b = some blk) :
     · exact absurd h (by simp)
   · split at h
     · rw [← Option.some.inj h]; exact ⟨rfl, rfl⟩
-    · split at h <;> (rw [← Option.some.inj h]; exact ⟨rfl, rfl⟩)
+    · split at h
+      · rw [← Option.some.inj h]; exact ⟨rfl, rfl⟩
+      · split at h
+        · rw [← Option.some.inj h]; exact ⟨rfl, rfl⟩
+        · split at h
+          · rw [← Option.some.inj h]; exact ⟨rfl, rfl⟩
+          · exact absurd h (by simp)
 
 /-! ## The blocks hold their bytes -/
 
@@ -393,7 +476,7 @@ theorem mem_blocks : (mem S).blocks = blocks S := rfl
 theorem blocks_zero {x : String} (hx : (0, x) ∈ staticPairs) (hn : x ∉ (specials S).map Prod.fst) :
     blocks S (S.blk 0 x) = some (stBlk (pad 64 [])) := by
   have hs : S.blk 0 x ∈ staticBlocks S := by rw [staticBlocks_eq]; exact List.mem_map.2 ⟨_, hx, rfl⟩
-  refine blocks_other S (static_lt S hs) (static_ne_kill S hs) ?_
+  refine blocks_other S hs ?_
   · rintro ⟨q, hq, he⟩
     exact hn (blk0_inj S (specials_static S hq) hx he ▸ List.mem_map_of_mem hq)
 
@@ -405,9 +488,10 @@ theorem blocks_kill : blocks S (S.blk 0 "nauty_kill_request") = some killBlk := 
 theorem blocks_low {b : BlockId} (hs : b ∈ staticBlocks S) : ∃ c, blocks S b = some (stBlk c) := by
   have hb := static_lt S hs
   have hk := static_ne_kill S hs
+  have ht := static_not_tab S hs
   by_cases h : ∃ q ∈ specials S, S.blk 0 q.1 = b
-  · exact ⟨_, by simp only [blocks, Nat.not_le.2 hb, ↓reduceIte, hk, h, ↓reduceDIte]; rfl⟩
-  · exact ⟨_, blocks_other S hb hk h⟩
+  · exact ⟨_, by simp only [blocks, Nat.not_le.2 hb, ↓reduceIte, hk, ht, h, ↓reduceDIte]; rfl⟩
+  · exact ⟨_, blocks_other S hs h⟩
 
 theorem intAt_of {b : BlockId} {c : List AByte} {v : Int} (hb : blocks S b = some (stBlk c))
     (hc : c.length = 64) (hs : slice c 0 4 = (bytesOfInt 4 v).map .int) (hw : wrapInt true 4 v = v) :
@@ -486,6 +570,16 @@ theorem emptySet {k : Nat} (hk : k < 15) (he : heapBytes k = intTab 8 (fun _ => 
   simp only [words_nV, e] at this
   simpa [WordsAt, words_nV] using this
 
+/-- `initial`'s active set, the cell's start 0: bit 63 of word 0. -/
+theorem activeSet : SetAt (mem S) nV (base S + 6) 0 st.active := by
+  have hws : addEl (zeroSuffix (Graphs.words nV) 0) 0 = [(2 ^ 63 : BitVec 64), 0] := by decide +kernel
+  refine ⟨[(2 ^ 63 : BitVec 64), 0], ?_, hws ▸ active_init (n := nV) (by decide)⟩
+  have := heap_tab S (k := 6) (by decide) rfl (by decide) (by decide) false
+    (g := fun i => if i = 0 then ((2 ^ 63 : Nat) : Int) else 0) (fun i hi => by revert i; decide)
+  have e : (List.range 2).map (fun i => if i = 0 then ((2 ^ 63 : Nat) : Int) else 0) = [2 ^ 63, 0] := by decide
+  simp only [words_nV, e] at this
+  simpa [WordsAt, words_nV] using this
+
 theorem heapBytes_g : heapBytes 3 = intTab 8 gw (nV * Graphs.words nV) := rfl
 
 /-- **The graph's rows**: row `i` at `16 i`, its two words `G`'s. -/
@@ -555,7 +649,7 @@ theorem nautyState : NautyState S (mem S) (H S) inf ctx st := by
     m_eq := by rw [hw]; exact sint S (mem_specials S) (by decide) (by decide)
     g := ⟨sptr S (mem_specials S), rowsAt S⟩
     canong := ⟨sptr S (mem_specials S), hlive S 4 (by decide) (by rw [zeroAt 4 rfl]; decide) (by decide),
-      by simp [st], by simp [st], fun i _ h => absurd h (by simp [st])⟩
+      by simp [st, initial], by simp [st, initial], fun i _ h => absurd h (by simp [st, initial])⟩
     orbits := ⟨sptr S (mem_specials S), ⟨_, heap_tab S (k := 2) (by decide) rfl (by decide) (by decide) true
       (g := fun i => (i : Int)) (fun i hi => by revert i; decide), intArr_id⟩⟩
     stats := sptr S (mem_specials S)
@@ -564,14 +658,14 @@ theorem nautyState : NautyState S (mem S) (H S) inf ctx st := by
     ptn := ⟨_, heap_tab S (k := 1) (by decide) rfl (by decide) (by decide) true
       (g := fun i => if i < nV - 1 then (2000000002 : Int) else 0) (fun i hi => by revert i; decide),
       by refine ⟨by decide, ?_⟩; decide⟩
-    active := ⟨sptr S (mem_specials S), emptySet S (k := 6) (by decide) rfl⟩
+    active := ⟨sptr S (mem_specials S), activeSet S⟩
     fixedpts := ⟨sptr S (mem_specials S), emptySet S (k := 7) (by decide) rfl⟩
     firstcode := ⟨sptr S (mem_specials S), hlive S 8 (by decide) (by rw [zeroAt 8 rfl]; decide) (by decide),
-      by simp [st], show 1 ≤ nV + 2 by decide, fun i h1 h2 => absurd h2 (show ¬ i < 1 by omega)⟩
+      by simp [st, initial], show 1 ≤ nV + 2 by decide, fun i h1 h2 => absurd h2 (show ¬ i < 1 by omega)⟩
     canoncode := ⟨sptr S (mem_specials S), hlive S 9 (by decide) (by rw [zeroAt 9 rfl]; decide) (by decide),
-      by simp [st], show 1 ≤ nV + 2 by decide, fun i h1 h2 => absurd h2 (show ¬ i < 1 by omega)⟩
+      by simp [st, initial], show 1 ≤ nV + 2 by decide, fun i h1 h2 => absurd h2 (show ¬ i < 1 by omega)⟩
     firsttc := ⟨sptr S (mem_specials S), hlive S 10 (by decide) (by rw [zeroAt 10 rfl]; decide) (by decide),
-      by simp [st], show 1 ≤ nV + 2 by decide, fun i h1 h2 => absurd h2 (show ¬ i < 1 by omega)⟩
+      by simp [st, initial], show 1 ≤ nV + 2 by decide, fun i h1 h2 => absurd h2 (show ¬ i < 1 by omega)⟩
     firstlab := ⟨sptr S (mem_specials S), by
       simp only [NatsIf, H, Bool.false_eq_true, ↓reduceIte]
       exact hlive S 11 (by decide) (by rw [zeroAt 11 rfl]; decide) (by decide)⟩
@@ -580,12 +674,12 @@ theorem nautyState : NautyState S (mem S) (H S) inf ctx st := by
       exact hlive S 12 (by decide) (by rw [zeroAt 12 rfl]; decide) (by decide)⟩
     workperm := ⟨sptr S (mem_specials S), hlive S 13 (by decide) (by rw [zeroAt 13 rfl]; decide) (by decide)⟩
     store := by
-      refine ⟨sptr S (mem_specials S), ?_, ?_, rfl, by simp [st], fun i h => absurd h (by simp [st])⟩
+      refine ⟨sptr S (mem_specials S), ?_, ?_, rfl, by simp [st, initial], fun i h => absurd h (by simp [st, initial])⟩
       · have := sptr S (k := 14) (off := 8 * workWords) (x := "worktop") (mem_specials S)
         rw [hw]; exact this
       · have := sptr S (k := 14) (off := 0) (x := "fmptr") (mem_specials S)
         show PtrToAt _ _ 0 (base S + 14) _
-        simpa [st] using this
+        simpa [st, initial] using this
     samerows := zstat S
     comp_canon := zstat S
     eqlev_first := zstat S
