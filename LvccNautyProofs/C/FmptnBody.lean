@@ -10,6 +10,7 @@ import TrackerTheorems.VCG.PermsetFacts
 import TrackerTheorems.VCG.ReachCond
 import LvccNautyProofs.C.CheapBody
 import TrackerTheorems.VCG.Examples.Permset
+import LvccNautyProofs.C.CallFrameSteps
 
 /-!
 # `fmptn`'s body on `Reach` (nautil.c:425-446)
@@ -19,7 +20,8 @@ to the `int` arrays at `bl` and `bpt`, `fix` and `mcr` literal pointers to
 disjoint `m`-word stretches of the block `bw`), every run of the body
 under an invariant `I` kept by `IKeep` ends with `fix` and `mcr` holding
 Hex's `fmptn lab ptn level n` (`Spec.SetAt`), the memory changed only in
-`bw` (`ChangesOnly … [bw]`).
+`bw` (the Spec's v16 `ChangesOnly … [bw]`, a call frame, along the
+frame's steps by `CallFrameSteps`).
 
 * `empty_fix`, `empty_mcr`: the two `EMPTYSET` loops
   `for (; es_ > (setword*)set;) *--es_ = 0;` (`reach_vcg_asgPIncLt`).
@@ -38,6 +40,7 @@ Built on scratch pin lvcc `0f1fbdea` (PR2b-3's `PermsetRules`,
 namespace LvccNautyProofs.C.Fmptn
 open VerifiedCC VerifiedCC.C VerifiedCC.Logic VerifiedCC.Logic.VCG LeanCFrontend LeanCFrontend.Ast
   TrackerTheorems.Run LvccNautyProofs LvccNautyProofs.C.Cheap LvccNautyProofs.C.FmptnRules
+  LvccNautyProofs.C.CallFrameSteps
 open LvccNautyProofs.Spec (uNautil fd fb IsPerm PtnClosed)
 open Hex.GraphIso.Nauty
 open VerifiedCC.Logic.VCG.Examples (sMem bitN bitN_lt wBit sMem_or getD_lt ints_in al_in wrapU8_nat convU64_nat
@@ -163,22 +166,22 @@ theorem empty_fix {L : Linked} {E : EnvSpec} {I W Q : State × List Event → Pr
     {vi vl : SV} {wm : List Int} (p : Nat → SrcPos)
     (hF : Fr L m₀ (eA "es_" mn Mi Me)
       (eS "es_" Me (.blk bw (ofix + 8 * mw) .whole) :: iS Mi vi vl :: fS mn bl bpt level bw ofix omcr mw n) M)
-    (hK : ∀ b, K b → b < m₀.next) (hc : ChangesOnly m m₀ [bw]) (hbw : bw < m.next) (hnK : ¬ K bw)
+    (hK : ∀ b, K b → b < m₀.next) (hc : Spec.ChangesOnly m m₀ [bw]) (hbw : bw < m.next) (hnK : ¬ K bw)
     (hL : LiveAt m₀ bw sz 8) (hW : Writable m₀ bw sz) (hsz : ofix + 8 * mw ≤ sz) (hal : 8 ∣ ofix)
     (hO : CellsAt m₀ bw omcr 8 false wm) (hd : omcr + 8 * wm.length ≤ ofix ∨ ofix + 8 * mw ≤ omcr)
     (hI : I (.stmt (fmB.L429_3 p) k (eA "es_" mn Mi Me) stk M, log))
     (hk : ∀ m₁ M₁, Fr L m₁ (eA "es_" mn Mi Me)
         (eS "es_" Me (.blk bw ofix .whole) :: iS Mi vi vl :: fS mn bl bpt level bw ofix omcr mw n) M₁ →
-      (∀ b, K b → b < m₁.next) → ChangesOnly m m₁ [bw] → CellsAt m₁ bw ofix 8 false (List.replicate mw 0) →
+      (∀ b, K b → b < m₁.next) → Spec.ChangesOnly m m₁ [bw] → CellsAt m₁ bw ofix 8 false (List.replicate mw 0) →
       CellsAt m₁ bw omcr 8 false wm → LiveAt m₁ bw sz 8 → Writable m₁ bw sz →
       I (.stmt .null k (eA "es_" mn Mi Me) stk M₁, log) →
       Reach (openLTS L E) I W Q (.stmt .null k (eA "es_" mn Mi Me) stk M₁, log)) :
     Reach (openLTS L E) I W Q (.stmt (fmB.L429_3 p) k (eA "es_" mn Mi Me) stk M, log) := by
-  have hb0 : bw < m₀.next := Nat.lt_of_lt_of_le hbw hc.next_le
+  have hb0 : bw < m₀.next := Nat.lt_of_lt_of_le hbw hc.blocks.1
   c_loop (fun (e : Nat) A₁ M₁ => A₁ = eA "es_" mn Mi Me ∧
       ∃ m₀, Fr L m₀ (eA "es_" mn Mi Me)
         (eS "es_" Me (.blk bw (ofix + 8 * e) .whole) :: iS Mi vi vl :: fS mn bl bpt level bw ofix omcr mw n) M₁ ∧
-        (∀ b, K b → b < m₀.next) ∧ ChangesOnly m m₀ [bw] ∧
+        (∀ b, K b → b < m₀.next) ∧ Spec.ChangesOnly m m₀ [bw] ∧
         CellsAt m₀ bw (ofix + 8 * e) 8 false (List.replicate (mw - e) 0) ∧ CellsAt m₀ bw omcr 8 false wm ∧
         LiveAt m₀ bw sz 8 ∧ Writable m₀ bw sz ∧ e ≤ mw) (fun e => e) mw
   case start =>
@@ -187,7 +190,7 @@ theorem empty_fix {L : Linked} {E : EnvSpec} {I W Q : State × List Event → Pr
   case pass =>
     clear hF hK hc hO hL hW hb0
     rintro e A₁ M₁ ⟨rfl, m₀, hF₁, hK₁, hc, hC, hO, hL, hW, hle⟩ hI ih
-    have hb2' : bw < m₀.next := Nat.lt_of_lt_of_le hbw hc.next_le
+    have hb2' : bw < m₀.next := Nat.lt_of_lt_of_le hbw hc.blocks.1
     have he₁ := hF₁.base.chain.blocks_lt hb2'
     have hL₁ : LiveAt M₁ bw sz 8 := hL.of_blocks he₁
     have hlo : M₁.isLiveObject bw := by
@@ -195,7 +198,7 @@ theorem empty_fix {L : Linked} {E : EnvSpec} {I W Q : State × List Event → Pr
     c_enter
     · have hF₂ := hF
       obtain ⟨e', rfl⟩ : ∃ e', e = e' + 1 := ⟨e - 1, by omega⟩
-      have hc' := hc.addCons h
+      have hc' := sco_addCons hc h
       have he₂ := hF₂.base.chain.blocks_lt (show bw < (addCons m₀ h).next from hb2')
       have hW₂ : Writable M_1 bw sz := (hW.of_blocks (M := addCons m₀ h) rfl).of_blocks he₂
       have hL₂ : LiveAt M_1 bw sz 8 := (hL.of_blocks (M := addCons m₀ h) rfl).of_blocks he₂
@@ -233,13 +236,13 @@ theorem empty_fix {L : Linked} {E : EnvSpec} {I W Q : State × List Event → Pr
           rw [show mw - e' = (mw - (e' + 1)) + 1 by omega, List.replicate_succ]
           rw [show wrapInt false 8 0 = 0 by decide] at h0
           exact h0
-        exact ih e' _ _ ⟨rfl, _, hF₃, by simpa using hI_1, hc'.setMem (by simp) _ _, hC',
+        exact ih e' _ _ ⟨rfl, _, hF₃, by simpa using hI_1, sco_setMem hc' (by simp) _ _, hC',
           (hO.of_blocks (M := addCons m₀ h) rfl).setMem_disjoint (by simp [bytesOfInt]; omega),
           (hL.of_blocks (M := addCons m₀ h) rfl).setMem, (hW.of_blocks (M := addCons m₀ h) rfl).setMem _ _,
           by omega⟩ (by omega) (by assumption)
     · have he0 : e = 0 := by omega
       subst he0
-      exact hk _ _ (by simpa using hF) hI_1 (hc.addCons h) (by simpa using hC.of_blocks (M := addCons m₀ h) rfl)
+      exact hk _ _ (by simpa using hF) hI_1 (sco_addCons hc h) (by simpa using hC.of_blocks (M := addCons m₀ h) rfl)
         (hO.of_blocks (M := addCons m₀ h) rfl) (hL.of_blocks (M := addCons m₀ h) rfl)
         (hW.of_blocks (M := addCons m₀ h) rfl) hI_2
 
@@ -252,22 +255,22 @@ theorem empty_mcr {L : Linked} {E : EnvSpec} {I W Q : State × List Event → Pr
     {vi vl : SV} {wm : List Int} (p : Nat → SrcPos)
     (hF : Fr L m₀ (eA2 mn Mi Me₀ Me)
       (eS "es_.0" Me (.blk bw (omcr + 8 * mw) .whole) :: iS Mi vi vl :: fS mn bl bpt level bw ofix omcr mw n) M)
-    (hK : ∀ b, K b → b < m₀.next) (hc : ChangesOnly m m₀ [bw]) (hbw : bw < m.next) (hnK : ¬ K bw)
+    (hK : ∀ b, K b → b < m₀.next) (hc : Spec.ChangesOnly m m₀ [bw]) (hbw : bw < m.next) (hnK : ¬ K bw)
     (hL : LiveAt m₀ bw sz 8) (hW : Writable m₀ bw sz) (hsz : omcr + 8 * mw ≤ sz) (hal : 8 ∣ omcr)
     (hO : CellsAt m₀ bw ofix 8 false wm) (hd : ofix + 8 * wm.length ≤ omcr ∨ omcr + 8 * mw ≤ ofix)
     (hI : I (.stmt (fmB.L430_3 p) k (eA2 mn Mi Me₀ Me) stk M, log))
     (hk : ∀ m₁ M₁, Fr L m₁ (eA2 mn Mi Me₀ Me)
         (eS "es_.0" Me (.blk bw omcr .whole) :: iS Mi vi vl :: fS mn bl bpt level bw ofix omcr mw n) M₁ →
-      (∀ b, K b → b < m₁.next) → ChangesOnly m m₁ [bw] → CellsAt m₁ bw omcr 8 false (List.replicate mw 0) →
+      (∀ b, K b → b < m₁.next) → Spec.ChangesOnly m m₁ [bw] → CellsAt m₁ bw omcr 8 false (List.replicate mw 0) →
       CellsAt m₁ bw ofix 8 false wm → LiveAt m₁ bw sz 8 → Writable m₁ bw sz →
       I (.stmt .null k (eA2 mn Mi Me₀ Me) stk M₁, log) →
       Reach (openLTS L E) I W Q (.stmt .null k (eA2 mn Mi Me₀ Me) stk M₁, log)) :
     Reach (openLTS L E) I W Q (.stmt (fmB.L430_3 p) k (eA2 mn Mi Me₀ Me) stk M, log) := by
-  have hb0 : bw < m₀.next := Nat.lt_of_lt_of_le hbw hc.next_le
+  have hb0 : bw < m₀.next := Nat.lt_of_lt_of_le hbw hc.blocks.1
   c_loop (fun (e : Nat) A₁ M₁ => A₁ = eA2 mn Mi Me₀ Me ∧
       ∃ m₀, Fr L m₀ (eA2 mn Mi Me₀ Me)
         (eS "es_.0" Me (.blk bw (omcr + 8 * e) .whole) :: iS Mi vi vl :: fS mn bl bpt level bw ofix omcr mw n) M₁ ∧
-        (∀ b, K b → b < m₀.next) ∧ ChangesOnly m m₀ [bw] ∧
+        (∀ b, K b → b < m₀.next) ∧ Spec.ChangesOnly m m₀ [bw] ∧
         CellsAt m₀ bw (omcr + 8 * e) 8 false (List.replicate (mw - e) 0) ∧ CellsAt m₀ bw ofix 8 false wm ∧
         LiveAt m₀ bw sz 8 ∧ Writable m₀ bw sz ∧ e ≤ mw) (fun e => e) mw
   case start =>
@@ -276,7 +279,7 @@ theorem empty_mcr {L : Linked} {E : EnvSpec} {I W Q : State × List Event → Pr
   case pass =>
     clear hF hK hc hO hL hW hb0
     rintro e A₁ M₁ ⟨rfl, m₀, hF₁, hK₁, hc, hC, hO, hL, hW, hle⟩ hI ih
-    have hb2' : bw < m₀.next := Nat.lt_of_lt_of_le hbw hc.next_le
+    have hb2' : bw < m₀.next := Nat.lt_of_lt_of_le hbw hc.blocks.1
     have he₁ := hF₁.base.chain.blocks_lt hb2'
     have hL₁ : LiveAt M₁ bw sz 8 := hL.of_blocks he₁
     have hlo : M₁.isLiveObject bw := by
@@ -284,7 +287,7 @@ theorem empty_mcr {L : Linked} {E : EnvSpec} {I W Q : State × List Event → Pr
     c_enter
     · have hF₂ := hF
       obtain ⟨e', rfl⟩ : ∃ e', e = e' + 1 := ⟨e - 1, by omega⟩
-      have hc' := hc.addCons h
+      have hc' := sco_addCons hc h
       have he₂ := hF₂.base.chain.blocks_lt (show bw < (addCons m₀ h).next from hb2')
       have hW₂ : Writable M_1 bw sz := (hW.of_blocks (M := addCons m₀ h) rfl).of_blocks he₂
       have hL₂ : LiveAt M_1 bw sz 8 := (hL.of_blocks (M := addCons m₀ h) rfl).of_blocks he₂
@@ -322,13 +325,13 @@ theorem empty_mcr {L : Linked} {E : EnvSpec} {I W Q : State × List Event → Pr
           rw [show mw - e' = (mw - (e' + 1)) + 1 by omega, List.replicate_succ]
           rw [show wrapInt false 8 0 = 0 by decide] at h0
           exact h0
-        exact ih e' _ _ ⟨rfl, _, hF₃, by simpa using hI_1, hc'.setMem (by simp) _ _, hC',
+        exact ih e' _ _ ⟨rfl, _, hF₃, by simpa using hI_1, sco_setMem hc' (by simp) _ _, hC',
           (hO.of_blocks (M := addCons m₀ h) rfl).setMem_disjoint (by simp [bytesOfInt]; omega),
           (hL.of_blocks (M := addCons m₀ h) rfl).setMem, (hW.of_blocks (M := addCons m₀ h) rfl).setMem _ _,
           by omega⟩ (by omega) (by assumption)
     · have he0 : e = 0 := by omega
       subst he0
-      exact hk _ _ (by simpa using hF) hI_1 (hc.addCons h) (by simpa using hC.of_blocks (M := addCons m₀ h) rfl)
+      exact hk _ _ (by simpa using hF) hI_1 (sco_addCons hc h) (by simpa using hC.of_blocks (M := addCons m₀ h) rfl)
         (hO.of_blocks (M := addCons m₀ h) rfl) (hL.of_blocks (M := addCons m₀ h) rfl)
         (hW.of_blocks (M := addCons m₀ h) rfl) hI_2
 
@@ -374,7 +377,7 @@ def MI (L : Linked) (K : BlockId → Prop) (m : Mem) (lab ptn : Array Nat) (bl b
   A' = eA2 m.next Mi Me₀ Me ∧ ∃ (m₀ : Mem) (done rest : List (Nat × Nat)) (F : Nat) (s : VSet n × VSet n)
     (cf cm : List Nat) (vl : SV),
     Fr L m₀ A' (iS Mi (.int i) vl :: fS m.next bl bpt level bw ofix omcr mw n) M' ∧ (∀ b, K b → b < m₀.next) ∧
-    ChangesOnly m m₀ [bw] ∧ CellsAt m₀ bw ofix 8 false (cf.map Int.ofNat) ∧
+    Spec.ChangesOnly m m₀ [bw] ∧ CellsAt m₀ bw ofix 8 false (cf.map Int.ofNat) ∧
     CellsAt m₀ bw omcr 8 false (cm.map Int.ofNat) ∧ cf.length = mw ∧ cm.length = mw ∧
     (∀ x ∈ cf, x < 2 ^ 64) ∧ (∀ x ∈ cm, x < 2 ^ 64) ∧ (∀ v, sMem cf v = s.1.mem v) ∧ (∀ v, sMem cm v = s.2.mem v) ∧
     LiveAt m₀ bw sz 8 ∧ Writable m₀ bw sz ∧ FInv lab ptn level n done rest F i s
@@ -396,14 +399,14 @@ theorem fmptnBody {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_linu
     (hbA : IntsAt m bb 0 8 false 64 (fun j => (bitN j : Int))) (hbAl : ∀ blk, m.blocks bb = some blk → BlkAligned blk 8)
     (hlA : IntsAt m bl 0 4 true n (fun j => (lab[j]! : Int))) (hpA : IntsAt m bpt 0 4 true n fp)
     (hcmp : ∀ j, j < n → ((level : Int) < fp j ↔ level < ptn[j]!))
-    (hbb : bb ≠ bw) (hbl : bl ≠ bw) (hbp : bpt ≠ bw)
+    (hbb : bb ≠ bw) (hbl : bl ≠ bw) (hbp : bpt ≠ bw) (hfr : Mem.Fresh m)
     (hlab : ∀ j, j < n → lab[j]! < n) (hPC : PtnClosed n ptn level) (hmwE : mw = TrackerTheorems.Graphs.words n)
     (hF : Fr L m (fA m.next) (fS m.next bl bpt level bw ofix omcr mw n) M)
     {sz : Nat} (hL : LiveAt m bw sz 8) (hW : Writable m bw sz) (hsz1 : ofix + 8 * mw ≤ sz)
     (hsz2 : omcr + 8 * mw ≤ sz) (ha1 : 8 ∣ ofix) (ha2 : 8 ∣ omcr)
     (hd : ofix + 8 * mw ≤ omcr ∨ omcr + 8 * mw ≤ ofix) (hnK : ¬ K bw) (hbw : bw < m.next)
     (hmw : 64 * mw < 2 ^ 31)
-    (hk : ∀ (a' : Act) M', a'.fn = fd uNautil "fmptn" → a'.unit = uNautil → ChangesOnly m M' [bw] →
+    (hk : ∀ (a' : Act) M', a'.fn = fd uNautil "fmptn" → a'.unit = uNautil → Spec.ChangesOnly m M' [bw] →
       Spec.SetAt M' n bw ofix (fmptn lab ptn level n).1 → Spec.SetAt M' n bw omcr (fmptn lab ptn level n).2 →
       MemOK M' → I (.stmt .null .stop a' stk M', log) → Reach (openLTS L E) I W Q (.stmt .null .stop a' stk M', log))
     (hIdx : IteIdxRule) (hMn : m.next + 7 ≤ M.next) (p : Nat → SrcPos)
@@ -422,13 +425,13 @@ theorem fmptnBody {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_linu
   case cont =>
     intro M' hF' hI'
     c_vcg
-    refine empty_fix (wm := []) hIK hT p hF' hK (ChangesOnly.refl _ _) hbw hnK hL hW hsz1 ha1
+    refine empty_fix (wm := []) hIK hT p hF' hK (Spec.ChangesOnly.refl hfr _) hbw hnK hL hW hsz1 ha1
       (CellsAt.nil (hL.mono (by omega) (Nat.dvd_refl 8))) (by simp; omega) ‹_› ?k1
     intro m₁ M₁ hF₁ hK₁ hc₁ hCf _ hL₁ hW₁ hI₁
     c_vcg
     unfold fmB.L430
     have hF₀ := ‹FrB _ _ _ _ _ _›
-    have hbw₁ : bw < m₁.next := Nat.lt_of_lt_of_le hbw hc₁.next_le
+    have hbw₁ : bw < m₁.next := Nat.lt_of_lt_of_le hbw hc₁.blocks.1
     obtain ⟨blk, hblk, hal, hobj, hsz, -⟩ := hL₁.of_blocks (hF₀.base.chain.blocks_lt hbw₁)
     have hlo0 : LayOK L (eA2 m.next M.next M_3.next M_6.next) fmB.ty0 .ptr := by c_side
     refine reach_vcg_assignPtr hIK hF₀ rfl rfl hlo0 (q := .blk bw (omcr + 8 * mw) .whole) ?hv hK₁ (by assumption) ?cont
@@ -450,13 +453,13 @@ theorem fmptnBody {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_linu
       case pass =>
         rintro i A' M' ⟨rfl, m₀, done, rest, F, s, cf, cm, vl, hF₀, hK₀, hc₀, hCf₀, hCm₀, hlf, hlm, hwf, hwm, hsf, hsm,
           hL₀, hW₀, hFI⟩ hI₀ ih
-        have hlA₀ := ints_in hF₀ hc₀ hlA hbl
-        have hpA₀ := ints_in hF₀ hc₀ hpA hbp
-        have hbA₀ := ints_in hF₀ hc₀ hbA hbb
+        have hlA₀ := ints_in hF₀ (sco_vcg hc₀) hlA hbl
+        have hpA₀ := ints_in hF₀ (sco_vcg hc₀) hpA hbp
+        have hbA₀ := ints_in hF₀ (sco_vcg hc₀) hbA hbb
         c_enter
         · have hv : lab[i]! < n := hlab i h
-          have hb0 : bw < m₀.next := Nat.lt_of_lt_of_le hbw hc₀.next_le
-          have hbAl₀ := al_in hF₀ hc₀ hbA hbAl hbb
+          have hb0 : bw < m₀.next := Nat.lt_of_lt_of_le hbw hc₀.blocks.1
+          have hbAl₀ := al_in hF₀ (sco_vcg hc₀) hbA hbAl hbb
           obtain ⟨blk, hblk, hal, hobj, hsz, -⟩ := hL₀.of_blocks (hF₀.base.chain.blocks_lt hb0)
           have hsh : ((lab[i]! / 64 : Nat) : Int) = (lab[i]! : Int) / 2 ^ Int.toNat 6 := by
             simp only [show Int.toNat 6 = 6 from rfl]; omega
@@ -475,14 +478,14 @@ theorem fmptnBody {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_linu
           case cont =>
             intro bs M₄ hbs hF₄ hK₄ hC₄ hI₄
             c_vcg
-            have hc₁ := hc₀.setMem (b := bw) (by simp) (ofix + 8 * (lab[i]! / 64)) bs
+            have hc₁ := sco_setMem hc₀ (b := bw) (by simp) (ofix + 8 * (lab[i]! / 64)) bs
             have hCm₁ := hCm₀.setMem_disjoint (off := ofix + 8 * (lab[i]! / 64)) (v := bs) (by simp [hlm, hbs]; omega)
             have hW₁ := hW₀.setMem (b' := bw) (ofix + 8 * (lab[i]! / 64)) bs
             have hL₁ := hL₀.setMem (b := bw) (off := ofix + 8 * (lab[i]! / 64)) (v := bs)
             have hb1 : bw < (VerifiedCC.Logic.setMem m₀ bw (ofix + 8 * (lab[i]! / 64)) bs).next := by simpa using hb0
-            have hlA₁ := ints_in hF₄ hc₁ hlA hbl
-            have hbA₁ := ints_in hF₄ hc₁ hbA hbb
-            have hbAl₁ := al_in hF₄ hc₁ hbA hbAl hbb
+            have hlA₁ := ints_in hF₄ (sco_vcg hc₁) hlA hbl
+            have hbA₁ := ints_in hF₄ (sco_vcg hc₁) hbA hbb
+            have hbAl₁ := al_in hF₄ (sco_vcg hc₁) hbA hbAl hbb
             obtain ⟨blk', hblk', hal', hobj', hsz', -⟩ := hL₁.of_blocks (hF₄.base.chain.blocks_lt hb1)
             unfold fmB.L436
             refine addel_step hIK hT hF₄ hCm₁ hW₁ (by simp [hlm]; omega) ha2 (j := lab[i]! / 64)
@@ -501,14 +504,14 @@ theorem fmptnBody {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_linu
               c_vcg
               have hc' : ¬ ptn[i]! > level := fun hgt => by have := (hcmp i h).2 hgt; omega
               obtain ⟨⟨rest', hFI'⟩, hμ⟩ := FInv.closed hFI hPC.1 hPC.2.2 h hc'
-              exact ih (i + 1) _ _ ⟨rfl, _, _, rest', F - 1, _, _, _, vl, hF_1, hK₅, hc₁.setMem (by simp) _ _,
+              exact ih (i + 1) _ _ ⟨rfl, _, _, rest', F - 1, _, _, _, vl, hF_1, hK₅, sco_setMem hc₁ (by simp) _ _,
                 hC₄.setMem_disjoint (by simp [hlf, hbs']; omega), hC₅, by simp [hlf], by simp [hlm],
                 words_addel hwf _ _, words_addel hwm _ _, sMem_addel hsf hv (by omega), sMem_addel hsm hv (by omega),
                 hL₁.setMem, hW₁.setMem _ _, hFI'⟩ hμ ‹_›
         · have ho : ptn[i]! > level := (hcmp i h).1 h_1
           have hv : lab[i]! < n := hlab i h
           rw [wrapS4_nat (by omega)] at hF_1
-          have hb0 : bw < m₀.next := Nat.lt_of_lt_of_le hbw hc₀.next_le
+          have hb0 : bw < m₀.next := Nat.lt_of_lt_of_le hbw hc₀.blocks.1
           c_loop (fun (a : Nat × Nat) A₂ M₂ => A₂ = eA2 m.next M.next M_3.next M_6.next ∧
               Fr L m₀ A₂ (iS M.next (.int a.1) (.int a.2) :: fS m.next bl bpt level bw ofix omcr mw n) M₂ ∧
               LInv lab ptn level n i a.1 a.2) (fun a => cellEnd ptn level i - a.1) (i, lab[i]!)
@@ -517,8 +520,8 @@ theorem fmptnBody {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_linu
             rintro ⟨j, lmin⟩ A₂ M₂ ⟨rfl, hF₂, hLI⟩ hI₂ ih₂
             simp only at hF₂ hLI
             obtain ⟨hj1, hm, hml, htest⟩ := hLI.round hPC.1 hPC.2.2 hlab h ho
-            have hlA₂ := ints_in hF₂ hc₀ hlA hbl
-            have hpA₂ := ints_in hF₂ hc₀ hpA hbp
+            have hlA₂ := ints_in hF₂ (sco_vcg hc₀) hlA hbl
+            have hpA₂ := ints_in hF₂ (sco_vcg hc₀) hpA hbp
             unfold fmB.L442_3
             refine reach_doWhile hIK hI₂ ?_
             intro hI₃
@@ -530,8 +533,8 @@ theorem fmptnBody {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_linu
             · simp only [incVal, ite_true]; simp (disch := omega) only [cv_int hT]; omega
             simp only [incVal, ite_true] at *
             simp (disch := omega) only [cv_int hT, toNat_succ] at *
-            have hlA₃ := ints_in hF hc₀ hlA hbl
-            have hpA₃ := ints_in hF hc₀ hpA hbp
+            have hlA₃ := ints_in hF (sco_vcg hc₀) hlA hbl
+            have hpA₃ := ints_in hF (sco_vcg hc₀) hpA hbp
             by_cases hlt : lab[j + 1]! < lmin
             case' pos =>
               have e : minStep lab lmin (j + 1) = lab[j + 1]! := by simp [minStep, hlt]
@@ -547,7 +550,7 @@ theorem fmptnBody {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_linu
               rw [← e] at hF
               have hF₃ := hF
             all_goals
-              have hpA₄ := ints_in hF₃ hc₀ hpA hbp
+              have hpA₄ := ints_in hF₃ (sco_vcg hc₀) hpA hbp
               refine reach_nullDo hIK (by c_val) ‹_› ?dT ?dF
               case dT =>
                 intro hx hI₄
@@ -563,8 +566,8 @@ theorem fmptnBody {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_linu
                 obtain ⟨⟨rest', hFI'⟩, hμ⟩ := FInv.open hFI hPC.1 hPC.2.2 h ho hmin
                 rw [← he] at hFI' hμ
                 generalize hlm' : minStep lab lmin (j + 1) = lm at hF₃ hml hFI'
-                have hbAl₄ := al_in hF₃ hc₀ hbA hbAl hbb
-                have hbA₄ := ints_in hF₃ hc₀ hbA hbb
+                have hbAl₄ := al_in hF₃ (sco_vcg hc₀) hbA hbAl hbb
+                have hbA₄ := ints_in hF₃ (sco_vcg hc₀) hbA hbb
                 obtain ⟨blk, hblk, hal, hobj, hsz, -⟩ := hL₀.of_blocks (hF₃.base.chain.blocks_lt hb0)
                 have hsh : ((lm / 64 : Nat) : Int) = (lm : Int) / 2 ^ Int.toNat 6 := by
                   simp only [show Int.toNat 6 = 6 from rfl]; omega
@@ -584,16 +587,15 @@ theorem fmptnBody {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_linu
                 case cont3 =>
                   intro bs M₄ hbs hF₄ hK₄ hC₄ hI₅
                   c_vcg
-                  exact ih (j + 1 + 1) _ _ ⟨rfl, _, _, rest', F - 1, (s.1, s.2.insert lm), cf, _, _, by assumption, hK₄, hc₀.setMem (by simp) _ _,
+                  exact ih (j + 1 + 1) _ _ ⟨rfl, _, _, rest', F - 1, (s.1, s.2.insert lm), cf, _, _, by assumption, hK₄, sco_setMem hc₀ (by simp) _ _,
                     hCf₀.setMem_disjoint (by simp [hlf, hbs]; omega), hC₄, hlf, by simp [hlm],
                     hwf, words_addel hwm _ _, hsf, sMem_addel hsm hml (by omega),
                     hL₀.setMem, hW₀.setMem _ _, hFI'⟩ hμ ‹_›
         · obtain ⟨hkp, hok'⟩ := FrB.ret hF (k := .stop) rfl
-          replace hkp := hkp.keepsH
-          have hb0 : bw < m₀.next := Nat.lt_of_lt_of_le hbw hc₀.next_le
+          have hb0 : bw < m₀.next := Nat.lt_of_lt_of_le hbw hc₀.blocks.1
           have e := hFI.exit (by omega)
           subst e
-          exact hk _ _ rfl rfl (hc₀.keeps hkp) (setAt_of_cells (hCf₀.of_blocks (hkp.old bw hb0)) (hmwE ▸ hlf) hwf hsf)
+          exact hk _ _ rfl rfl (sco_keeps hc₀ hkp) (setAt_of_cells (hCf₀.of_blocks (hkp.old bw hb0)) (hmwE ▸ hlf) hwf hsf)
             (setAt_of_cells (hCm₀.of_blocks (hkp.old bw hb0)) (hmwE ▸ hlm) hwm hsm) hok' ‹_›
 
 /-- info: 'LvccNautyProofs.C.Fmptn.fmptnBody' depends on axioms: [propext, Classical.choice, Quot.sound] -/
