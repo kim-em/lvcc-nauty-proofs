@@ -85,6 +85,132 @@ theorem intAt_setMem_self {m : Mem} {b : BlockId} {w v : Int} (hi : IntAt m b 0 
   rw [wrapInt_signed (by simpa using h1) (by simpa using h2) (by decide)] at this
   simpa using this
 
+/-! ### Byte writes and observations: no pointer moves
+
+`SFrame m M X`: `M` is `m` but for the bytes of the blocks `X`, with the
+same liveness, sizes, choices and classes (what a byte write and a
+condition's observations keep, unlike a commit). Every pointer means in
+`M` what it meant in `m`, so every pointer cell outside `X` points where
+it did (`SFrame.ptrsFrame`). -/
+
+/-- A block with its bytes forgotten. -/
+def eraseC (blk : Block) : Block := { blk with contents := fun _ => .undef }
+
+/-- **`M` is `m` but for the bytes of the blocks `X`** and some
+constraints added. -/
+structure SFrame (m M : Mem) (X : List BlockId) : Prop where
+  blocks : ∀ b, b ∉ X → M.blocks b = m.blocks b
+  shape : ∀ b, (M.blocks b).map eraseC = (m.blocks b).map eraseC
+  rest : ∃ cs, M = { m with blocks := M.blocks, constraints := cs ++ m.constraints }
+
+namespace SFrame
+variable {m m₁ m₂ m₃ M : Mem} {X Y : List BlockId}
+
+theorem refl (m : Mem) : SFrame m m [] := ⟨fun _ _ => rfl, fun _ => rfl, ⟨[], by cases m; rfl⟩⟩
+
+theorem mono (h : SFrame m M X) (hXY : ∀ b, b ∈ X → b ∈ Y) : SFrame m M Y :=
+  { h with blocks := fun b hb => h.blocks b fun hx => hb (hXY b hx) }
+
+theorem trans (h₁ : SFrame m₁ m₂ X) (h₂ : SFrame m₂ m₃ Y) {Z : List BlockId} (hZ : ∀ b, b ∈ X ∨ b ∈ Y → b ∈ Z) :
+    SFrame m₁ m₃ Z where
+  blocks b hb := by
+    rw [h₂.blocks b fun h => hb (hZ b (.inr h)), h₁.blocks b fun h => hb (hZ b (.inl h))]
+  shape b := by rw [h₂.shape, h₁.shape]
+  rest := by
+    obtain ⟨c₁, e₁⟩ := h₁.rest
+    obtain ⟨c₂, e₂⟩ := h₂.rest
+    refine ⟨c₂ ++ c₁, ?_⟩
+    cases m₁; cases m₂; cases m₃
+    simp only [Mem.mk.injEq] at e₁ e₂ ⊢
+    simp_all
+
+theorem setMem (m : Mem) (b off : Nat) (bs : List AByte) : SFrame m (VerifiedCC.Logic.setMem m b off bs) [b] where
+  blocks x hx := setMem_blocks_ne (by simpa using hx)
+  shape x := by
+    rw [setMem_blocks]; split
+    · subst x; cases m.blocks b <;> rfl
+    · rfl
+  rest := ⟨[], by rw [List.nil_append]; exact setMem_eq⟩
+
+theorem addCons (m : Mem) (cs : List PlaceCon) : SFrame m (VerifiedCC.Logic.VCG.addCons m cs) [] :=
+  ⟨fun _ _ => rfl, fun _ => rfl, ⟨cs, rfl⟩⟩
+
+theorem aliveB (h : SFrame m M X) (b : BlockId) : M.aliveB b = m.aliveB b := by
+  have e := h.shape b
+  unfold Mem.aliveB
+  cases h₁ : M.blocks b <;> cases h₂ : m.blocks b <;> rw [h₁, h₂] at e <;> simp [eraseC] at e ⊢
+  · rename_i b₁ b₂; cases b₁; cases b₂; simp only [Block.mk.injEq] at e; exact e.2.2.1
+
+theorem blockSize (h : SFrame m M X) (b : BlockId) : M.blockSize b = m.blockSize b := by
+  have e := h.shape b
+  unfold Mem.blockSize
+  cases h₁ : M.blocks b <;> cases h₂ : m.blocks b <;> rw [h₁, h₂] at e <;> simp [eraseC] at e ⊢
+  · rename_i b₁ b₂; cases b₁; cases b₂; simp only [Block.mk.injEq] at e; exact e.1
+
+theorem choice (h : SFrame m M X) : M.ambChoice = m.ambChoice := by
+  obtain ⟨cs, e⟩ := h.rest; rw [e]
+
+theorem rep (h : SFrame m M X) : M.ambRep = m.ambRep := by
+  obtain ⟨cs, e⟩ := h.rest; rw [e]
+
+theorem next (h : SFrame m M X) : M.next = m.next := by
+  obtain ⟨cs, e⟩ := h.rest; rw [e]
+
+theorem norm (h : SFrame m M X) (q : Ptr) : M.norm q = m.norm q := by
+  cases q with
+  | amb b₁ b₂ i s => simp only [Mem.norm, Mem.choiceOf, h.choice, h.rep, h.aliveB, h.blockSize]
+  | _ => rfl
+
+theorem choiceOf (h : SFrame m M X) (i : Nat) : M.choiceOf i = m.choiceOf i := by
+  simp only [Mem.choiceOf, h.choice, h.rep]
+
+theorem ptrTo (h : SFrame m M X) {q : Ptr} {b : BlockId} {off : Nat} (hp : PtrTo m q b off) : PtrTo M q b off := by
+  unfold PtrTo at hp ⊢
+  rw [h.norm]
+  rcases hp with hp | ⟨h1, b₁, i, h2, h3, h4⟩
+  · exact .inl hp
+  · exact .inr ⟨h1, b₁, i, h2, h3, by rw [h.choiceOf]; exact h4⟩
+
+theorem blocksFrame (h : SFrame m M X) : BlocksFrame m M X := h.blocks
+
+theorem ptrsFrame (h : SFrame m M X) : PtrsFrame m M X := by
+  intro slot o b off hs ⟨q, h1, h2⟩
+  exact ⟨q, by unfold ptrCellAt at h1 ⊢; rw [h.blocks slot hs]; exact h1, h.ptrTo h2⟩
+
+/-- **The Spec's frame of a call** (`ChangesOnly`) from an `SFrame`. -/
+theorem changesOnly (h : SFrame m M X) (hfr : Mem.Fresh m) {bs : List BlockId} (hX : ∀ b, b ∈ X → b ∈ bs) :
+    Spec.ChangesOnly m M bs := by
+  obtain ⟨cs, e⟩ := h.rest
+  have hn : M.next = m.next := h.next
+  have hnone : ∀ b, m.next ≤ b → M.blocks b = none := fun b hb => by
+    have := h.shape b; rw [hfr b hb] at this
+    cases hM : M.blocks b with
+    | none => rfl
+    | some _ => rw [hM] at this; cases this
+  refine ⟨cs, ⟨Nat.le_of_eq hn.symm, fun b _ hb => h.blocks b fun hx => hb (hX b hx), fun b _ _ => ?_,
+    fun b blk hb hg => (by rw [hnone b hb] at hg; cases hg), fun b blk hb hg => (by rw [hnone b hb] at hg; cases hg),
+    fun b hb => hnone b (by rw [hn] at hb; exact hb), (by rw [e]; exact Nat.le_refl _), (by rw [e]; exact Nat.le_refl _),
+    fun i v hv => (by rw [h.choice]; exact hv), (by rw [e]), ?_⟩⟩
+  · have es := h.shape b
+    cases h₂ : m.blocks b with
+    | none =>
+      rw [h₂] at es
+      cases h₁ : M.blocks b with
+      | none => rfl
+      | some _ => rw [h₁] at es; cases es
+    | some o =>
+      rw [h₂] at es
+      cases h₁ : M.blocks b with
+      | none => rw [h₁] at es; cases es
+      | some blk =>
+        rw [h₁] at es
+        cases blk; cases o
+        simp only [Option.map_some, Option.some.injEq, eraseC, Block.mk.injEq] at es
+        refine ⟨_, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, .inl ⟨?_, ?_⟩⟩ <;> simp only [es]
+  · unfold Spec.callRest; rw [e]
+
+end SFrame
+
 section
 variable {L : Linked} {E : EnvSpec} {I W Q : State × List Event → Prop} {K : BlockId → Prop} {log : List Event}
   {m₀ : Mem} {A : Act} {S : List Scope} {M : Mem} {k : Cont} {stk : List Frame}
@@ -131,8 +257,8 @@ theorem reach_static_store (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_
     (h1 : -2 ^ 31 ≤ v) (h2 : v < 2 ^ 31) {t : QualType} (ht : t = .mk (.int .int) {} none) {l l' : SrcPos}
     (hI : I (.stmt (.expr (.mk (.assign (.mk (.var (.global s none)) t .lvalue l) rhs) t .rvalue l')) k A stk M, log))
     (h : ∀ m₁ M', Fr L m₁ A S M' → (∀ b', K b' → b' < m₁.next) → m₁.next = m₀.next → IntAt m₁ b 0 v →
-      (∀ b', b' ≠ b → m₁.blocks b' = m₀.blocks b') → AttrsFrame m₀ m₁ → I (.stmt .null k A stk M', log) →
-      Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
+      (∀ b', b' ≠ b → m₁.blocks b' = m₀.blocks b') → AttrsFrame m₀ m₁ → SFrame m₀ m₁ [b] →
+      I (.stmt .null k A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
     Reach (openLTS L E) I W Q
       (.stmt (.expr (.mk (.assign (.mk (.var (.global s none)) t .lvalue l) rhs) t .rvalue l')) k A stk M, log) := by
   subst ht
@@ -144,7 +270,7 @@ theorem reach_static_store (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_
       (TrackerTheorems.Digits.access_int hT) (slotAt_of_cellAt (cellAt_of_cellVal hc')) hr)
     hb (fun blk' h' => by rw [he, hblk] at h'; cases h'; exact hsh) hKb hK hI
     (fun M' hF' _ hK' hI' => h _ M' hF' hK' (by simp) (intAt_setMem_self hi h1 h2)
-      (fun b' hne => setMem_blocks_ne hne) (attrsFrame_setMem _ _ _ _) hI')
+      (fun b' hne => setMem_blocks_ne hne) (attrsFrame_setMem _ _ _ _) (SFrame.setMem _ _ _ _) hI')
 end
 
 
@@ -205,8 +331,8 @@ theorem reach_sok_store (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_lin
     (h1 : -2 ^ 31 ≤ v) (h2 : v < 2 ^ 31) {t : QualType} (ht : t = .mk (.int .int) {} none) {l l' : SrcPos}
     (hI : I (.stmt (.expr (.mk (.assign (.mk (.var (.global s none)) t .lvalue l) rhs) t .rvalue l')) k A stk M, log))
     (h : ∀ m₁ M', Fr L m₁ A S M' → (∀ b', K b' → b' < m₁.next) → m₁.next = m₀.next → IntAt m₁ b 0 v →
-      (∀ b', b' ≠ b → m₁.blocks b' = m₀.blocks b') → AttrsFrame m₀ m₁ → I (.stmt .null k A stk M', log) →
-      Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
+      (∀ b', b' ≠ b → m₁.blocks b' = m₀.blocks b') → AttrsFrame m₀ m₁ → SFrame m₀ m₁ [b] →
+      I (.stmt .null k A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
     Reach (openLTS L E) I W Q
       (.stmt (.expr (.mk (.assign (.mk (.var (.global s none)) t .lvalue l) rhs) t .rvalue l')) k A stk M, log) := by
   obtain ⟨blk, hb, -⟩ := hi.1
@@ -228,8 +354,8 @@ theorem reach_ifStore (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux
       (.expr (.mk (.assign (.mk (.var (.global s none)) t .lvalue l₆) rhs) t .rvalue l₇)) .null) k A stk M, log))
     (h : ∀ m₁ M', Fr L m₁ A S M' → (∀ b', K b' → b' < m₁.next) → m₁.next = m₀.next →
       IntAt m₁ b 0 (if cmpNum o level w then v else w) →
-      (∀ b', b' ≠ b → m₁.blocks b' = m₀.blocks b') → AttrsFrame m₀ m₁ → I (.stmt .null k A stk M', log) →
-      Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
+      (∀ b', b' ≠ b → m₁.blocks b' = m₀.blocks b') → AttrsFrame m₀ m₁ → SFrame m₀ m₁ [b] →
+      I (.stmt .null k A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
     Reach (openLTS L E) I W Q (.stmt (.ite (.mk (.cmp o (.signed 32)
         (.mk (.conv .lvalue (.mk (.var (.local x)) t .lvalue l₁) false false []) t .rvalue l₂)
         (.mk (.conv .lvalue (.mk (.var (.global s none)) t .lvalue l₃) false false []) t .rvalue l₄) false) t .rvalue l₅)
@@ -239,11 +365,13 @@ theorem reach_ifStore (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux
     have hc : cmpNum o level w = true := by cases hc : cmpNum o level w <;> simp_all
     have hA0 := attrsFrame_addCons m₀ cs
     refine reach_sok_store hIK hT hF' hu (hs.of hA0 rfl) (intAt_blocks rfl hi) hKb hK' (hr _ _ hF') h1 h2 ht hI' ?_
-    intro m₁ M'' hF'' hK'' hn hi' hb' hA' hI''
-    exact h m₁ M'' hF'' hK'' hn (by simpa [hc] using hi') (fun b' hne => hb' b' hne) (AttrsFrame.trans hA0 hA') hI''
+    intro m₁ M'' hF'' hK'' hn hi' hb' hA' hS' hI''
+    exact h m₁ M'' hF'' hK'' hn (by simpa [hc] using hi') (fun b' hne => hb' b' hne) (AttrsFrame.trans hA0 hA')
+      ((SFrame.addCons m₀ cs).trans hS' (by simp)) hI''
   · intro cs M' hF' _ hK' hx hI'
     have hc : cmpNum o level w = false := by cases hc : cmpNum o level w <;> simp_all
-    exact h _ M' hF' hK' rfl (by simpa [hc] using intAt_blocks (m' := addCons m₀ cs) rfl hi) (fun _ _ => rfl) (attrsFrame_addCons m₀ cs) hI'
+    exact h _ M' hF' hK' rfl (by simpa [hc] using intAt_blocks (m' := addCons m₀ cs) rfl hi) (fun _ _ => rfl)
+      (attrsFrame_addCons m₀ cs) ((SFrame.addCons m₀ cs).mono (by simp)) hI'
 end
 
 /-- The five statics `recover` writes hold `s`. -/
@@ -288,6 +416,9 @@ theorem cRecoverLevels_eq (level : Int) (lv : Levels) :
   by_cases h1 : level < a <;> by_cases h2 : level < b <;> by_cases h3 : level < c <;> by_cases h4 : level ≤ d <;>
     simp [h1, h2, h3, h4]
 
+theorem mem_or_mem {Z : List BlockId} {x : BlockId} (hx : x ∈ Z) : ∀ b, b ∈ Z ∨ b ∈ [x] → b ∈ Z :=
+  fun b h => h.elim id fun h => (List.mem_singleton.mp h) ▸ hx
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
 /-- **nauty.c:1075-1083**, the statics' part of `recover`, from the end of
@@ -308,7 +439,7 @@ theorem recTail {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_linux)
     (hI : I (.stmt (recB.L1075_2 p) (Cont.seq [recB.L1076_2 p, recB.L1077 p] kk) A stk M, log))
     (h : ∀ m₁ M', Fr L m₁ A S M' → (∀ b, K b → b < m₁.next) → m₁.next = m₀.next →
       LevelsAt m₁ b₁ b₂ b₃ b₄ b₅ (cRecoverLevels level lv) →
-      (∀ b, b ∉ [b₁, b₂, b₃, b₄, b₅] → m₁.blocks b = m₀.blocks b) → AttrsFrame m₀ m₁ →
+      (∀ b, b ∉ [b₁, b₂, b₃, b₄, b₅] → m₁.blocks b = m₀.blocks b) → AttrsFrame m₀ m₁ → SFrame m₀ m₁ [b₁, b₂, b₃, b₄, b₅] →
       I (.stmt .null (Cont.seq [] kk) A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null (Cont.seq [] kk) A stk M', log)) :
     Reach (openLTS L E) I W Q (.stmt (recB.L1075_2 p) (Cont.seq [recB.L1076_2 p, recB.L1077 p] kk) A stk M, log) := by
   obtain ⟨hK₁, hK₂, hK₃, hK₄, hK₅⟩ := hK₀
@@ -318,13 +449,13 @@ theorem recTail {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_linux)
   unfold recB.L1075_2 recB.L1075
   refine reach_ifStore hIK hT hF hu hs₁ hv₁ hK₁ hK hl hlay hv rfl hlo .lt
     (fun _ _ hF' => pv_level1 hF' hl hlay hv hlo hlm hl1) (by omega) hl1 hI ?_
-  intro m₁ M₁ hF₁ hKm₁ hn₁ hw₁ hb₁ hA₁ hI₁
+  intro m₁ M₁ hF₁ hKm₁ hn₁ hw₁ hb₁ hA₁ hS₁ hI₁
   refine reach_nullSeq hIK hI₁ fun hI₁ => ?_
   -- eqlev_first
   unfold recB.L1076_2 recB.L1076
   refine reach_ifStore hIK hT hF₁ hu (hs₂.of hA₁ hn₁) (intAt_blocks (hb₁ _ (by rintro rfl; simp at hnd)) hv₂) hK₂ hKm₁ hl hlay hv rfl
     hlo .lt (fun _ _ hF' => pv_level hF' hl hlay hv hlo) hlm (by omega) hI₁ ?_
-  intro m₂ M₂ hF₂ hKm₂ hn₂ hw₂ hb₂ hA₂ hI₂
+  intro m₂ M₂ hF₂ hKm₂ hn₂ hw₂ hb₂ hA₂ hS₂ hI₂
   refine reach_nullSeq hIK hI₂ fun hI₂ => ?_
   have n12 : b₁ ≠ b₂ := by rintro rfl; simp at hnd
   have n13 : b₁ ≠ b₃ := by rintro rfl; simp at hnd
@@ -342,6 +473,7 @@ theorem recTail {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_linux)
   have n46 : b₄ ≠ b₆ := by rintro rfl; simp at hnd
   have n56 : b₅ ≠ b₆ := by rintro rfl; simp at hnd
   have hA₀₂ := AttrsFrame.trans hA₁ hA₂
+  have hS₀₂ := hS₁.trans hS₂ (Z := [b₁, b₂, b₃, b₄, b₅]) (by simp)
   have hn₀₂ := hn₂.trans hn₁
   have he₂ : ∀ b, b ≠ b₁ → b ≠ b₂ → m₂.blocks b = m₀.blocks b := fun b h1 h2 => (hb₂ b h2).trans (hb₁ b h1)
   -- getcanon
@@ -358,7 +490,7 @@ theorem recTail {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_linux)
     unfold recB.L1079_2 recB.L1079
     refine reach_ifStore hIK hT hF₃ hu (hs₃.of hA₀₃ hn₀₂) (intAt_blocks (he₃ _ n13.symm n23.symm) hv₃) hK₃ hKm₃ hl hlay
       hv rfl hlo .lt (fun _ _ hF' => pv_level hF' hl hlay hv hlo) hlm (by omega) hI₃ ?_
-    intro m₄ M₄ hF₄ hKm₄ hn₄ hw₄ hb₄ hA₄ hI₄
+    intro m₄ M₄ hF₄ hKm₄ hn₄ hw₄ hb₄ hA₄ hS₄ hI₄
     refine reach_nullSeq hIK hI₄ fun hI₄ => ?_
     have hA₀₄ := AttrsFrame.trans hA₀₃ hA₄
     have hn₀₄ : m₄.next = m₀.next := hn₄.trans hn₀₂
@@ -381,7 +513,7 @@ theorem recTail {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_linux)
       unfold recB.L1082
       refine reach_sok_store hIK hT hF₅ hu (hs₄.of hA₀₅ hn₀₄) (intAt_blocks (he₅ _ n14.symm n24.symm n34.symm) hv₄)
         hK₄ hKm₅ (pv_level hF₅ hl hlay hv hlo) hlm (by omega) rfl hI₅ ?_
-      intro m₆ M₆ hF₆ hKm₆ hn₆ hw₆ hb₆ hA₆ hI₆
+      intro m₆ M₆ hF₆ hKm₆ hn₆ hw₆ hb₆ hA₆ hS₆ hI₆
       refine reach_nullSeq hIK hI₆ fun hI₆ => ?_
       have hA₀₆ := AttrsFrame.trans hA₀₅ hA₆
       have hn₀₆ : m₆.next = m₀.next := hn₆.trans hn₀₄
@@ -389,12 +521,14 @@ theorem recTail {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_linux)
       refine reach_sok_store hIK hT hF₆ hu (hs₅.of hA₀₆ hn₀₆)
         (intAt_blocks ((hb₆ _ n45.symm).trans (he₅ _ n15.symm n25.symm n35.symm)) hv₅)
         hK₅ hKm₆ (v := 0) (by simp [pureVal]) (by decide) (by decide) rfl hI₆ ?_
-      intro m₇ M₇ hF₇ hKm₇ hn₇ hw₇ hb₇ hA₇ hI₇
+      intro m₇ M₇ hF₇ hKm₇ hn₇ hw₇ hb₇ hA₇ hS₇ hI₇
       refine reach_nullSeqEnd hIK hI₇ fun hI₇ => ?_
       refine reach_vcg_endNil hIK hI₇ fun hI₇ => ?_
       refine reach_nullSeqEnd hIK hI₇ fun hI₇ => ?_
       refine reach_vcg_endNil hIK hI₇ fun hI₇ => ?_
-      refine h m₇ M₇ hF₇ hKm₇ (hn₇.trans hn₀₆) ?_ ?_ (AttrsFrame.trans hA₀₆ hA₇) hI₇
+      refine h m₇ M₇ hF₇ hKm₇ (hn₇.trans hn₀₆) ?_ ?_ (AttrsFrame.trans hA₀₆ hA₇)
+        ((((((hS₀₂.trans (SFrame.addCons m₂ cs) (Z := [b₁, b₂, b₃, b₄, b₅]) (by simp)).trans hS₄ (Z := [b₁, b₂, b₃, b₄, b₅]) (mem_or_mem (by simp))).trans
+          (SFrame.addCons m₄ cs') (Z := [b₁, b₂, b₃, b₄, b₅]) (by simp)).trans hS₆ (Z := [b₁, b₂, b₃, b₄, b₅]) (mem_or_mem (by simp))).trans hS₇ (Z := [b₁, b₂, b₃, b₄, b₅]) (mem_or_mem (by simp)))) hI₇
       · rw [cRecoverLevels_eq]
         simp only [hc, ↓reduceIte]
         refine ⟨?_, ?_, ?_, ?_, hw₇⟩
@@ -409,7 +543,9 @@ theorem recTail {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_linux)
       have hc : ¬ level ≤ lv.eqlevCanon := fun h' => by simp [cmpNum, h'] at hx
       refine reach_nullSeqEnd hIK hI₅ fun hI₅ => ?_
       refine reach_vcg_endNil hIK hI₅ fun hI₅ => ?_
-      refine h (addCons m₄ cs') M₅ hF₅ hKm₅ hn₀₄ ?_ ?_ (AttrsFrame.trans hA₀₄ (attrsFrame_addCons m₄ cs')) hI₅
+      refine h (addCons m₄ cs') M₅ hF₅ hKm₅ hn₀₄ ?_ ?_ (AttrsFrame.trans hA₀₄ (attrsFrame_addCons m₄ cs'))
+        (((hS₀₂.trans (SFrame.addCons m₂ cs) (Z := [b₁, b₂, b₃, b₄, b₅]) (by simp)).trans hS₄ (Z := [b₁, b₂, b₃, b₄, b₅]) (mem_or_mem (by simp))).trans
+          (SFrame.addCons m₄ cs') (Z := [b₁, b₂, b₃, b₄, b₅]) (by simp)) hI₅
       · rw [cRecoverLevels_eq]
         simp only [hc, ↓reduceIte]
         refine ⟨?_, ?_, ?_, ?_, ?_⟩

@@ -65,11 +65,11 @@ theorem reach_twoConsts (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_lin
         t .rvalue l₃)) (.seq (.expr (.mk (.assign (.mk (.var (.global s₂ none)) t .lvalue l₄)
           (.mk (.intConst c₂) t .rvalue l₅)) t .rvalue l₆) :: rest) k) A stk M, log) := by
   refine reach_sok_store hIK hT hF hu hs₁ hi₁ hK₁ hK (v := c₁) (by simp [pureVal]) hc₁.1 hc₁.2 ht hI ?_
-  intro m₁ M₁ hF₁ hKm₁ hn₁ hw₁ hb₁ hA₁ hI₁
+  intro m₁ M₁ hF₁ hKm₁ hn₁ hw₁ hb₁ hA₁ _ hI₁
   refine reach_nullSeq hIK hI₁ fun hI₁ => ?_
   refine reach_sok_store hIK hT hF₁ hu (hs₂.of hA₁ hn₁) (intAt_blocks (hb₁ _ hne.symm) hi₂) hK₂ hKm₁ (v := c₂)
     (by simp [pureVal]) hc₂.1 hc₂.2 ht hI₁ ?_
-  intro m₂ M₂ hF₂ hKm₂ hn₂ hw₂ hb₂ hA₂ hI₂
+  intro m₂ M₂ hF₂ hKm₂ hn₂ hw₂ hb₂ hA₂ _ hI₂
   exact h m₂ M₂ hF₂ hKm₂ (hn₂.trans hn₁) (intAt_blocks (m := m₁) (hb₂ _ hne) hw₁) hw₂
     (fun b' h1 h2 => (hb₂ b' h2).trans (hb₁ b' h1)) (AttrsFrame.trans hA₁ hA₂) hI₂
 end
