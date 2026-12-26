@@ -59,6 +59,13 @@ theorem argsOK_none {L : Linked} {T : Target} {exc var : Bool} {u₁ u₂ : Nat}
   | _, [], _ :: _, _, hl => by simp at hl
   | _, _ :: _, [], _, hl => by simp at hl
 
+theorem freshDyns_refl {n : Nat} {d : Dyns} {N : Nat} : FreshDyns n d d N :=
+  fun _ _ _ h1 h2 _ _ h3 h4 => by rw [h1] at h2; cases h2; exact absurd h3 h4
+
+theorem FreshDyns.mono {n : Nat} {d d' : Dyns} {N N' : Nat} (h : FreshDyns n d d' N) (hle : N' ≤ N) :
+    FreshDyns n d d' N' :=
+  fun i e e' h1 h2 b cap h3 h4 => Nat.le_trans hle (h i e e' h1 h2 b cap h3 h4)
+
 abbrev tcP (b bg bl bpt : BlockId) (level : Nat) (hint : Int) (n : Nat) : Scope :=
   ⟨b, 9, [⟨"g", b, .ptr, .ptr (.blk bg 0 .whole)⟩, ⟨"lab", b + 1, .ptr, .ptr (.blk bl 0 .whole)⟩,
     ⟨"ptn", b + 2, .ptr, .ptr (.blk bpt 0 .whole)⟩, ⟨"level", b + 3, .int 4 true 4, .int level⟩,
@@ -77,7 +84,7 @@ macro "tc_hint" : tactic => `(tactic| (
       (by simp [Cont.scopes, scopes])
     obtain ⟨hq, hD, hN, hW, hC⟩ := aspecPost_keepsH hfr (KeepsB.true_iff.mp hkp) hDynLt hDA hDR hWr log
       (dynBlocks S n d ++ [])
-    refine hk _ _ _ _ _ ‹I (.ret _ _ _ _ _, _)› rfl rfl hok' ⟨hq, d, hD, hN, hW, ?_, hC⟩
+    refine hk _ _ _ _ _ ‹I (.ret _ _ _ _ _, _)› rfl rfl hok' ⟨hq, d, hD, hN, hW, freshDyns_refl, ?_, hC⟩
     have hc := (hint_cond_iff hpa hlev hli hh1 hsz).1 (by
       rw [hgv]; first | assumption | (simp; assumption))
     rw [targetcell_hint _ _ _ _ _ _ hc, Int.toNat_of_nonneg hc.1, hgv]))
@@ -91,7 +98,7 @@ macro "tc_scanExit" : tactic => `(tactic| (
     obtain ⟨hq, hD, hN, hW, hC⟩ := aspecPost_keepsH hfr (KeepsB.true_iff.mp hkp) hDynLt hDA hDR hWr log
       (dynBlocks S n d ++ [])
     refine hk _ _ _ _ _ ‹I (.ret _ _ _ _ _, _)› (hA.fn.trans rfl) (hA.unit.trans rfl) hok'
-      ⟨hq, d, hD, hN, hW, ?_, hC⟩))
+      ⟨hq, d, hD, hN, hW, freshDyns_refl, ?_, hC⟩))
 
 set_option hygiene false in
 /-- Past `tc_level`: the scan. -/
@@ -291,15 +298,15 @@ macro "tc_best" : tactic => `(tactic| (
           · exact Nat.lt_irrefl x (Nat.lt_of_lt_of_le a2 (Nat.le_trans hb1.2 h'))
           · exact Nat.lt_irrefl x (Nat.lt_of_lt_of_le a2 (Nat.le_trans hb2.2 h'))
       obtain ⟨hD2, hW2⟩ := dyns_freeAll hks hD' hW'
-      refine hk _ _ _ _ _ hI' rfl rfl hok' ⟨⟨evs, hlog, hq⟩, d', hD2, hN', hW2, ?_, hCO⟩
+      refine hk _ _ _ _ _ hI' rfl rfl hok' ⟨⟨evs, hlog, hq⟩, d', hD2, hN', hW2, hFr'.mono hnx, ?_, hCO⟩
       rw [hr, targetcell_best ctx lab ptn level 100 hint hnh hl100]))
 
 set_option maxHeartbeats 2000000 in
 /-- **`targetcell` meets `TargetcellSpec`** (tcLevel 100, `digraph` 0), on literal
 arguments, `bestcell`'s specification a hypothesis. The extra premises are
-staged for Spec v17 by name: the Pre conjuncts `hDynLt` (item 7) and the
+staged for Spec v17 by name: the Pre conjuncts `hDynLt` (item 6) and the
 `FnBlock` of `bestcell` (item 1), `hnr` (item 9), and in `hFresh`, the callee's
-Post, `FreshDyns` (item 8). -/
+Post, `FreshDyns` (item 8). Its own Post carries `FreshDyns` too, for its callers. -/
 theorem targetcellASpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : State × List Event → Prop}
     (hI : IFits S I) (n inf : Nat) (ctx : Ctx n) (lab ptn : Array Nat) (level : Nat) (hint : Int)
     (bg bl bpt : BlockId) (d : Dyns)
@@ -310,13 +317,14 @@ theorem targetcellASpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : 
         IsPerm n lab ∧ PtnClosed n ptn level)
       (fun d' _ m r M => FreshDyns n d d' m.next ∧
         (r = iv (bestcell ctx lab ptn level) ∧ ChangesOnly m M (dynBlocks S n d ++ [])))) :
-    ASpec S E I W uNaugraph (fd uNaugraph "targetcell") (fb uNaugraph "targetcell") n d
+    ASpecD S E I W uNaugraph (fd uNaugraph "targetcell") (fb uNaugraph "targetcell") n d
       (fun args m => args = [pb bg, pb bl, pb bpt, iv level, iv 100, iv 0, iv hint, iv (mw n), iv n] ∧
         (∀ b ∈ dynBlocks S n d, b < m.next) ∧ FnBlock m (S.blk uNaugraph "bestcell") uNaugraph "bestcell" ∧
         AllTables S m ∧ ArgsAre m args [pb bg, pb bl, pb bpt, iv level, iv 100, iv 0, iv hint, iv (mw n), iv n] ∧ n ≤ nMax ∧
         RowsAt m n bg 0 ctx.g ∧ NatsAt m bl 0 lab ∧ PtnAt m inf bpt 0 ptn ∧ level < inf ∧ inf ≤ n + 2 ∧ -1 ≤ hint ∧ hint < n ∧
         IsPerm n lab ∧ PtnClosed n ptn level ∧ (∃ i, i < n ∧ ptn[i]! > level))
-      (fun _ m r M => r = iv (targetcell ctx lab ptn level 100 hint) ∧ ChangesOnly m M (dynBlocks S n d ++ [])) := by
+      (fun d' _ m r M => FreshDyns n d d' m.next ∧
+        (r = iv (targetcell ctx lab ptn level 100 hint) ∧ ChangesOnly m M (dynBlocks S n d ++ []))) := by
   obtain ⟨Kp, hIK, hKc, -⟩ := hI
   rintro log Q m stk args hstk hIe hok ⟨hAT, ⟨rfl, hDynLt, hfnB, -, -, hn, hRows, hLab, ⟨cp, hpC, hpa⟩, hlev, hinf, hh1, hh2, hPerm, hPC, hex⟩,
     hDA, hDR, hWr⟩ hk

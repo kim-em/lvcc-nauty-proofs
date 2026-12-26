@@ -25,6 +25,7 @@ import LvccNautyProofs.C.PermsetWrap
 import LvccNautyProofs.Model.Targetcell
 import LvccNautyProofs.C.CallPre
 import LvccNautyProofs.C.TargetcellBody
+import LvccNautyProofs.C.VcgInterim
 import LvccNautyProofs.C.NextVcg
 import LvccNautyProofs.C.StateFrame
 import LvccNautyProofs.C.RecoverTail

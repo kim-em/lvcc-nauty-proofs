@@ -113,7 +113,7 @@ the word becomes `cs[j] | bitN k`, by a write of 8 bytes there. -/
 theorem addel_step {L : Linked} {E : EnvSpec} {I W Q : State × List Event → Prop} {K : BlockId → Prop}
     (hIK : VCG.IKeep I K) {log : List Event} {stk : List Frame} (hT : L.target = Target.x86_64_linux)
     {m₀ : Mem} {A : Act} {S : List Scope} {M : Mem} {k' : Cont} {bw : BlockId} {o j kb sz : Nat} {cs : List Nat}
-    (hF : Fr L m₀ A S M) (hC : CellsAt m₀ bw o 8 false (cs.map Int.ofNat)) (hW : Writable m₀ bw sz)
+    {heap : Bool} (hF : FrB heap L m₀ A S M) (hC : CellsAt m₀ bw o 8 false (cs.map Int.ofNat)) (hW : Writable m₀ bw sz)
     (hsz : o + 8 * cs.length ≤ sz) (ha : 8 ∣ o) (hj : j < cs.length) (hwc : ∀ x ∈ cs, x < 2 ^ 64)
     (hb : bw < m₀.next) (hnK : ¬ K bw) (hK : ∀ b, K b → b < m₀.next)
     {lhs rhs : Ast.Expr} {ct : QualType} {tc fc : ConvKind} {fe : Bool} {ty : QualType} {cat : ValueCat} {loc : SrcPos}
@@ -123,7 +123,7 @@ theorem addel_step {L : Linked} {E : EnvSpec} {I W Q : State × List Event → P
     (hrhs : pureVal ⟨L, A⟩ M rhs = some (bitN kb : Int)) (hct : ct.ty = .int .ulong)
     (hconv : intConvKind tc = true ∧ intConvKind fc = true)
     (hI : I (.stmt (.expr (.mk (.compoundAssign .bitOr (.unsigned 64) lhs rhs ct tc fc fe) ty cat loc)) k' A stk M, log))
-    (h : ∀ (bs : List AByte) M', bs.length = 8 → Fr L (VerifiedCC.Logic.setMem m₀ bw (o + 8 * j) bs) A S M' →
+    (h : ∀ (bs : List AByte) M', bs.length = 8 → FrB heap L (VerifiedCC.Logic.setMem m₀ bw (o + 8 * j) bs) A S M' →
       (∀ b, K b → b < (VerifiedCC.Logic.setMem m₀ bw (o + 8 * j) bs).next) →
       CellsAt (VerifiedCC.Logic.setMem m₀ bw (o + 8 * j) bs) bw o 8 false
         ((cs.set j (cs.getD j 0 ||| bitN kb)).map Int.ofNat) →
