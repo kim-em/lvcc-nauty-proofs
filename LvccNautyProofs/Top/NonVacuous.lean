@@ -32,8 +32,8 @@ no heap cell is readable there, and `XBlk.cell` builds `ReadOK` with the
 heap-align, `ReadOK` asks `BlkAligned blk al`, which a block's 16-aligned
 address meets.
 
-The state is small: the graph has the one edge `{0, 64}`, across the two
-words of its rows, and the state is HexGraphIso's `initial` one of the
+The state is small: the graph is the path on the 65 vertices (`G`), whose
+edge `{63, 64}` crosses the two words of its rows, and the state is HexGraphIso's `initial` one of the
 one-cell partition, the state `runState` gives `firstpathnode`'s call at
 level 1: `lab` and `orbits` the identity, `ptn` the unit partition at the
 bound `n + 2`, the active set `{0}`; nothing written of the arrays
@@ -187,13 +187,15 @@ abbrev nV : Nat := 65
 
 theorem words_nV : Graphs.words nV = 2 := by decide
 
-/-- **The graph**: the one edge `{0, 64}`, across the words of its rows. -/
+/-- **The graph**: the path `0 - 1 - … - 64`. Its edge `{63, 64}` crosses
+the words of its rows. The search is shallow: refinement at the root splits
+the vertices into the pairs `{i, 64 - i}` and the middle, and one
+individualization makes the partition discrete, so the first leaf is at
+level 2 and its sibling is the one off-path node (the reversal). -/
 def G : Graphs.Graph nV where
-  adj i j := (i.val == 0 && j.val == 64) || (i.val == 64 && j.val == 0)
-  symm i j := by
-    cases i.val == 0 <;> cases j.val == 64 <;> cases i.val == 64 <;> cases j.val == 0 <;> rfl
-  loopless i := by
-    by_cases h : i.val = 0 <;> simp [h]
+  adj i j := i.val + 1 == j.val || j.val + 1 == i.val
+  symm i j := Bool.or_comm _ _
+  loopless i := by simp
 
 theorem nV_pos : 0 < nV := by decide
 
