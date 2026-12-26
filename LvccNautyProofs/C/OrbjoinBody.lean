@@ -21,8 +21,7 @@ frame's steps by `CallFrameSteps`).
   by `store_step` (`reach_vcg_assignLtS`).
 * The compress loop on `KI` (`KInv`); its test
   `(orbits[i] = orbits[orbits[i]]) == i` by `cmp_step`, from the named
-  premise `IteAsgLtRule` (`OrbjoinRules`), which needs `orbits`' block
-  unshared (`hsh`).
+  premise `IteAsgLtRule` (`OrbjoinRules`).
 * The return `return j1` by `FrB.ret`, `KInv.exit` giving Hex's `orbjoin`.
 
 Built on scratch pin lvcc `0f1fbdea`.
@@ -60,10 +59,9 @@ abbrev jS (c : BlockId) (vi v1 v2 : SV) : Scope :=
 abbrev jA (mn Mi : BlockId) : Act := bindFrom (oA mn) ["i", "j1", "j2"] Mi
 
 /-- The block's state at the frame's entry memory `m₀`: changed only in
-`bo`, its cells representing `o`, writable and unshared. -/
+`bo`, its cells representing `o`, writable. -/
 def OK (m m₀ : Mem) (bo : BlockId) (n : Nat) (o : Array Nat) : Prop :=
-  Spec.ChangesOnly m m₀ [bo] ∧ CellsAt m₀ bo 0 4 true (cl o) ∧ Writable m₀ bo (4 * n) ∧
-    (∀ blk, m₀.blocks bo = some blk → blk.shared = false)
+  Spec.ChangesOnly m m₀ [bo] ∧ CellsAt m₀ bo 0 4 true (cl o) ∧ Writable m₀ bo (4 * n)
 
 theorem cl_length (o : Array Nat) : (cl o).length = o.size := by simp [cl]
 
@@ -81,15 +79,6 @@ theorem cl_ints {L : Linked} {m₀ M : Mem} {A : Act} {S : List Scope} {bo : Blo
 
 theorem cl_set (o : Array Nat) (q v : Nat) : (cl o).set q (v : Int) = cl (o.set! q v) := by
   simp [cl, List.map_set]
-
-/-- A write keeps the block unshared. -/
-theorem sh_setMem {m : Mem} {b : BlockId} (h : ∀ blk, m.blocks b = some blk → blk.shared = false) (off : Nat)
-    (bs : List AByte) : ∀ blk, (VerifiedCC.Logic.setMem m b off bs).blocks b = some blk → blk.shared = false := by
-  intro blk hb
-  rw [setMem_blocks] at hb
-  simp only [ite_true, Option.map_eq_some_iff] at hb
-  obtain ⟨blk', hb', rfl⟩ := hb
-  simpa [Mem.setBytes] using h blk' hb'
 
 /-- **`orbits[q] = v;`** with the cells of `orbits` at offset 0 of `bo`
 representing `o`, `q` below their number, `v` an `int`: the cells
@@ -154,7 +143,6 @@ theorem cmp_step (hAsg : IteAsgLtRule) {L : Linked} {E : EnvSpec} {I W Q : State
     {K : BlockId → Prop} (hIK : VCG.IKeep I K) {log : List Event} {stk : List Frame}
     {m₀ : Mem} {A : Act} {S : List Scope} {M : Mem} {k' : Cont} {bo : BlockId} {sz : Nat} {o : Array Nat}
     (hF : Fr L m₀ A S M) (hC : CellsAt m₀ bo 0 4 true (cl o)) (hW : Writable m₀ bo sz)
-    (hsh : ∀ blk, m₀.blocks bo = some blk → blk.shared = false)
     (hb : bo < m₀.next) (hnK : ¬ K bo) (hK : ∀ b, K b → b < m₀.next)
     {P X rhs R : Ast.Expr} {pt : QualType} {cp : ValueCat} {lp : SrcPos} {sb : Bool} {t : QualType} {l : SrcPos}
     {tyA : QualType} {catA : ValueCat} {locA : SrcPos} {op : CmpOp} {kcm : CmpKind} {fe' : Bool}
@@ -187,8 +175,8 @@ theorem cmp_step (hAsg : IteAsgLtRule) {L : Linked} {E : EnvSpec} {I W Q : State
       some (.blk bo (4 * q) .whole) := by
     refine locVal_derefV ((ptrVal_ptrAdd hP hX hblk hal hobj (by omega) (by omega) (by omega)).trans ?_)
     congr 2; omega
-  refine hAsg hIK hF (asgL_int hloc hvol hity hacc (by simpa using hs) hrhs) hb
-    (fun blk hb' => hsh blk (he ▸ hb')) hkc hR (hag _) hav hnK hK hI ?_
+  refine hAsg hIK hF (asgL_int hloc hvol hity hacc (by simpa using hs) hrhs) hb StoreOK.ints hkc hR (hag _) hav
+    hnK hK hI ?_
   intro M' hF' hK' hI'
   refine h _ M' hF' hK' ?_ hI'
   have h1 := hC.set (i := q) hqm (v : Int)
@@ -222,8 +210,7 @@ theorem orbjoinBody {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_li
     {n : Nat} {bo bm : BlockId} {o map : Array Nat}
     (m M : Mem) (log : List Event) (stk : List Frame) (hK : ∀ b, K b → b < m.next)
     (hF : Fr L m (oA m.next) (oS m.next bo bm n) M)
-    (hC : CellsAt m bo 0 4 true (cl o)) (hbo : bo < m.next) (hW : Writable m bo (4 * n))
-    (hsh : ∀ blk, m.blocks bo = some blk → blk.shared = false) (hnK : ¬ K bo)
+    (hC : CellsAt m bo 0 4 true (cl o)) (hbo : bo < m.next) (hW : Writable m bo (4 * n)) (hnK : ¬ K bo)
     (hmA : IntsAt m bm 0 4 true n (fun j => (map[j]! : Int))) (hbm : bm ≠ bo) (hfr : Mem.Fresh m)
     (hd : Desc o n) (hm : ∀ i, i < n → map[i]! < n) (hn : n < 2 ^ 31)
     (hk : ∀ (k : Cont) m₂ (a' : Act) (r : Int), a'.fn = fd uNautil "orbjoin" →
@@ -235,9 +222,9 @@ theorem orbjoinBody {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_li
     Reach (openLTS L E) I W Q (.stmt (ojB.body p) (.endBlock (List.range' m.next 3) .stop) (oA m.next) stk M, log) := by
   c_vcg
   c_loop (JI L K m bo bm n o map M.next) (fun a => n - a.2) (o, 0)
-  case start => exact ⟨rfl, m, _, _, ‹_›, hK, ⟨Spec.ChangesOnly.refl hfr _, hC, hW, hsh⟩, JInv.start hd⟩
+  case start => exact ⟨rfl, m, _, _, ‹_›, hK, ⟨Spec.ChangesOnly.refl hfr _, hC, hW⟩, JInv.start hd⟩
   case pass =>
-    rintro ⟨o', i⟩ A' M' ⟨rfl, m₀, v1, v2, hF₀, hK₀, ⟨hc₀, hC₀, hW₀, hsh₀⟩, hJ⟩ hI₀ ih
+    rintro ⟨o', i⟩ A' M' ⟨rfl, m₀, v1, v2, hF₀, hK₀, ⟨hc₀, hC₀, hW₀⟩, hJ⟩ hI₀ ih
     simp only at hF₀ hJ
     have hb₀ : bo < m₀.next := Nat.lt_of_lt_of_le hbo hc₀.blocks.1
     have hmA₀ := ints_in hF₀ (sco_vcg hc₀) hmA hbm
@@ -299,7 +286,7 @@ theorem orbjoinBody {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_li
                 rw [joinStep_lt hne (by rw [hR, hR₂]; exact h_4), hR, hR₂]
               rw [e] at hJ'
               exact ih (o'.set! j₂ j, i + 1) _ _ ⟨rfl, _, _, _, by rw [hi1]; exact hF, hK₄,
-                ⟨sco_setMem hc₀ (by simp) _ _, hC₄, hW₀.setMem _ _, sh_setMem hsh₀ _ _⟩, hJ'⟩ hμ ‹_›
+                ⟨sco_setMem hc₀ (by simp) _ _, hC₄, hW₀.setMem _ _⟩, hJ'⟩ hμ ‹_›
             · unfold ojB.L279
               refine store_step hIK hF₃ hC₀ hW₀ hb₀ hnK hK₀ (q := j) (v := j₂) (by rw [hJ.desc.1]; exact hj₁)
                 (by c_val) (by c_val) (by c_side) (by c_side) (by c_side) (by c_val) (by omega) ‹_› ?_
@@ -309,22 +296,22 @@ theorem orbjoinBody {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_li
                 rw [joinStep_gt hne (by rw [hR, hR₂]; exact h_5), hR, hR₂]
               rw [e] at hJ'
               exact ih (o'.set! j j₂, i + 1) _ _ ⟨rfl, _, _, _, by rw [hi1]; exact hF, hK₄,
-                ⟨sco_setMem hc₀ (by simp) _ _, hC₄, hW₀.setMem _ _, sh_setMem hsh₀ _ _⟩, hJ'⟩ hμ ‹_›
+                ⟨sco_setMem hc₀ (by simp) _ _, hC₄, hW₀.setMem _ _⟩, hJ'⟩ hμ ‹_›
             · have e : joinStep map n o' i = o' := joinStep_eq (by rw [hR, hR₂]; omega)
               rw [e] at hJ'
-              exact ih (o', i + 1) _ _ ⟨rfl, m₀, _, _, by rw [hi1]; exact hF, hK₀, ⟨hc₀, hC₀, hW₀, hsh₀⟩, hJ'⟩ hμ ‹_›
+              exact ih (o', i + 1) _ _ ⟨rfl, m₀, _, _, by rw [hi1]; exact hF, hK₀, ⟨hc₀, hC₀, hW₀⟩, hJ'⟩ hμ ‹_›
     · have he : map[i]! = i := by exact_mod_cast h_1
       obtain ⟨hJ', hμ⟩ := hJ.step hm h
       rw [joinStep_skip he] at hJ'
       exact ih (o', i + 1) _ _ ⟨rfl, m₀, v1, v2, by rw [show ((i + 1 : Nat) : Int) = (i : Int) + 1 by omega]; exact hF, hK₀,
-        ⟨hc₀, hC₀, hW₀, hsh₀⟩, hJ'⟩ hμ ‹_›
+        ⟨hc₀, hC₀, hW₀⟩, hJ'⟩ hμ ‹_›
     have e₁ := hJ.exit (by omega)
     simp only at e₁ hC₀
     subst e₁
     c_loop (KI L K m bo bm n ((List.range n).foldl (joinStep map n) o) M.next) (fun a => n - a.2) (((List.range n).foldl (joinStep map n) o, 0), 0)
-    case start => exact ⟨rfl, m₀, _, ‹_›, hK₀, ⟨hc₀, hC₀, hW₀, hsh₀⟩, KInv.start hJ.desc⟩
+    case start => exact ⟨rfl, m₀, _, ‹_›, hK₀, ⟨hc₀, hC₀, hW₀⟩, KInv.start hJ.desc⟩
     case pass =>
-      rintro ⟨⟨o₂, c⟩, i⟩ A₂ M₂ ⟨rfl, m₂, v2, hF₂, hK₂, ⟨hc₂, hC₂, hW₂, hsh₂⟩, hKI⟩ hI₂ ih₂
+      rintro ⟨⟨o₂, c⟩, i⟩ A₂ M₂ ⟨rfl, m₂, v2, hF₂, hK₂, ⟨hc₂, hC₂, hW₂⟩, hKI⟩ hI₂ ih₂
       simp only at hF₂ hKI hC₂
       have hb₂ : bo < m₂.next := Nat.lt_of_lt_of_le hbo hc₂.blocks.1
       have hoA₂ := cl_ints hF₂ hC₂ hb₂ hKI.desc.1
@@ -336,7 +323,7 @@ theorem orbjoinBody {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_li
             some ⟨"i", M.next, .int 4 true 4, .int i⟩ := by
           simp only [look, lookL, flat, jS, oS]; rfl
         unfold ojB.L284_2
-        refine cmp_step hAsg hIK hF₂ hC₂ hW₂ hsh₂ hb₂ hnK hK₂ (q := i) (v := o₂[o₂[i]!]!)
+        refine cmp_step hAsg hIK hF₂ hC₂ hW₂ hb₂ hnK hK₂ (q := i) (v := o₂[o₂[i]!]!)
           (by rw [hKI.desc.1]; exact h_1) (by c_val) (by c_val) (by c_side) (by c_side) (by c_side) ?hv (by omega)
           (by first | rfl | decide | c_side) (by c_val) (fun bs => (rd_va_la_set (off := 4 * i) (bs := bs) hF₂ hli hiM).1)
           (rd_va_la_set (off := 0) (bs := []) hF₂ hli hiM).2 ‹_› ?_
@@ -360,7 +347,7 @@ theorem orbjoinBody {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_li
           rw [e] at hKI'
           c_vcg
           exact ih₂ ((o₂.set! i o₂[o₂[i]!]!, c + 1), i + 1) _ _ ⟨rfl, _, v2, by rw [hi1, hc1]; exact hF_1, hK₄,
-            ⟨sco_setMem hc₂ (by simp) _ _, hC₄, hW₂.setMem _ _, sh_setMem hsh₂ _ _⟩, hKI'⟩ hμ ‹_›
+            ⟨sco_setMem hc₂ (by simp) _ _, hC₄, hW₂.setMem _ _⟩, hKI'⟩ hμ ‹_›
         · have e : compressStep (o₂, c) i = (o₂.set! i o₂[o₂[i]!]!, c) := by
             simp only [compressStep, hset]; simp [hv]
           have hc : ¬ cmpRes CmpOp.eq (o₂[o₂[i]!]! : Int) (i : Int) ≠ 0 := by simp [cmpRes, cmpNum]; omega
@@ -368,7 +355,7 @@ theorem orbjoinBody {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_li
           rw [e] at hKI'
           c_vcg
           exact ih₂ ((o₂.set! i o₂[o₂[i]!]!, c), i + 1) _ _ ⟨rfl, _, v2, by rw [hi1]; exact hF, hK₄,
-            ⟨sco_setMem hc₂ (by simp) _ _, hC₄, hW₂.setMem _ _, sh_setMem hsh₂ _ _⟩, hKI'⟩ hμ ‹_›
+            ⟨sco_setMem hc₂ (by simp) _ _, hC₄, hW₂.setMem _ _⟩, hKI'⟩ hμ ‹_›
       · obtain ⟨hkp, hok⟩ := FrB.ret hF₂ (k := Cont.seq [] (Cont.endBlock (List.range' M.next 3)
           (Cont.endBlock (List.range' m.next 3) Cont.stop))) (by simp [Cont.scopes, scopes, jS, oS])
         have e := hKI.exit (by omega)
