@@ -304,34 +304,34 @@ theorem breakoutBody {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_l
         have hsl := (hlC₀.of_blocks (hF.base.chain.blocks_lt hbl₀)).slotAt
           ((hWl₀.of_blocks (hF.base.chain.blocks_lt hbl₀)).mono (by rw [cl_length]; omega))
           (Nat.le_refl _) (by decide) (Nat.dvd_zero 4) (i := i) (by rw [cl_length]; omega)
-        c_rule (reach_vcg_asgIncLt (k := i) (blk := blk) hIK)
-        have hli := hlb₀ i hil
-        have e1 : convInt L.target .int (i : Int) = i := cv_int hT (by omega) (by omega)
-        have e2 : convInt L.target .int ((i : Int) + 1) = ((i + 1 : Nat) : Int) := by
-          rw [cv_int hT (by omega) (by omega)]; omega
-        rw [e1, e2] at hF
-        simp only [wrapS4_nat (show i + 1 < 2 ^ 31 by omega), wrapS4_nat (show lb[i]! < 2 ^ 31 by omega)] at hF
-        have hlC₁ := hlC₀.set (i := i) (by rw [cl_length]; omega) (prev : Int)
-        rw [wrapS4_nat (by omega), cl_set] at hlC₁
-        have hbl₁ : bl < (setMem m₀ bl (0 + 4 * i) ((bytesOfInt 4 (prev : Int)).map AByte.int)).next := by
-          simpa using hbl₀
-        refine reach_nullDo hIK (by c_val) ‹_› ?dT ?dF
-        case dT =>
-          intro hx hI₅
-          have hne : lb[i]! ≠ tv := by simp [cmpNum] at hx; omega
+        c_rule (reach_vcg_asgIncLt (k := i) (blk := blk) (x := "i") (s := ⟨"i", M.next, .int 4 true 4, .int i⟩) hIK)
+        all_goals try (
+          have hli := hlb₀ i hil
+          have hlC₁ := hlC₀.set (i := i) (by rw [cl_length]; omega) (prev : Int)
+          rw [wrapS4_nat (by omega), cl_set] at hlC₁
+          have hbl₁ : bl < (setMem m₀ bl (0 + 4 * i) ((bytesOfInt 4 (prev : Int)).map AByte.int)).next := by
+            simpa using hbl₀
+          have e1 : convInt L.target .int (i : Int) = i := cv_int hT (by omega) (by omega)
+          have e2 : convInt L.target .int ((i : Int) + 1) = ((i + 1 : Nat) : Int) := by
+            rw [cv_int hT (by omega) (by omega)]; omega
+          rw [e1, e2] at hF
+          simp only [wrapS4_nat (show i + 1 < 2 ^ 31 by omega), wrapS4_nat (show lb[i]! < 2 ^ 31 by omega)] at hF)
+        case ht =>
+          have hne : lb[i]! ≠ tv := fun e => ‹¬ _ = _› (by
+            simp only [wrapS4_nat (show lb[i]! < 2 ^ 31 by omega)]; exact_mod_cast e)
           obtain ⟨hB', hμ⟩ := hB₀.round hne
           refine ih (lb.set! i prev, i + 1, lb[i]!, F - 1) _ _ ⟨rfl, _, _, hF, by simpa using hK₃,
             sco_setMem hc₀ (by simp) _ _, hlC₁, hpC₀.setMem_ne hlp.symm, setAt_of_blocks hSA₀ (setMem_blocks_ne hal),
-            hWl₀.setMem _ _, hWp₀.of_blocks (setMem_blocks_ne hlp.symm), by simp [hsz₀], ?_, hli, hB'⟩ hμ hI₅
+            hWl₀.setMem _ _, hWp₀.of_blocks (setMem_blocks_ne hlp.symm), by simp [hsz₀], ?_, hli, hB'⟩ hμ ‹_›
           intro j' hj'
           by_cases e : i = j'
           · subst e; rw [getElem!_set!_self _ _ (by omega)]; exact hpr₀
           · rw [getElem!_set!_ne _ _ e]; exact hlb₀ j' hj'
-        case dF =>
-          intro hx hI₅
-          have he : lb[i]! = tv := by simp [cmpNum] at hx; omega
+        case hf.h =>
+          have he : lb[i]! = tv := by
+            have h := ‹wrapInt true 4 _ = _›
+            simp only [wrapS4_nat (show lb[i]! < 2 ^ 31 by omega)] at h; exact_mod_cast h
           have hR := hB₀.stop he
-          c_vcg
           have hbp₁ : bpt < m₀.next := Nat.lt_of_lt_of_le hbp hc₀.blocks.1
           unfold boB.L632
           refine store_gen hIK hF (hpC₀.setMem_ne hlp.symm) (hWp₀.of_blocks (setMem_blocks_ne hlp.symm))

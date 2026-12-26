@@ -33,7 +33,7 @@ open VerifiedCC VerifiedCC.C VerifiedCC.Sem VerifiedCC.Logic VerifiedCC.Logic.VC
 
 theorem cv_logAnd0' {X : Ctx} {m : Mem} {a b : Ast.Expr} {ty : QualType} {cat : ValueCat} {loc : SrcPos} {x : Int}
     (h : opVal X m a = some x) (hx : x = 0) : condVal X m (.mk (.logAnd a b) ty cat loc) = some 0 :=
-  cv_logAnd0 (hx ▸ h)
+  condVal_logAnd0 (hx ▸ h)
 
 attribute [local c_val] cv_logAnd0'
 

@@ -16,8 +16,8 @@ over `PtrTo`, which waits for `permset_open` over `PtrTo`):
 
 * `psPre_of_spec`: `PermsetSpec`'s precondition, the link `S` and `IFits`'s
   bound of the protected blocks give `PsPre`, with `set1`'s words `ws`
-  representing `s` and `perm`'s entries `perm.toList`; v16's offsets
-  `o1`, `o2` at 0, as `permset_open` takes them until its offset form.
+  representing `s` and `perm`'s entries `perm.toList`, at v16's offsets
+  `o1`, `o2`.
 * `setAt_of_model_at` (any offset `o2`, v16), `setAt_of_model` (offset 0):
   the model's words in `set2`'s block are a `SetAt` of
   `permImage s perm`.
@@ -82,20 +82,18 @@ theorem bt_mem {L : Linked} (S : NautyLink L) : S.blk 1 "bit" ∈ constBlocks S 
   exact .inl ⟨1, by decide, _, .inl rfl, rfl⟩
 
 /-- **`PermsetSpec`'s precondition gives `permset_open`'s** (but for the
-arguments), at the offsets `o1 = o2 = 0` that `permset_open` takes until
-its offset form lands: `set1`'s words `ws` represent `s`, `perm`'s entries
-are `perm.toList`. -/
+arguments), at any offsets `o1`, `o2` (`o2` a multiple of 8, as the Spec
+states): `set1`'s words `ws` represent `s`, `perm`'s entries are
+`perm.toList`. -/
 theorem psPre_of_spec {L : Linked} (S : NautyLink L) {K : BlockId → Prop} (hKc : ∀ b, K b → b ∈ constBlocks S)
     {m : Mem} {n : Nat} {s : VSet n} {perm : Array Nat} {b1 b2 bp : BlockId}
-    {o1 o2 : Nat} (ho1 : o1 = 0) (ho2 : o2 = 0)
+    {o1 o2 : Nat}
     (hT : AllTables S m) (hn : n ≤ TrackerTheorems.NautyCanonIO.nMax) (hs : SetAt m n b1 o1 s)
     (hp : NatsAt m bp 0 perm) (hsz : perm.size = n) (hlt : ∀ i (_h : i < n), perm[i]! < n)
-    (hl2 : Spec.LiveAt m b2 (o2 + 8 * TrackerTheorems.Graphs.words n) 8) (hW : Writes S m [b2])
+    (hl2 : Spec.LiveAt m b2 (o2 + 8 * TrackerTheorems.Graphs.words n) 8) (hal2 : 8 ∣ o2) (hW : Writes S m [b2])
     (h1 : b2 ≠ b1) (hbp : b2 ≠ bp) :
     ∃ ws, Rep n ws s ∧
-      PsPre L 1 K m n ws perm.toList b1 b2 bp (S.blk 1 "leftbit") (S.blk 1 "bit") (constBlocks S) := by
-  subst ho1 ho2
-  rw [Nat.zero_add] at hl2
+      PsPre L 1 K m n ws perm.toList b1 b2 bp (S.blk 1 "leftbit") (S.blk 1 "bit") o1 o2 (constBlocks S) := by
   obtain ⟨ws, hws, hrep⟩ := hs
   obtain ⟨cs, hcs, harr⟩ := hp
   obtain ⟨hbt, hlb, -⟩ := hT.1 1 (by decide)
@@ -127,6 +125,7 @@ theorem psPre_of_spec {L : Linked} (S : NautyLink L) {K : BlockId → Prop} (hKc
         have := hlt i hi
         simpa [Array.getElem!_eq_getD, Array.getD, hsz, hi] using this
       live2 := liveAt_conv hl2
+      al2 := hal2
       wr2 := writable_of_writableAt hwa
       notC := hnc
       ne1 := h1
