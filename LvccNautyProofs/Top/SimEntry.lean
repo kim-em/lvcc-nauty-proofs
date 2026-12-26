@@ -37,7 +37,7 @@ open VerifiedCC VerifiedCC.C VerifiedCC.Sem LeanCFrontend LeanCFrontend.Ast Trac
 
 /-- The simulation's flags for nauty's link: floats and volatile lvalues,
 no variably modified types. -/
-abbrev simFlags : Flags := ⟨true, true, false⟩
+abbrev simFlags : Flags := { fl := true, vo := true }
 
 /-- A unit's check: the first slice, the typing at `simFlags`, the scoping. -/
 def unitOkB (P : Ast.Program) : Bool :=
