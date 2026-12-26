@@ -317,6 +317,9 @@ structure NautyState {L : Linked} (S : NautyLink L) (m : Mem) (H : Heap) (inf : 
   /-- No one asks the search to stop (nautil.c:95; only dreadnaut writes it).
   The volatile reads at nauty.c:640 and 751 see the modelled memory. -/
   kill : VolIntAt m (S.blk 0 "nauty_kill_request") 0 0
+  /-- v15: its address is known (`StartStatics.killAddr`): the volatile reads
+  at 640 and 751 read it through `vcellVal` (`reach_iteVol`). -/
+  killAddr : ∀ blk, m.blocks (S.blk 0 "nauty_kill_request") = some blk → ∃ ad, blk.addr = some ad
   /-- The `tcnode` chain's links (nauty.c:568-583). -/
   chain : ChainAt S m H.tcells
   /-- The dispatch copy the search calls through. -/

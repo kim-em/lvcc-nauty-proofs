@@ -5,7 +5,7 @@ Released under the Apache License 2.0.
 import LvccNautyProofs.Spec.Specs
 
 /-!
-# The statics at `densenauty`'s entry (WP0 v6, frozen; drafted by WP5)
+# The statics at `densenauty`'s entry (WP0 v6, frozen; drafted by WP5; v15)
 
 canonio's `main` calls `densenauty` once, and nothing before that call
 writes a static of units 0–2. So when `densenauty` is entered, the statics
@@ -20,7 +20,16 @@ still hold their startup values (the units' AST initialisers, `flat`):
   cheapautom, targetcell, naugraph_freedyn, naugraph_check, NULL, NULL}`,
   each of unit 2's resolution;
 - canonio's `options` (`OptsAt`) is `DEFAULTOPTIONS_GRAPH` with `getcanon`
-  set to 1 (`optionblk`, 128 bytes): see `CanonOpts`.
+  set to 1 (`optionblk`, 128 bytes): see `CanonOpts`;
+- v15: nauty.c's other statics that `nauty()` stores to before it reads
+  them hold their startup 0 (`entryInts`, `entryULongs`, `entryPtrs`; the
+  `dispatchvec` `dispatch` is live room for its 88 bytes), and, as in
+  `NautyState`, no static is shared with the environment (`unshared`) and
+  every static is writable storage with no `const` or `volatile` part
+  (`writable`, `WritableAt`); `nauty_kill_request`'s address is known
+  (`killAddr`). The cells give each block its room and
+  alignment; with `writable` and `unshared` they make a store to it
+  `reach_vcg_assignLt`'s.
 
 The argument blocks are apart from every static and constant block, so
 `ChangesOnly` and `AllTables` carry across the call.
@@ -36,6 +45,25 @@ variable {L : Linked} (S : NautyLink L)
 /-- nauty.c's `DYNALLSTAT` arrays (their `_sz` cells are `size_t`). -/
 def nautyDyns : List String :=
   ["defltwork", "workperm", "fixedpts", "firstlab", "canonlab", "firstcode", "canoncode", "firsttc", "active"]
+
+/-- v15: nauty.c's `int` statics (`boolean` is `int`) that `nauty()` sets
+before it reads them: `m`, `n` (348-349), the option copies (383-411),
+`noncheaplevel`, `eqlev_canon`, `needshortprune`, `invarsuclevel`
+(478-494). -/
+def entryInts : List String :=
+  ["m", "n", "getcanon", "digraph", "writeautoms", "domarkers", "cartesian", "doschreier", "linelength", "tc_level",
+    "mininvarlevel", "maxinvarlevel", "invararg", "noncheaplevel", "eqlev_canon", "needshortprune", "invarsuclevel"]
+
+/-- v15: nauty.c's `unsigned long` statics that `nauty()` sets (495). -/
+def entryULongs : List String := ["invapplics", "invsuccesses"]
+
+/-- v15: nauty.c's pointer statics that `nauty()` sets before it reads them:
+the data pointers (`outfile` 393, `orbits`, `stats` 380-381, `g`, `canong`
+453, `workspace`, `worktop`, `fmptr` 482-489, `gp`, `gens`), the five
+function pointers (394-399) and the nine `DYNALLSTAT` arrays (355-363). -/
+def entryPtrs : List String :=
+  ["outfile", "g", "canong", "orbits", "stats", "workspace", "worktop", "fmptr", "gp", "gens", "usernodeproc",
+    "userautomproc", "userlevelproc", "usercanonproc", "invarproc"] ++ nautyDyns
 
 /-- No scratch array of units 1 and 2 is allocated. -/
 def Dyns.none : Dyns := ⟨Option.none, Option.none, Option.none, Option.none⟩
@@ -70,6 +98,11 @@ structure StartStatics (m : Mem) (n : Nat) : Prop where
   dyns : DynsAt S m n Dyns.none
   dnwork : ULongAt m (S.blk uNaugraph "dnwork_sz") 0 0
   kill : VolIntAt m (S.blk uNauty "nauty_kill_request") 0 0
+  /-- v15: the kill request's address is known (`blk.addr`): its block is an
+  external symbol's, so shared from startup (`InitMem.sharedIff`) and so
+  revealed (`InitMem.revealed`), and a revealed address stays. The volatile
+  reads at nauty.c:640 and 751 need it (`reach_iteVol`, `vcellVal`). -/
+  killAddr : ∀ blk, m.blocks (S.blk uNauty "nauty_kill_request") = some blk → ∃ ad, blk.addr = some ad
   tcnode0 : NullAt m (S.blk uNauty "tcnode0") 0
   allocM : IntAt m (S.blk uNauty "alloc_m") 0 0
   dispatch : DispatchGraphAt S m (S.blk uNaugraph "dispatch_graph")
@@ -77,6 +110,23 @@ structure StartStatics (m : Mem) (n : Nat) : Prop where
   search: 0 from startup, as in Hex's `initial` (v6h, WP5). -/
   searchInts : ∀ v ∈ ["samerows", "comp_canon", "eqlev_first", "gca_first", "gca_canon", "canonlevel",
     "allsamelevel", "cosetindex", "stabvertex"], IntAt m (S.blk uNauty v) 0 0
+  /-- v15: the `int` statics `nauty()` sets first, 0 from startup. -/
+  entryInts : ∀ v ∈ entryInts, IntAt m (S.blk uNauty v) 0 0
+  /-- v15: the `unsigned long` statics `nauty()` sets first, 0 from startup. -/
+  entryULongs : ∀ v ∈ entryULongs, ULongAt m (S.blk uNauty v) 0 0
+  /-- v15: the pointer statics `nauty()` sets first, `NULL` from startup. -/
+  entryPtrs : ∀ v ∈ entryPtrs, NullAt m (S.blk uNauty v) 0
+  /-- v15: nauty.c's `dispatch` (a `dispatchvec`, 11 pointers): room for its
+  88 bytes, aligned to 8 (nauty.c:272 copies `dispatch_graph` into it). -/
+  dispatch88 : LiveAt m (S.blk uNauty "dispatch") 88 8
+  /-- v15: no static is shared with the environment (`NautyState.unshared`):
+  at startup a block is shared only when the environment reaches it
+  (`InitMem.sharedIff`), and no static is reached. -/
+  unshared : ∀ b ∈ staticBlocks S, ∀ blk, m.blocks b = some blk → blk.shared = false
+  /-- v15: the statics are writable storage with no `const` or `volatile`
+  part (`NautyState.writable`): non-`const` objects of the three units, none
+  `volatile` (`nauty_kill_request` is a constant block). -/
+  writable : ∀ b ∈ staticBlocks S, WritableAt m b
 
 /-- The argument blocks of the call are distinct from each other and from every
 static, constant and `dispatch_graph` block. -/
