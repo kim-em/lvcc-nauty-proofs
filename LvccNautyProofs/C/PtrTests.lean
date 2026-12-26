@@ -77,13 +77,15 @@ theorem pv_staticPtr (hF : Fr L m₀ A S M) {s : String} {b : BlockId} {P : Ast.
   · simp only [ptrVal, readPtr, htp, hd, Bool.not_false, Bool.and_self, ↓reduceIte, hr, ha]
     exact hc
 
-/-- `a && b` of two known operands (the pin's `cv_logAnd` takes `andRest`). -/
+/-- `a && b` of two known operands. Derived here (not a copy) from the pin's
+`cv_logAnd`, which takes `andRest`; the statement is the earlier two-operand form. -/
 theorem cv_logAnd2 {X : Ctx} {m : Mem} {a b : Ast.Expr} {ty : QualType} {cat : ValueCat} {loc : SrcPos} {x y : Int}
     (ha : opVal X m a = some x) (hb : opVal X m b = some y) :
     condVal X m (.mk (.logAnd a b) ty cat loc) = some (if x = 0 then 0 else if y = 0 then 0 else 1) :=
   cv_logAnd ha (by unfold andRest; by_cases hx : x = 0 <;> simp [hx, hb])
 
-/-- `a || b` of two known operands (the pin's `cv_logOr` takes `orRest`). -/
+/-- `a || b` of two known operands. Derived here (not a copy) from the pin's
+`cv_logOr`, which takes `orRest`; the statement is the earlier two-operand form. -/
 theorem cv_logOr2 {X : Ctx} {m : Mem} {a b : Ast.Expr} {ty : QualType} {cat : ValueCat} {loc : SrcPos} {x y : Int}
     (ha : opVal X m a = some x) (hb : opVal X m b = some y) :
     condVal X m (.mk (.logOr a b) ty cat loc) = some (if x = 0 then (if y = 0 then 0 else 1) else 1) :=
