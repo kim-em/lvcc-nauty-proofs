@@ -16,6 +16,10 @@ pin that has it (a077's follow-up PR).
 * `reach_vcg_asgPIncLtH`: lvcc's `reach_vcg_asgPIncLt` (`PermsetRules.lean:176`) at
   `FrB heap`; upstream keeps the name. Both proofs use only `FrB heap` pieces
   (`FrB.storePtr`, `ReachPtrCompound.lean:276`; `FrB.setMemS_lt`, `FrameStore.lean:82`).
+  It asks that the stored pointer and bytes hold no ambiguous pointer (`hq`, `hbs`), which
+  gives the `AmbJoin` premises of `FrB.storePtr` and `FrB.setMemS_lt` from the
+  memok-amblow pins on (the last `first` branch is the older pins' proof: an
+  auto-param's failure is logged, not thrown, so that branch must come last).
 * `FrB.keepOn_overlay`: the first half of `FrB.overwrite_keepOn`
   (`TrackerTheorems/VCG/CallFrame.lean:364`), which needs no `MemOK M'`;
   `reach_vcg_asgCallGStmt` (`CallFrame.lean:513`) does not give one.
@@ -57,11 +61,18 @@ theorem reach_vcg_asgPIncLtH {m₀ : Mem} {A : Act} {S : List Scope} {M : Mem} (
     (hst : StoreOK (P.mS M) P.bo P.bs) (hK : ∀ b, K b → b < m₀.next) (ho : ¬ K P.bo)
     (hI : I (.stmt (.expr P.A) k A stk M, log))
     (h : ∀ M', FrB heap L (setMem m₀ P.bo P.off P.bs) A (upd S x (.ptr P.q')) M' → I (.stmt .null k A stk M', log) →
-      Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
+      Reach (openLTS L E) I W Q (.stmt .null k A stk M', log))
+    (_hq : ∀ b₁ b₂ j s, P.q' ≠ .amb b₁ b₂ j s) (_hbs : ∀ b₁ b₂ j s k, AByte.frag (.amb b₁ b₂ j s) k ∉ P.bs) :
     Reach (openLTS L E) I W Q (.stmt (.expr P.A) k A stk M, log) := by
   refine reach_asgPIncStmt hIK hS (hbx ▸ hF.notK hK hl) ho hI (h _ ?_)
-  have h1 := (hF.storePtr hl hlay P.q').setMemS_lt hlt (by simpa only [PAS.mS, hbx] using hst) P.off
-  simpa only [PAS.mS, hbx] using h1
+  first
+    | have h1 := (hF.storePtr hl hlay P.q' (AmbJoin.none (by
+          intro b₁ b₂ j h; simp [BytesAmb, VerifiedCC.C.ptrFrags] at h
+          obtain ⟨-, s, e⟩ := h; exact _hq b₁ b₂ j s e))).setMemS_lt hlt (by simpa only [PAS.mS, hbx] using hst) P.off
+        (AmbJoin.none (by intro b₁ b₂ j h; obtain ⟨s, k, hm⟩ := h; exact _hbs b₁ b₂ j s k hm))
+      simpa only [PAS.mS, hbx] using h1
+    | have h1 := (hF.storePtr hl hlay P.q').setMemS_lt hlt (by simpa only [PAS.mS, hbx] using hst) P.off
+      simpa only [PAS.mS, hbx] using h1
 
 end
 
