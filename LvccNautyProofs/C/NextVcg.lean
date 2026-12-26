@@ -13,8 +13,8 @@ PR1's `nextSpecV` (`TrackerTheorems/VCG/Examples/Next.lean`, an `Exec`
 proof) restated for `Reach (openLTS L E) I W Q` under an invariant `I`
 kept by the changes of memory that keep the protected blocks `K`
 (`IKeep`), every protected block below the caller's `next`: the same
-`c_vcg`, `c_loop`, `c_enter` run, the returns by `reach_retSpec` (the
-Reach twin of `vcg_retSpec`). Then `nextelementOSpec`, with the
+`c_vcg`, `c_loop`, `c_enter` run, the returns by lvcc's `c_reach_ret` (`reach_retSpec`,
+the Reach twin of `vcg_retSpec`). Then `nextelementOSpec`, with the
 library's model (`Examples.nextC`) shown equal to the pilot's.
 -/
 
@@ -24,32 +24,6 @@ open VerifiedCC VerifiedCC.C VerifiedCC.Logic VerifiedCC.Logic.VCG LeanCFrontend
   TrackerTheorems.NautyCanonIO TrackerTheorems.Run
 
 
-
-section
-variable {L : Linked} {E : EnvSpec} {I W Q : State × List Event → Prop} {log : List Event} {stk : List Frame}
-
-/-- **A `return` to the specification's continuation** (`vcg_retSpec`, Reach). -/
-theorem reach_retSpec {m₀ : Mem} {A : Act} {S : List Scope} {M : Mem} {k : Cont} {fn₀ : FunctionDecl} {u₀ : Nat}
-    {v R : Int} (hF : Fr L m₀ A S M) (hsc : k.scopes = scopes S)
-    (hk : ∀ (k : Cont) (m₂ : Mem) (a' : Act), a'.fn = fn₀ → a'.unit = u₀ → Keeps m₀ (m₂.freeAll k.scopes) →
-      MemOK (m₂.freeAll k.scopes) → I (.ret (.int R) k a' stk m₂, log) →
-      Reach (openLTS L E) I W Q (.ret (.int R) k a' stk m₂, log))
-    (hfn : A.fn = fn₀) (hun : A.unit = u₀) (hv : v = R) (hI : I (.ret (.int v) k A stk M, log)) :
-    Reach (openLTS L E) I W Q (.ret (.int v) k A stk M, log) :=
-  hv ▸ hk k M A hfn hun (hF.ret hsc).1 (hF.ret hsc).2 (hv ▸ hI)
-end
-
-/-- `r_ret hk`: `c_ret` for `Reach`; the goal left is the value's equation. -/
-macro "r_ret " hk:term : tactic => `(tactic| (
-  refine reach_retSpec ‹Fr _ _ _ _ _› (by simp [Cont.scopes, scopes]) $hk ?_ ?_ ?_ ‹_›
-  · first
-    | (simp only [bindFrom_fn, VerifiedCC.C.Act.start]; done)
-    | (simp only [bindFrom_fn, ‹SameFn _ _›.fn]; done)
-    | (rw [‹SameFn _ _›.fn]; simp only [bindFrom_fn, VerifiedCC.C.Act.start]; done)
-  · first
-    | (simp only [bindFrom_unit, VerifiedCC.C.Act.start]; done)
-    | (simp only [bindFrom_unit, ‹SameFn _ _›.unit]; done)
-    | (rw [‹SameFn _ _›.unit]; simp only [bindFrom_unit, VerifiedCC.C.Act.start]; done)))
 
 set_option maxHeartbeats 4000000 in
 /-- **`nextelement` returns `nextC`** (`nextSpecV`, Reach): every run from the
@@ -61,8 +35,8 @@ theorem nextR {L : Linked} {E : EnvSpec} {u bl : Nat} (hT : L.target = Target.x8
     (hlen : ws.length = mN) (hm1 : 1 ≤ mN) (hm : 64 * mN < 2 ^ 31) (hp0 : -1 ≤ pos) (hp1 : pos < 64 * mN)
     (hok : MemOK m) (hK : ∀ b, K b → b < m.next) (hS : IntsAt m bs off 8 false mN (fun i => (Examples.wordN ws i : Int)))
     (hLB : IntsAt m bl 0 4 true 256 (fun j => (VCG.lbN j : Int))) (hLBa : ∀ blk, m.blocks bl = some blk → VerifiedCC.Logic.BlkAligned blk 4)
-    (hk : ∀ (k : Cont) m₂ (a' : Act), a'.fn = Examples.nextDecl → a'.unit = u → Keeps m (m₂.freeAll k.scopes) →
-      MemOK (m₂.freeAll k.scopes) → I (.ret (.int (Examples.nextC ws mN pos)) k a' stk m₂, log) →
+    (hk : ∀ (k : Cont) m₂ (a' : Act), I (.ret (.int (Examples.nextC ws mN pos)) k a' stk m₂, log) →
+      a'.fn = Examples.nextDecl → a'.unit = u → Keeps m (m₂.freeAll k.scopes) → MemOK (m₂.freeAll k.scopes) →
       Reach (openLTS L E) I W Q (.ret (.int (Examples.nextC ws mN pos)) k a' stk m₂, log))
     (hI : I (.stmt Examples.nextBody.body (.endBlock (List.range' m.next 3) .stop) (Examples.nPA u m.next) stk
       (pushArgs (L.declTy u) m Examples.nextBody.params.toList [.ptr (.blk bs off .whole), .int (mN : Int), .int pos]), log)) :
@@ -72,7 +46,7 @@ theorem nextR {L : Linked} {E : EnvSpec} {u bl : Nat} (hT : L.target = Target.x8
   rw [hp] at hI ⊢
   c_vcg
   -- `m == 1`: the four returns.
-  all_goals try (r_ret hk; obtain rfl : mN = 1 := by omega)
+  all_goals try (c_reach_ret hk; obtain rfl : mN = 1 := by omega)
   all_goals try first
     | (c_arith_prep; simp_all [Examples.nextC, Examples.scanC, Examples.wordN]; done)
     | (have : pos.toNat < 64 := by omega
@@ -103,7 +77,7 @@ theorem nextR {L : Linked} {E : EnvSpec} {u bl : Nat} (hT : L.target = Target.x8
     | (refine ih (w + 1, (ws.getD (w + 1) 0).toNat) A _ ⟨hA, ‹_›, by omega, BitVec.isLt _, ?_⟩ (by simp; omega) ‹_›
        rw [hn]
        simp [Examples.scanC, *, show w + 1 ≠ mN by omega, Examples.wordN])
-    | (r_ret hk
+    | (c_reach_ret hk
        rw [hn]
        c_arith_prep
        simp_all [Examples.scanC, Int.natCast_add, Int.natCast_mul]
@@ -195,7 +169,7 @@ theorem nextelementOSpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W :
     ⟨hfr hlb, ⟨lblk, hlb, hd.1, hd.2.1, by omega⟩, fun j hj => by
       rw [C.Vcg.lbN_eq, Nat.zero_add]; exact hlv j hj⟩
     (fun b h => by rw [hlb] at h; cases h; exact hd.2.2.2) ?_ hIe
-  intro k m₂ a' hfn hun hKeeps hok₂ hI'
+  intro k m₂ a' hI' hfn hun hKeeps hok₂
   rw [hR] at hI' ⊢
   exact hk k m₂ a' _ log hI' hfn hun hok₂ ⟨rfl, rfl, hKeeps.next_le, fun b hb _ => hKeeps.old b hb⟩
 
