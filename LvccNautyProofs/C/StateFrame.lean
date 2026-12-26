@@ -333,7 +333,7 @@ theorem NautyState.frameRecover {m M : Mem} {H : Heap} {inf n : Nat} {ctx : Hex.
       writable := fun b hb blk' h => by
         obtain ⟨blk, h1, -, h3, h4⟩ := hA b blk' h
         have := hs.writable b hb blk h1
-        simp only [blockConstFree] at this ⊢
+        simp only [blockConstFree, blockVolFree] at this ⊢
         rw [h3, h4]; exact this }
 end
 
