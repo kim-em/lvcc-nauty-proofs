@@ -24,8 +24,9 @@ memory changed only in `bt` (the Spec's v16 `ChangesOnly`).
 * `iu_not_bv`: the value of `~x` on a 64-bit word.
 
 `bottom < top` compares pointers into `bw`, so `bw` must be a live object
-even when the store is empty (`hlv`); `StoreAt` gives that only for a
-non-empty store.
+even when the store is empty (`hlv : Spec.LiveObj m bw 0`, block liveness
+only: the moves and reads of `bottom` take their room from the pairs'
+cells); `StoreAt` gives that only for a non-empty store.
 
 No named premise. Built on scratch pin lvcc `0f1fbdea`.
 -/
@@ -226,7 +227,7 @@ theorem longpruneBody {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_
     (hrt : Rep n tw tcell) (hrf : Rep n fx fixedpts) (hp : PairsRep n ps autos.toList)
     (hps : ∀ j (hj : j < ps.length), CellsAt m bw (8 * 2 * mw * j) 8 false (wc ps[j].1) ∧
       CellsAt m bw (8 * (2 * mw * j + mw)) 8 false (wc ps[j].2))
-    (hlv : LiveAt m bw 0 8) (hmwE : mw = TrackerTheorems.Graphs.words n) (hmw : mw < 2 ^ 31)
+    (hlv : Spec.LiveObj m bw 0) (hmwE : mw = TrackerTheorems.Graphs.words n) (hmw : mw < 2 ^ 31)
     {sz : Nat} (hW : Writable m bt sz) (hsz : 8 * mw ≤ sz)
     (hbt : bt < m.next) (hbf : bf < m.next) (hbw : bw < m.next) (hft : bf ≠ bt) (hwt : bw ≠ bt)
     (hnK : ¬ K bt) (hfr : Mem.Fresh m)
@@ -256,9 +257,10 @@ theorem longpruneBody {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_
     rintro ⟨cur, kk⟩ A' M' ⟨rfl, m₀, vi, hF₀, hK₀, hc₀, hC₀, hW₀, hP⟩ hI₀ ih
     simp only at hF₀ hC₀ hP
     have hbw₀ : bw < m₀.next := Nat.lt_of_lt_of_le hbw hc₀.blocks.1
-    have hL₁ : LiveAt M' bw 0 8 :=
-      (hlv.changesOnly (sco_vcg hc₀) hbw (by simpa using hwt)).of_blocks (hF₀.base.chain.blocks_lt hbw₀)
-    have hlo : M'.isLiveObject bw := by obtain ⟨blk, h1, h2, h3, -⟩ := hL₁; exact ⟨blk, h1, h2, h3⟩
+    have hlo : M'.isLiveObject bw := by
+      obtain ⟨blk, h1, h2, h3, -⟩ := hlv
+      exact ⟨blk, ((hF₀.base.chain.blocks_lt hbw₀).trans ((sco_vcg hc₀).blocks hbw (by simpa using hwt))).trans h1,
+        h2, h3⟩
     c_enter
     · have hkk : kk < ps.length := by
         have h2 : 16 * mw * kk < 16 * mw * ps.length := by exact_mod_cast h_1
