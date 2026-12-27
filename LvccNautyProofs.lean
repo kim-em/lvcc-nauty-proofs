@@ -13,7 +13,6 @@ import LvccNautyProofs.C.CheapBody
 import LvccNautyProofs.C.FmptnRules
 import LvccNautyProofs.C.CallFrameSteps
 import LvccNautyProofs.C.FmptnBody
-import LvccNautyProofs.C.OrbjoinRules
 import LvccNautyProofs.C.OrbjoinBody
 import LvccNautyProofs.C.IncAsgStep
 import LvccNautyProofs.C.BreakoutBody

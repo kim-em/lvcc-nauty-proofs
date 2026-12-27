@@ -4,7 +4,7 @@ Released under the Apache License 2.0.
 -/
 import LvccNautyProofs.C.FmptnBody
 import LvccNautyProofs.Model.OrbjoinLoop
-import LvccNautyProofs.C.OrbjoinRules
+import TrackerTheorems.VCG.AsgCmpS
 
 /-!
 # `orbjoin`'s body on `Reach` (nautil.c:266-286)
@@ -20,8 +20,8 @@ frame's steps by `CallFrameSteps`).
   `while` walks on `ChInv`; the stores `orbits[j2] = j1`, `orbits[j1] = j2`
   by `store_step` (`reach_vcg_assignLtS`).
 * The compress loop on `KI` (`KInv`); its test
-  `(orbits[i] = orbits[orbits[i]]) == i` by `cmp_step`, from the named
-  premise `IteAsgLtRule` (`OrbjoinRules`).
+  `(orbits[i] = orbits[orbits[i]]) == i` by `cmp_step`, from lvcc's
+  `reach_vcg_iteAsgLtS` (`TrackerTheorems/VCG/AsgCmpS.lean`).
 * The return `return j1` by `FrB.ret`, `KInv.exit` giving Hex's `orbjoin`.
 
 Built on scratch pin lvcc `0f1fbdea`.
@@ -30,7 +30,6 @@ Built on scratch pin lvcc `0f1fbdea`.
 namespace LvccNautyProofs.C.Orbjoin
 open VerifiedCC VerifiedCC.C VerifiedCC.Logic VerifiedCC.Logic.VCG LeanCFrontend LeanCFrontend.Ast
   TrackerTheorems.Run LvccNautyProofs LvccNautyProofs.C.Cheap LvccNautyProofs.C.CallFrameSteps
-  LvccNautyProofs.C.OrbjoinRules
 open LvccNautyProofs.Spec (uNautil fd fb)
 open Hex.GraphIso.Nauty
 open VerifiedCC.Logic.VCG.Examples (ints_in wrapS4_nat)
@@ -135,11 +134,11 @@ theorem rd_va_la_set {L : Linked} {m₀ : Mem} {A : Act} {S : List Scope} {M : M
   exact ⟨allSub_conv (va_rdVar hok.loc (setMem_blocks_ne hne)) (allSub_var va_var),
     loadsAvoid_of (allSub_conv (la_rdVar hok.loc hne) (allSub_var (la_other (by intros; simp))))⟩
 
-/-- **`if ((orbits[q] = e) op R) tS else eS`** (nautil.c:284) by the named
-premise `IteAsgLtRule`: `e` of value `v`, an `int`, `R` pure of value `y`
+/-- **`if ((orbits[q] = e) op R) tS else eS`** (nautil.c:284) by lvcc's
+`reach_vcg_iteAsgLtS`: `e` of value `v`, an `int`, `R` pure of value `y`
 reading no cell of `orbits`; the cells represent `o.set! q v`, and the
 branch is the comparison's. -/
-theorem cmp_step (hAsg : IteAsgLtRule) {L : Linked} {E : EnvSpec} {I W Q : State × List Event → Prop}
+theorem cmp_step {L : Linked} {E : EnvSpec} {I W Q : State × List Event → Prop}
     {K : BlockId → Prop} (hIK : VCG.IKeep I K) {log : List Event} {stk : List Frame}
     {m₀ : Mem} {A : Act} {S : List Scope} {M : Mem} {k' : Cont} {bo : BlockId} {sz : Nat} {o : Array Nat}
     (hF : Fr L m₀ A S M) (hC : CellsAt m₀ bo 0 4 true (cl o)) (hW : Writable m₀ bo sz)
@@ -175,7 +174,7 @@ theorem cmp_step (hAsg : IteAsgLtRule) {L : Linked} {E : EnvSpec} {I W Q : State
       some (.blk bo (4 * q) .whole) := by
     refine locVal_derefV ((ptrVal_ptrAdd hP hX hblk hal hobj (by omega) (by omega) (by omega)).trans ?_)
     congr 2; omega
-  refine hAsg hIK hF (asgL_int hloc hvol hity hacc (by simpa using hs) hrhs) hb StoreOK.ints hkc hR (hag _) hav
+  refine reach_vcg_iteAsgLtS hIK hF (asgL_int hloc hvol hity hacc (by simpa using hs) hrhs) hb StoreOK.ints hkc hR (hag _) hav
     hnK hK hI ?_
   intro M' hF' hK' hI'
   refine h _ M' hF' hK' ?_ hI'
@@ -203,8 +202,8 @@ frame (`orbits` a literal pointer to the cells at `bo` representing `o`,
 `Desc o n`; `map` one to the `int` array at `bm`, entries below `n`), every
 run of the body under an invariant `I` kept by `IKeep` returns
 `(orbjoin o map n).2`, the cells at `bo` representing `(orbjoin o map n).1`,
-the memory changed only in `bo`. The test at nautil.c:284 by the named
-premise `IteAsgLtRule`. -/
+the memory changed only in `bo`. The test at nautil.c:284 by lvcc's
+`reach_vcg_iteAsgLtS`. -/
 theorem orbjoinBody {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_linux)
     {I W Q : State × List Event → Prop} {K : BlockId → Prop} (hIK : VCG.IKeep I K)
     {n : Nat} {bo bm : BlockId} {o map : Array Nat}
@@ -217,7 +216,7 @@ theorem orbjoinBody {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_li
       Spec.ChangesOnly m (m₂.freeAll k.scopes) [bo] → MemOK (m₂.freeAll k.scopes) →
       r = ((orbjoin o map n).2 : Int) → CellsAt (m₂.freeAll k.scopes) bo 0 4 true (cl (orbjoin o map n).1) →
       I (.ret (.int r) k a' stk m₂, log) → Reach (openLTS L E) I W Q (.ret (.int r) k a' stk m₂, log))
-    (hAsg : IteAsgLtRule) (hMn : m.next + 3 ≤ M.next) (p : Nat → SrcPos)
+    (hMn : m.next + 3 ≤ M.next) (p : Nat → SrcPos)
     (hI : I (.stmt (ojB.body p) (.endBlock (List.range' m.next 3) .stop) (oA m.next) stk M, log)) :
     Reach (openLTS L E) I W Q (.stmt (ojB.body p) (.endBlock (List.range' m.next 3) .stop) (oA m.next) stk M, log) := by
   c_vcg
@@ -323,7 +322,7 @@ theorem orbjoinBody {L : Linked} {E : EnvSpec} (hT : L.target = Target.x86_64_li
             some ⟨"i", M.next, .int 4 true 4, .int i⟩ := by
           simp only [look, lookL, flat, jS, oS]; rfl
         unfold ojB.L284_2
-        refine cmp_step hAsg hIK hF₂ hC₂ hW₂ hb₂ hnK hK₂ (q := i) (v := o₂[o₂[i]!]!)
+        refine cmp_step hIK hF₂ hC₂ hW₂ hb₂ hnK hK₂ (q := i) (v := o₂[o₂[i]!]!)
           (by rw [hKI.desc.1]; exact h_1) (by c_val) (by c_val) (by c_side) (by c_side) (by c_side) ?hv (by omega)
           (by first | rfl | decide | c_side) (by c_val) (fun bs => (rd_va_la_set (off := 4 * i) (bs := bs) hF₂ hli hiM).1)
           (rd_va_la_set (off := 0) (bs := []) hF₂ hli hiM).2 ‹_› ?_

@@ -25,8 +25,8 @@ step, through `reach_ofView`.
 * `breakoutOSpec_blk`: `BreakoutSpec`; `lab` by `IntArr.eq_cl`, `ptn` by
   `PtnArr.set`, the result by `breakout_eq`.
 * `cheapautomOSpec_blk`: `CheapautomSpec`; the C test on `ptn` by `PtnArr.cmp`.
-* `orbjoinOSpec_blk`: `OrbjoinSpec`, under the body's named premise
-  `IteAsgLtRule`.
+* `orbjoinOSpec_blk`: `OrbjoinSpec`; the test at nautil.c:284 by lvcc's
+  `reach_vcg_iteAsgLtS`.
 * `fmptnOSpec_blk`: `FmptnSpec` with `8 ∣ ofix ∧ 8 ∣ omcr` (the v17 conjunct
   proposed), under the body's named premise `IteIdxRule`.
 
@@ -293,10 +293,10 @@ theorem cheapautomOSpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : 
 theorem oj_size : (fb uNautil "orbjoin").params.size = 3 := by decide
 
 /-- **`orbjoin` meets its `OSpec` on literal arguments**: `OrbjoinSpec`'s
-Pre and Post, the arguments exactly the templates; `hAsg` the body's one
-named premise, `IteAsgLtRule` (a verbatim copy of lvcc's `reach_vcg_iteAsgLtS`). -/
+Pre and Post, the arguments exactly the templates; the test at nautil.c:284 by lvcc's
+`reach_vcg_iteAsgLtS`. -/
 theorem orbjoinOSpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : State × List Event → Prop}
-    (hI : IFits S I) (hAsg : C.OrbjoinRules.IteAsgLtRule) (n : Nat) (orbits map : Array Nat) (bo bm : BlockId) :
+    (hI : IFits S I) (n : Nat) (orbits map : Array Nat) (bo bm : BlockId) :
     OSpec (L := L) E I W uNautil (fd uNautil "orbjoin") (fb uNautil "orbjoin")
       (fun args m => args = [pb bo, pb bm, iv n] ∧ AllTables S m ∧ ArgsAre m args [pb bo, pb bm, iv n] ∧
         n ≤ nMax ∧ NatsAt m bo 0 orbits ∧ NatsAt m bm 0 map ∧ Writes S m [bo] ∧
@@ -334,7 +334,7 @@ theorem orbjoinOSpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : Sta
     exact this
   refine C.Orbjoin.orbjoinBody S.target hIK m M' log stk (fun b hb => hAT.2.1 b (hKc b hb)) hF hCo (hlt hbko)
     (hWr bo (by simp)).1 hnK hmA (Ne.symm hbm) hfr ⟨hos, fun v hv => (hom v hv).1⟩ (fun i hi => (hom i hi).2)
-    (by omega) ?_ hAsg hMn p hI'
+    (by omega) ?_ hMn p hI'
   intro k m₂ a' r hfn hu hc hok₂ hr hC hI₂
   exact hk k m₂ a' _ log hI₂ hfn hu hok₂ ⟨rfl, by rw [hr], ⟨_, hC, IntArr.of_cl _⟩, hc⟩
 
