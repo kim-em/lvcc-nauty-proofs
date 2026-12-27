@@ -34,21 +34,32 @@ theorem ptrAlign_voidQ (P : Ast.Program) : ptrAlign L.target P (.mk .void {} non
 
 theorem argVals_freeArg {m₀ M : Mem} {A : Act} {S : List Scope} (hT : L.target = Target.x86_64_linux)
     (hF : FrB true L m₀ A S M) {x : String} {t : QualType} {bx b : BlockId}
-    (hl : look S x = some ⟨x, bx, .ptr, .ptr (.blk b 0 .whole)⟩) (hlo : LayOK L A t .ptr)
+    {q : Ptr} (hl : look S x = some ⟨x, bx, .ptr, .ptr q⟩) (hlo : LayOK L A t .ptr)
     (hpt : ∃ q, t = .mk (.pointer q) {} none ∧ addsQuals (.pointer q) (.mk .void {} none) = false)
-    {n a : Nat} (hlv : HeapLive M b n a) (j : Nat) (p : Nat → SrcPos) :
-    argVals ⟨L, A⟩ M #[freeArg x t j p].toList = some [.ptr (.blk b 0 .whole)] := by
-  have hpv : ptrVal ⟨L, A⟩ M (freeArg x t j p) = some (.blk b 0 .whole) := by
+    (hq : HeapPtr M q b) {n a : Nat} (hlv : HeapLive M b n a) (j : Nat) (p : Nat → SrcPos) :
+    argVals ⟨L, A⟩ M #[freeArg x t j p].toList = some [.ptr q] := by
+  have hpv : ptrVal ⟨L, A⟩ M (freeArg x t j p) = some q := by
     have h₁ := hF.ptrVal (x := x) hl rfl rfl hlo (l₁ := p (j + 2)) (l₂ := p (j + 3)) (f₁ := false) (f₂ := false)
       (rp := []) (c := .rvalue) (t' := t)
-    obtain ⟨q, rfl, hadd⟩ := hpt
+    obtain ⟨q', rfl, hadd⟩ := hpt
     simp only [ptrVal] at h₁ ⊢
     erw [h₁]
     simp only [castPtr, Ast.Expr.ty, QualType.ty]
     simp only [hadd, fromVoidPtr, Bool.false_eq_true, or_self, ite_false, ptrAlign_voidQ]
-    obtain ⟨blk, hb, hal, -⟩ := hlv
-    simp only [hb, hal]
-    simp [ptrAlign_voidQ, Logic.BlkAligned]
+    cases q with
+    | amb => simp
+    | blk b' off s =>
+      have hq' : b' = b ∧ off = 0 := by
+        rcases hq with h | ⟨-, _, _, _, h, -⟩
+        · simp only [Mem.norm] at h; cases h; exact ⟨rfl, rfl⟩
+        · cases h
+      obtain ⟨rfl, rfl⟩ := hq'
+      obtain ⟨blk, hb, hal, -⟩ := hlv
+      simp only [hb, hal]
+      simp [ptrAlign_voidQ, Logic.BlkAligned]
+    | _ =>
+      exfalso
+      rcases hq with h | ⟨-, _, _, _, h, -⟩ <;> simp [Mem.norm] at h
   have hpu : pureVal ⟨L, A⟩ M (freeArg x t j p) = none := by simp [pureVal, intConvKind]
   simp [argVals, argVal, hpu, hpv]
 
@@ -62,20 +73,31 @@ theorem expose_addr_eq {m m' : Mem} {b : BlockId} {a a₀ : Nat} {blk : Block} (
 
 /-- **`free`'s argument as an ABI value**: the heap block's address. -/
 theorem abi_freeArg {cs : Array Composite} {es : Array EnumInfo} {M : Mem} {x : String} {t : QualType} {j : Nat}
-    {p : Nat → SrcPos} {b : BlockId} {n : Nat} {a : BitVec 64} (hl : HeapLive M b n a.toNat) :
-    ∀ abis, ToAbiList L.target cs es M ((argTys #[freeArg x t j p]).zip [.ptr (.blk b 0 .whole)]) M abis →
+    {p : Nat → SrcPos} {q : Ptr} {b : BlockId} {n : Nat} {a : BitVec 64} (hq : HeapPtr M q b)
+    (hl : HeapLive M b n a.toNat) :
+    ∀ abis, ToAbiList L.target cs es M ((argTys #[freeArg x t j p]).zip [.ptr q]) M abis →
       abis = [.mk 64 a] := by
-  obtain ⟨blk, hb, -, -, -, -, ha, -, -, -⟩ := hl
+  obtain ⟨blk, hb, hal, -, -, -, ha, -, -, -⟩ := hl
   intro abis h
   rcases h with _ | ⟨ha', hr⟩
   rcases hr with _ | ⟨_, _⟩
   cases ha' with
   | ptr _ hp =>
-  simp only [Mem.norm] at hp
-  cases hp with
-  | blk hb' _ hex' =>
-    rw [hb] at hb'; cases hb'
-    rw [expose_addr_eq hex' hb ha]; simp
+  have hn : M.norm q = .blk b 0 .whole ∨ ∃ b₁ i, M.norm q = .amb b₁ b i .whole := by
+    rcases hq with h | ⟨-, b₁, i, -, rfl, hch⟩
+    · exact .inl h
+    · have hb2 : M.aliveB b = true := by simp [Mem.aliveB, hb, hal]
+      simp only [Mem.norm, hch, hb2, ite_true]
+      split
+      · exact .inr ⟨b₁, i, rfl⟩
+      · exact .inl rfl
+  rcases hn with hn | ⟨b₁, i, hn⟩ <;> rw [hn] at hp
+  · cases hp with
+    | blk hb' _ hex' =>
+      rw [hb] at hb'; cases hb'
+      rw [expose_addr_eq hex' hb ha]; simp
+  · cases hp with
+    | amb hex' => rw [expose_addr_eq hex' hb ha]; simp
 
 theorem mallocLive_freeEvs_ne (log : List Event) {x : BitVec 64} (sp : Nat) {y : Nat} (hy : x.toNat ≠ y) :
     Libc.mallocLive (log ++ freeEvs x sp) y = Libc.mallocLive log y := by
@@ -102,39 +124,232 @@ theorem HeapNonEmpty.of_freeRet {M M' : Mem} {hh : Nat} {c : ExtCall} {x : BitVe
   · rw [hold b' e] at hb'; exact hne b' blk' hb' hal hown
 
 section
+variable {b₁ b : BlockId} {i : Nat}
+
+/-- What the handoff keeps for an ambiguity `.amb b₁ b i .whole` at `b`'s start:
+`b₁` exposed (or gone), `b` live, the class not resolved to `b₁`. -/
+def AmbGood (b₁ b : BlockId) (i : Nat) (m : Mem) : Prop :=
+  (∀ blk₁, m.blocks b₁ = some blk₁ → blk₁.exposed = true) ∧ m.aliveB b = true ∧ m.choiceOf i ≠ some false
+
+theorem AmbGood.norm {m : Mem} (h : AmbGood b₁ b i m) :
+    m.norm (.amb b₁ b i .whole) = .amb b₁ b i .whole ∨ m.norm (.amb b₁ b i .whole) = .blk b 0 .whole := by
+  obtain ⟨-, hb, hc⟩ := h
+  simp only [Mem.norm]
+  cases e : m.choiceOf i with
+  | some v => cases v <;> simp_all
+  | none => simp only [hb, ite_true]; split <;> simp
+
+theorem AmbGood.update {m : Mem} (h : AmbGood b₁ b i m) {x : BlockId} {blk blk' : Block}
+    (hx : m.blocks x = some blk) (hal : blk'.alive = blk.alive) (hex : blk.exposed = true → blk'.exposed = true) :
+    AmbGood b₁ b i (m.update x blk') := by
+  obtain ⟨h1, h2, h3⟩ := h
+  refine ⟨fun blk₁ hb => ?_, ?_, by simpa [Mem.update, Mem.choiceOf] using h3⟩
+  · by_cases e : b₁ = x
+    · subst e; simp [Mem.update] at hb; subst hb; exact hex (h1 _ hx)
+    · simp [Mem.update, e] at hb; exact h1 _ hb
+  · by_cases e : b = x
+    · subst e; simp [Mem.aliveB, Mem.update, hal]; simpa [Mem.aliveB, hx] using h2
+    · simpa [Mem.aliveB, Mem.update, e] using h2
+
+theorem AmbGood.reveal {m m' : Mem} (h : AmbGood b₁ b i m) {x : BlockId} {a : Nat} (hr : Mem.Reveal m x m' a) :
+    AmbGood b₁ b i m' := by
+  cases hr with
+  | known => exact h
+  | fresh hx _ _ _ => exact h.update hx rfl id
+
+theorem AmbGood.share {m m' : Mem} (h : AmbGood b₁ b i m) {x : BlockId} {a : Nat} (hs : Mem.Share m x m' a) :
+    AmbGood b₁ b i m' := by
+  cases hs with
+  | mk hr hx =>
+    have h' := h.reveal hr
+    exact h'.update hx rfl (fun _ => rfl)
+
+theorem AmbGood.expose {m m' : Mem} (h : AmbGood b₁ b i m) {x : BlockId} {a : Nat} (hs : Mem.Expose m x m' a) :
+    AmbGood b₁ b i m' := by
+  cases hs with
+  | mk hr hx =>
+    have h' := h.reveal hr
+    exact h'.update hx rfl (fun _ => rfl)
+
+/-- With `b₁` exposed, the ambiguity reaches what `b`'s literal pointer reaches. -/
+theorem AmbGood.reachable {m : Mem} (h : AmbGood b₁ b i m) (x : BlockId) :
+    Mem.Reachable m [.ptr (.amb b₁ b i .whole)] x ↔ Mem.Reachable m [.ptr (.blk b 0 .whole)] x := by
+  have hx1 := h.1
+  unfold Mem.Reachable
+  simp only [List.mem_singleton, exists_eq_left, Mem.ValReach, Mem.PtrBlock]
+  have hlit : (m.norm (.blk b 0 .whole)) = .blk b 0 .whole := rfl
+  rw [hlit]
+  constructor
+  · rintro ⟨hal, hr⟩
+    refine ⟨hal, ?_⟩
+    rcases hr with hr | hr | hr
+    · exact .inl hr
+    · rcases h.norm with hn | hn <;> rw [hn] at hr
+      · rcases hr with ⟨o, s, hp⟩ | ⟨c₁, c₂, j, s, hp, hb⟩
+        · cases hp
+        · cases hp
+          rcases hb with rfl | rfl
+          · obtain ⟨blk, hb, -⟩ := hal; exact .inl ⟨blk, hb, hx1 _ hb⟩
+          · exact .inr (.inl (.inl ⟨0, .whole, rfl⟩))
+      · exact .inr (.inl hr)
+    · exact .inr (.inr hr)
+  · rintro ⟨hal, hr⟩
+    refine ⟨hal, ?_⟩
+    rcases hr with hr | hr | hr
+    · exact .inl hr
+    · rcases hr with ⟨o, s, hp⟩ | ⟨c₁, c₂, j, s, hp, -⟩
+      · cases hp
+        rcases h.norm with hn | hn <;> rw [hn]
+        · exact .inr (.inl (.inr ⟨_, _, _, _, rfl, .inr rfl⟩))
+        · exact .inr (.inl (.inl ⟨0, .whole, rfl⟩))
+      · cases hp
+    · exact .inr (.inr hr)
+
+theorem AmbGood.exposeClosure {r r' : List Val} (hr : ∀ m, AmbGood b₁ b i m → ∀ x, Mem.Reachable m r x ↔ Mem.Reachable m r' x)
+    {m m' : Mem} (h : Mem.ExposeClosure r m m') (hg : AmbGood b₁ b i m) : Mem.ExposeClosure r' m m' := by
+  induction h with
+  | done hd => exact .done fun x blk hx hb => hd x blk ((hr _ hg x).2 hx) hb
+  | step hs _ ih =>
+    cases hs with
+    | mk hx hb hsh hsr =>
+      exact .step (.mk ((hr _ hg _).1 hx) hb hsh hsr) (ih (hg.share hsr))
+
+end
+
+/-- **`HandoffSame` of an ambiguity at a heap block's start**, from the literal
+pointer's: the lower candidate `b₁` exposed, `b` live, the class not resolved
+to `b₁`. -/
+theorem handoffSame_amb_of_blk {L : Linked} {A : Act} {M : Mem} {es : Array Ast.Expr} {b₁ b : BlockId} {i : Nat}
+    (h : HandoffSame L A M es [.ptr (.blk b 0 .whole)])
+    (hx : ∀ blk₁, M.blocks b₁ = some blk₁ → blk₁.exposed = true) (hb : M.aliveB b = true)
+    (hc : M.choiceOf i ≠ some false) :
+    HandoffSame L A M es [.ptr (.amb b₁ b i .whole)] := by
+  have hg : AmbGood b₁ b i M := ⟨hx, hb, hc⟩
+  have hR := fun m (g : AmbGood b₁ b i m) x => (g.reachable x)
+  have hR' := fun m (g : AmbGood b₁ b i m) x => (g.reachable x).symm
+  obtain ⟨blk, hbk, hal⟩ : ∃ blk, M.blocks b = some blk ∧ blk.alive = true := by
+    unfold Mem.aliveB at hb; split at hb <;> simp_all
+  have hlive : M.isAlive b := ⟨blk, hbk, hal⟩
+  obtain ⟨⟨abis, hab, hlen⟩, hec, hrs, hall⟩ := h
+  -- the argument's type
+  cases ht : argTys es with
+  | nil => rw [ht] at hab; cases hab; simp at hlen
+  | cons t ts =>
+  unfold HandoffSame
+  rw [ht] at hab hall ⊢
+  simp only [List.zip_cons_cons, List.zip_nil_right] at hab hall ⊢
+  refine ⟨?_, AmbGood.exposeClosure hR' hec hg, hrs, ?_⟩
+  · rcases hab with _ | ⟨ha, hr⟩
+    rcases hr with _ | ⟨_, _⟩
+    · cases ha with
+      | ptr _ hp =>
+        simp only [Mem.norm] at hp
+        cases hp with
+        | blk hb' _ hex =>
+          rcases hg.norm with hn | hn
+          · exact ⟨_, .cons (.ptr (by rw [hn]; exact hlive) (by rw [hn]; exact .amb hex)) .nil, rfl⟩
+          · exact ⟨_, .cons (.ptr (by rw [hn]; exact hlive) (by rw [hn]; exact .blk hb' (Nat.zero_le _) hex)) .nil, rfl⟩
+      | enum _ _ hi => cases hi
+  · intro m₁ abis' m₂ m₃ hab' hec' hrs'
+    rcases hab' with _ | ⟨ha, hr⟩
+    rcases hr with _ | ⟨_, _⟩
+    · cases ha with
+      | ptr hl hp =>
+        have hex : ∃ a, Mem.Expose M b m₁ a := by
+          rcases hg.norm with hn | hn <;> rw [hn] at hp
+          · cases hp with | amb hex => exact ⟨_, hex⟩
+          · cases hp with | blk _ _ hex => exact ⟨_, hex⟩
+        obtain ⟨a, hex⟩ := hex
+        exact hall m₁ _ m₂ m₃ (.cons (.ptr hlive (.blk hbk (Nat.zero_le _) hex)) .nil) (AmbGood.exposeClosure hR hec' (hg.expose hex)) hrs'
+      | enum _ _ hi => cases hi
+
+/-- info: 'LvccNautyProofs.Top.MainOut.handoffSame_amb_of_blk' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms handoffSame_amb_of_blk
+
+/-- `free` changes no choice of an ambiguity. -/
+theorem choiceOf_freeRet {M M' : Mem} {hh : Nat} {c : ExtCall} {x : BitVec 64} {b : BlockId}
+    (h : FreeRet M hh c x b M') (i : Nat) : M'.choiceOf i = M.choiceOf i := by
+  rcases h with ⟨-, -, rfl⟩ | ⟨-, blk, -, -, -, rfl⟩
+  · rfl
+  · rfl
+
+/-- **A heap pointer to a block `free` leaves alone stays one.** -/
+theorem HeapPtr.of_freeRet {M M' : Mem} {hh : Nat} {c : ExtCall} {x : BitVec 64} {b b' : BlockId} {q : Ptr}
+    (h : FreeRet M hh c x b M') (hx : x ≠ 0) (hb : b' ≠ b) (hq : HeapPtr M q b') : HeapPtr M' q b' := by
+  have hch := choiceOf_freeRet h
+  rcases h with ⟨hx0, -⟩ | ⟨-, blk, hbM, hbM', hold, -⟩
+  · exact absurd hx0 hx
+  have hal : ∀ y, M'.aliveB y = true → M.aliveB y = true := fun y hy => by
+    by_cases e : y = b
+    · subst e; simp [Mem.aliveB, hbM'] at hy
+    · simpa [Mem.aliveB, hold y e] using hy
+  have hsz : ∀ y, M'.blockSize y = M.blockSize y := fun y => by
+    by_cases e : y = b
+    · subst e; simp [Mem.blockSize, hbM, hbM']
+    · simp [Mem.blockSize, hold y e]
+  have hab' : M'.aliveB b' = M.aliveB b' := by simp [Mem.aliveB, hold b' hb]
+  rcases hq with hn | ⟨-, b₁, i, hne, rfl, hc⟩
+  · left
+    cases q with
+    | amb b₁ b₂ i s =>
+      simp only [Mem.norm, hch, hsz] at hn ⊢
+      cases hci : M.choiceOf i with
+      | some v => rw [hci] at hn; cases v <;> exact hn
+      | none =>
+        rw [hci] at hn
+        by_cases h2 : M.aliveB b₂ = true
+        · by_cases h1 : M.aliveB b₁ = true
+          · simp [h1, h2] at hn
+          · simp only [h1, h2, ite_true, ite_false, Bool.false_eq_true] at hn
+            cases hn
+            have h1' : M'.aliveB b₁ = false := by
+              cases e : M'.aliveB b₁
+              · rfl
+              · exact absurd (hal _ e) h1
+            simp [hab', h2, h1']
+        · simp only [h2, ite_false, Bool.false_eq_true] at hn
+          have h2' : M'.aliveB b₂ = false := by
+            cases e : M'.aliveB b₂
+            · rfl
+            · exact absurd (hal _ e) h2
+          simp [h2', hn]
+    | _ => simpa [Mem.norm] using hn
+  · exact .inr ⟨rfl, b₁, i, hne, rfl, by rw [hch]; exact hc⟩
+
+section
 variable (NL : NautyLink L) {E : EnvSpec} {I W Q : State × List Event → Prop} {K : BlockId → Prop}
 
 /-- **One `free(x);`** of canonio.c:88-92. -/
 theorem freeOne (hIK : VCG.IKeep I K) (hEf : E.contract "free" = Libc.free)
-    (hXf : ∀ x t j p k A stk M log b n (a : BitVec 64), I (.stmt (freeS x t j p) k A stk M, log) →
-      A.unit = uCanonio → argVals ⟨L, A⟩ M #[freeArg x t j p].toList = some [.ptr (.blk b 0 .whole)] →
+    (hXf : ∀ x t j p k A stk M log q b n (a : BitVec 64), I (.stmt (freeS x t j p) k A stk M, log) →
+      A.unit = uCanonio → argVals ⟨L, A⟩ M #[freeArg x t j p].toList = some [.ptr q] → HeapPtr M q b →
       HeapLive M b n a.toNat →
-      ExtOK L E A "free" freeTy (NL.blk uCanonio "free") #[freeArg x t j p] [.ptr (.blk b 0 .whole)] M)
-    (hIcf : ∀ x t j p k A stk M log b n (a : BitVec 64), I (.stmt (freeS x t j p) k A stk M, log) →
-      A.unit = uCanonio → argVals ⟨L, A⟩ M #[freeArg x t j p].toList = some [.ptr (.blk b 0 .whole)] →
+      ExtOK L E A "free" freeTy (NL.blk uCanonio "free") #[freeArg x t j p] [.ptr q] M)
+    (hIcf : ∀ x t j p k A stk M log q b n (a : BitVec 64), I (.stmt (freeS x t j p) k A stk M, log) →
+      A.unit = uCanonio → argVals ⟨L, A⟩ M #[freeArg x t j p].toList = some [.ptr q] → HeapPtr M q b →
       HeapLive M b n a.toNat → ∀ s sp, I (s, log) → I (s, log ++ [.extCall "free" [.mk 64 a] sp]))
-    (hIrf : ∀ x t j p k A stk M log b n (a : BitVec 64), I (.stmt (freeS x t j p) k A stk M, log) →
-      A.unit = uCanonio → argVals ⟨L, A⟩ M #[freeArg x t j p].toList = some [.ptr (.blk b 0 .whole)] →
+    (hIrf : ∀ x t j p k A stk M log q b n (a : BitVec 64), I (.stmt (freeS x t j p) k A stk M, log) →
+      A.unit = uCanonio → argVals ⟨L, A⟩ M #[freeArg x t j p].toList = some [.ptr q] → HeapPtr M q b →
       HeapLive M b n a.toNat → ∀ s sp, I (s, log) → I (s, log ++ freeEvs a sp))
     (hWf : ∀ c', FreeW c' → W c')
     {A : Act} (hAu : A.unit = uCanonio) {x : String} {t : QualType} (j : Nat) (p : Nat → SrcPos)
     (hlo : LayOK L A t .ptr) (hpt : ∃ q, t = .mk (.pointer q) {} none ∧ addsQuals (.pointer q) (.mk .void {} none) = false)
     {k : Cont} {stk : List Frame} {log : List Event} {m₀ M : Mem} {S : List Scope} (hF : FrB true L m₀ A S M)
-    (hK : ∀ b, K b → b < m₀.next) {bx b : BlockId} (hl : look S x = some ⟨x, bx, .ptr, .ptr (.blk b 0 .whole)⟩)
-    {n : Nat} {a : BitVec 64} (hlv : HeapLive M b n a.toNat) (hml : Libc.mallocLive log a.toNat = true)
+    (hK : ∀ b, K b → b < m₀.next) {bx b : BlockId} {q : Ptr} (hl : look S x = some ⟨x, bx, .ptr, .ptr q⟩)
+    (hq : HeapPtr M q b) {n : Nat} {a : BitVec 64} (hlv : HeapLive M b n a.toNat) (hml : Libc.mallocLive log a.toNat = true)
     (ha : a ≠ 0) (hbm : b < m₀.next) (hne : HeapNonEmpty M)
     (hI : I (.stmt (freeS x t j p) k A stk M, log))
-    (h : ∀ sp hh M', FreeRet M hh ⟨A.unit, freeTy, argTys #[freeArg x t j p], [.ptr (.blk b 0 .whole)]⟩ a b M' →
+    (h : ∀ sp hh M', FreeRet M hh ⟨A.unit, freeTy, argTys #[freeArg x t j p], [.ptr q]⟩ a b M' →
       MemOK M' → FrB true L (freeEntry m₀ M b) A S M' →
       I (.stmt .null k A stk M', log ++ freeEvs a sp) → Reach (openLTS L E) I W Q (.stmt .null k A stk M', log ++ freeEvs a sp)) :
     Reach (openLTS L E) I W Q (.stmt (freeS x t j p) k A stk M, log) := by
   have hT := NL.target
-  have hav := argVals_freeArg hT hF hl hlo hpt hlv j p
+  have hav := argVals_freeArg hT hF hl hlo hpt hq hlv j p
   have hrb : refBlock ⟨L, A⟩ (.global "free" none) = some (NL.blk uCanonio "free") := by
     simp only [refBlock]; rw [hAu]; exact NL.resolves _ _ _ rfl (.inl (by decide +kernel))
-  exact reach_vcg_freeStmt hF hEf (hXf x t j p k A stk M log b n a hI hAu hav hlv) rfl rfl (abi_freeArg hlv)
-    (.blk _ _) hlv hml ha hbm hne hIK hI (hIcf x t j p k A stk M log b n a hI hAu hav hlv)
-    (hIrf x t j p k A stk M log b n a hI hAu hav hlv) hWf (FnG.src_var hrb) hav h
+  exact reach_vcg_freeStmt hF hEf (hXf x t j p k A stk M log q b n a hI hAu hav hq hlv) rfl rfl
+    (abi_freeArg hq hlv) hq hlv hml ha hbm hne hIK hI (hIcf x t j p k A stk M log q b n a hI hAu hav hq hlv)
+    (hIrf x t j p k A stk M log q b n a hI hAu hav hq hlv) hWf (FnG.src_var hrb) hav h
 
 
 end
@@ -146,6 +361,7 @@ structure FreeItem where
   t : QualType
   j : Nat
   bx : BlockId
+  q : Ptr
   b : BlockId
   n : Nat
   a : BitVec 64
@@ -157,7 +373,7 @@ inductive FreesEvs : List FreeItem → List Event → Prop
 
 /-- What a free needs of its block and slot. -/
 def FreeOK (L : Linked) (A : Act) (m₀ M : Mem) (S : List Scope) (log : List Event) (f : FreeItem) : Prop :=
-  look S f.x = some ⟨f.x, f.bx, .ptr, .ptr (.blk f.b 0 .whole)⟩ ∧ LayOK L A f.t .ptr ∧
+  look S f.x = some ⟨f.x, f.bx, .ptr, .ptr f.q⟩ ∧ HeapPtr M f.q f.b ∧ LayOK L A f.t .ptr ∧
     (∃ q, f.t = .mk (.pointer q) {} none ∧ addsQuals (.pointer q) (.mk .void {} none) = false) ∧
     HeapLive M f.b f.n f.a.toNat ∧ Libc.mallocLive log f.a.toNat = true ∧ f.a ≠ 0 ∧ f.b < m₀.next
 
@@ -167,15 +383,15 @@ variable (NL : NautyLink L) {E : EnvSpec} {I W Q : State × List Event → Prop}
 set_option maxHeartbeats 1000000 in
 /-- **A run of frees**, each by `freeOne`, the blocks and addresses distinct. -/
 theorem freesRun (hIK : VCG.IKeep I K) (hEf : E.contract "free" = Libc.free)
-    (hXf : ∀ x t j p k A stk M log b n (a : BitVec 64), I (.stmt (freeS x t j p) k A stk M, log) →
-      A.unit = uCanonio → argVals ⟨L, A⟩ M #[freeArg x t j p].toList = some [.ptr (.blk b 0 .whole)] →
+    (hXf : ∀ x t j p k A stk M log q b n (a : BitVec 64), I (.stmt (freeS x t j p) k A stk M, log) →
+      A.unit = uCanonio → argVals ⟨L, A⟩ M #[freeArg x t j p].toList = some [.ptr q] → HeapPtr M q b →
       HeapLive M b n a.toNat →
-      ExtOK L E A "free" freeTy (NL.blk uCanonio "free") #[freeArg x t j p] [.ptr (.blk b 0 .whole)] M)
-    (hIcf : ∀ x t j p k A stk M log b n (a : BitVec 64), I (.stmt (freeS x t j p) k A stk M, log) →
-      A.unit = uCanonio → argVals ⟨L, A⟩ M #[freeArg x t j p].toList = some [.ptr (.blk b 0 .whole)] →
+      ExtOK L E A "free" freeTy (NL.blk uCanonio "free") #[freeArg x t j p] [.ptr q] M)
+    (hIcf : ∀ x t j p k A stk M log q b n (a : BitVec 64), I (.stmt (freeS x t j p) k A stk M, log) →
+      A.unit = uCanonio → argVals ⟨L, A⟩ M #[freeArg x t j p].toList = some [.ptr q] → HeapPtr M q b →
       HeapLive M b n a.toNat → ∀ s sp, I (s, log) → I (s, log ++ [.extCall "free" [.mk 64 a] sp]))
-    (hIrf : ∀ x t j p k A stk M log b n (a : BitVec 64), I (.stmt (freeS x t j p) k A stk M, log) →
-      A.unit = uCanonio → argVals ⟨L, A⟩ M #[freeArg x t j p].toList = some [.ptr (.blk b 0 .whole)] →
+    (hIrf : ∀ x t j p k A stk M log q b n (a : BitVec 64), I (.stmt (freeS x t j p) k A stk M, log) →
+      A.unit = uCanonio → argVals ⟨L, A⟩ M #[freeArg x t j p].toList = some [.ptr q] → HeapPtr M q b →
       HeapLive M b n a.toNat → ∀ s sp, I (s, log) → I (s, log ++ freeEvs a sp))
     (hWf : ∀ c', FreeW c' → W c')
     {A : Act} (hAu : A.unit = uCanonio) (p : Nat → SrcPos) {stk : List Frame} {rest : List Stmt} {k₀ : Cont}
@@ -190,8 +406,8 @@ theorem freesRun (hIK : VCG.IKeep I K) (hEf : E.contract "free" = Libc.free)
       Reach (openLTS L E) I W Q
         (.stmt (freeS f.x f.t f.j p) (.seq (fs.map (fun g => freeS g.x g.t g.j p) ++ rest) k₀) A stk M, log)
   | fs, m₀, M, log, hF, hK, hne, hok, hnb, hna, hk, hI => by
-    obtain ⟨hl, hlo, hpt, hlv, hml, ha, hbm⟩ := hok f (by simp)
-    refine freeOne NL hIK hEf hXf hIcf hIrf hWf hAu f.j p hlo hpt hF hK hl hlv hml ha hbm hne hI
+    obtain ⟨hl, hq, hlo, hpt, hlv, hml, ha, hbm⟩ := hok f (by simp)
+    refine freeOne NL hIK hEf hXf hIcf hIrf hWf hAu f.j p hlo hpt hF hK hl hq hlv hml ha hbm hne hI
       fun sp hh M' hret hokM hF' hI₂ => ?_
     have hK' : ∀ b, K b → b < (freeEntry m₀ M f.b).next := by simpa using hK
     match fs, hok, hnb, hna, hk with
@@ -204,10 +420,10 @@ theorem freesRun (hIK : VCG.IKeep I K) (hEf : E.contract "free" = Libc.free)
       refine freesRun hIK hEf hXf hIcf hIrf hWf hAu p g fs _ M' _ hF' hK' (HeapNonEmpty.of_freeRet hne hret ha)
         (fun g' hg' => ?_) hnb.2 hna.2
         (fun m₀' M'' evs hF'' hK'' hfe hI₄ => ?_) hI₃
-      · obtain ⟨gl, glo, gpt, glv, gml, ga, gbm⟩ := hok g' (List.mem_cons_of_mem _ hg')
+      · obtain ⟨gl, gq, glo, gpt, glv, gml, ga, gbm⟩ := hok g' (List.mem_cons_of_mem _ hg')
         have hgb : g'.b ≠ f.b := fun e => hnb.1 (List.mem_map.2 ⟨g', hg', e⟩)
         have hga : f.a.toNat ≠ g'.a.toNat := fun e => hna.1 (List.mem_map.2 ⟨g', hg', e.symm⟩)
-        refine ⟨gl, glo, gpt, ?_, by rw [mallocLive_freeEvs_ne _ _ hga]; exact gml, ga, by simpa using gbm⟩
+        refine ⟨gl, HeapPtr.of_freeRet hret ha hgb gq, glo, gpt, ?_, by rw [mallocLive_freeEvs_ne _ _ hga]; exact gml, ga, by simpa using gbm⟩
         obtain ⟨blk, hb, hrest⟩ := glv
         exact ⟨blk, (freeRet_blocks_ne hret ha hgb).trans hb, hrest⟩
       · have := hk m₀' M'' (freeEvs f.a sp ++ evs) hF'' hK'' (.cons sp hfe) (by simpa using hI₄)
@@ -221,17 +437,18 @@ noncomputable def frees88 : List (String × QualType × Nat) :=
   [("orbits", mainB.ty12, 304), ("ptn", mainB.ty12, 310), ("lab", mainB.ty12, 316), ("h", mainB.ty7, 322),
     ("g", mainB.ty7, 328)]
 
+set_option maxHeartbeats 1000000 in
 /-- **canonio.c:88-92**, `free(orbits); free(ptn); free(lab); free(h); free(g);`. -/
 theorem freeTail (hIK : VCG.IKeep I K) (hEf : E.contract "free" = Libc.free)
-    (hXf : ∀ x t j p k A stk M log b n (a : BitVec 64), I (.stmt (freeS x t j p) k A stk M, log) →
-      A.unit = uCanonio → argVals ⟨L, A⟩ M #[freeArg x t j p].toList = some [.ptr (.blk b 0 .whole)] →
+    (hXf : ∀ x t j p k A stk M log q b n (a : BitVec 64), I (.stmt (freeS x t j p) k A stk M, log) →
+      A.unit = uCanonio → argVals ⟨L, A⟩ M #[freeArg x t j p].toList = some [.ptr q] → HeapPtr M q b →
       HeapLive M b n a.toNat →
-      ExtOK L E A "free" freeTy (NL.blk uCanonio "free") #[freeArg x t j p] [.ptr (.blk b 0 .whole)] M)
-    (hIcf : ∀ x t j p k A stk M log b n (a : BitVec 64), I (.stmt (freeS x t j p) k A stk M, log) →
-      A.unit = uCanonio → argVals ⟨L, A⟩ M #[freeArg x t j p].toList = some [.ptr (.blk b 0 .whole)] →
+      ExtOK L E A "free" freeTy (NL.blk uCanonio "free") #[freeArg x t j p] [.ptr q] M)
+    (hIcf : ∀ x t j p k A stk M log q b n (a : BitVec 64), I (.stmt (freeS x t j p) k A stk M, log) →
+      A.unit = uCanonio → argVals ⟨L, A⟩ M #[freeArg x t j p].toList = some [.ptr q] → HeapPtr M q b →
       HeapLive M b n a.toNat → ∀ s sp, I (s, log) → I (s, log ++ [.extCall "free" [.mk 64 a] sp]))
-    (hIrf : ∀ x t j p k A stk M log b n (a : BitVec 64), I (.stmt (freeS x t j p) k A stk M, log) →
-      A.unit = uCanonio → argVals ⟨L, A⟩ M #[freeArg x t j p].toList = some [.ptr (.blk b 0 .whole)] →
+    (hIrf : ∀ x t j p k A stk M log q b n (a : BitVec 64), I (.stmt (freeS x t j p) k A stk M, log) →
+      A.unit = uCanonio → argVals ⟨L, A⟩ M #[freeArg x t j p].toList = some [.ptr q] → HeapPtr M q b →
       HeapLive M b n a.toNat → ∀ s sp, I (s, log) → I (s, log ++ freeEvs a sp))
     (hWf : ∀ c', FreeW c' → W c')
     {A : Act} (hAu : A.unit = uCanonio) (p : Nat → SrcPos) {stk : List Frame} {rest : List Stmt} {k₀ : Cont}
