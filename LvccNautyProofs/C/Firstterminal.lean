@@ -1527,7 +1527,10 @@ Post, the Pre extended (module documentation) by
 * STAGING (rule owner a12f; FALSE in general): the never-written
   `firstcode[0]` is determinate, `∃ x : Int, CellsAt m H.firstcode 0 2 true [x]`;
 * interim `hstats : LiveAt m H.stats 88 8` (v17 item 19);
-* interim `hlt`, `hslt` (v17 item 15). -/
+* interim `hlt`, `hslt` (v17 item 15).
+
+The Post adds that `firstterminal` returns no value (`w = .void`), which a
+caller's `reach_vcg_callGStmt` asks. -/
 theorem firstterminalASpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : State × List Event → Prop}
     (hI : IFits S I) (n inf : Nat) (ctx : Ctx n) (st : Search n) (H : Heap) (level : Nat) (d : Dyns) :
     ASpecD S E I W uNauty (fd uNauty "firstterminal") (fb uNauty "firstterminal") n d
@@ -1545,8 +1548,8 @@ theorem firstterminalASpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W
         st.canoncode.size = n + 2 ∧ n < st.firsttc.size ∧
         H.dfn.leaf = false ∧ H.dfn.firstcode = level + 1 ∧ H.dfn.firsttc = level + 1 ∧ H.dfn.mults = 0 ∧
         NautyState S m H inf ctx st ∧ HeapApart S H ∧ DynApart S n d H)
-      (fun d' _ m _ M => NautyState S M { H with dfn := Defined.leafAt level } inf ctx (firstterminal level st) ∧
-        DynApart S n d' H ∧ ChangesOnly m M (dynBlocks S n d ++ heapCore H ++ staticBlocks S)) := by
+      (fun d' _ m w M => NautyState S M { H with dfn := Defined.leafAt level } inf ctx (firstterminal level st) ∧
+        DynApart S n d' H ∧ ChangesOnly m M (dynBlocks S n d ++ heapCore H ++ staticBlocks S) ∧ w = .void) := by
   obtain ⟨Kp, hIK, hKc, -⟩ := hI
   rintro log Q m stk args - hIe hok ⟨hAT, ⟨rfl, hlt, hslt, g1, g2, g3, g4, g5, g6, hstats, hfc0, -, -, hn, -, hl,
     hlab, -, -, hfcs, hccs, -, hdl, hdf, hdt, hdm, hs, hap, hda⟩, hd, hdr, hw⟩ hk
@@ -1569,7 +1572,7 @@ theorem firstterminalASpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W
   refine Only.reachSame hIK only_nullStop rfl rfl hI₂ fun hI₃ => ?_
   exact hk .stop M₂ a' .void log hI₃ hfn hu (by simpa [Cont.scopes, Mem.freeAll] using hok₂)
     (by simp only [Cont.scopes, Mem.freeAll]
-        exact ⟨⟨[], (List.append_nil _).symm, .nil⟩, d, hdM, ⟨hdr, fun _ _ _ _ hx => hx⟩, hwM, hNS, hda, hCO⟩)
+        exact ⟨⟨[], (List.append_nil _).symm, .nil⟩, d, hdM, ⟨hdr, fun _ _ _ _ hx => hx⟩, hwM, hNS, hda, hCO, trivial⟩)
 
 /-- info: 'LvccNautyProofs.Spec.firstterminalASpec_blk' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms firstterminalASpec_blk

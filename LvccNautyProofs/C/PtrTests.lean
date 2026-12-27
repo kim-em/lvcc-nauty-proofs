@@ -51,7 +51,7 @@ c_body on0 := (fb uNauty "othernode0").body
 c_body pn := (fb uNauty "processnode").body
 
 section
-variable {L : Linked} {m₀ : Mem} {A : Act} {S : List Scope} {M : Mem}
+variable {L : Linked} {heap : Bool} {m₀ : Mem} {A : Act} {S : List Scope} {M : Mem}
 
 theorem ptrCellAt_blocks {m m' : Mem} {b : BlockId} (he : m'.blocks b = m.blocks b) (o al : Nat) :
     ptrCellAt m' b o al = ptrCellAt m b o al := by
@@ -63,7 +63,7 @@ theorem isAlive_blocks {m m' : Mem} {b : BlockId} (he : m'.blocks b = m.blocks b
 
 /-- **A pointer static's value**, read from its cell in the frame's entry
 memory: a data or a function pointer (`readPtr`). -/
-theorem pv_staticPtr (hF : Fr L m₀ A S M) {s : String} {b : BlockId} {P : Ast.Program}
+theorem pv_staticPtr (hF : FrB heap L m₀ A S M) {s : String} {b : BlockId} {P : Ast.Program}
     (hu : L.units[A.unit]? = some P) (hs : SOK L A P m₀ s b) {q : Ptr} (hp : PtrAt m₀ b 0 q) {t : QualType}
     (htp : ptrTy t = true) {ch : Chunk} (ha : accessOf L.target (L.enums A.unit) t = some (ch, 8))
     (hch : ch = .ptr ∨ ch = .fnPtr) {l l' : SrcPos} {f₁ f₂ : Bool} {rp : List ConvKind} {t' : QualType}
@@ -101,7 +101,7 @@ theorem pv_NULL {X : Ctx} {m : Mem} {ti tv t : QualType} {l₁ l₂ l₃ : SrcPo
 /-- **A pointer member of a static** (`s.f`), read from its cell in the
 frame's entry memory, at the member's offset `o` in the unit's composite
 `c` of size `sz`. -/
-theorem pv_staticMember (hF : Fr L m₀ A S M) {s : String} {b : BlockId} {P : Ast.Program}
+theorem pv_staticMember (hF : FrB heap L m₀ A S M) {s : String} {b : BlockId} {P : Ast.Program}
     (hs : SOK L A P m₀ s b) {c : CompositeId} {i o sz : Nat}
     (hmo : (memberOf (L.comps A.unit) c i).map Member.offset = some o)
     (hsz : compSize (L.comps A.unit) c = some sz) (hle : o ≤ sz) (hL : LiveObj m₀ b sz) {q : Ptr}
@@ -175,14 +175,14 @@ theorem cv_blkEq {X : Ctx} {m : Mem} {a b : Ast.Expr} {fe : Bool} {ty : QualType
 end
 
 section
-variable {L : Linked} {E : EnvSpec} {I W Q : State × List Event → Prop} {K : BlockId → Prop} {log : List Event}
+variable {L : Linked} {heap : Bool} {E : EnvSpec} {I W Q : State × List Event → Prop} {K : BlockId → Prop} {log : List Event}
   {m₀ : Mem} {A : Act} {S : List Scope} {M : Mem} {k : Cont} {stk : List Frame}
 
 /-- **`if (c) t else e`** of a condition of known value: the branch it picks,
 on the frame after the condition's observations (`reach_vcg_iteC`). -/
-theorem reach_iteV (hIK : VCG.IKeep I K) (hF : Fr L m₀ A S M) {c : Ast.Expr} {t e : Stmt} {x : Int}
+theorem reach_iteV (hIK : VCG.IKeep I K) (hF : FrB heap L m₀ A S M) {c : Ast.Expr} {t e : Stmt} {x : Int}
     (hv : condVal ⟨L, A⟩ M c = some x) (hK : ∀ b, K b → b < m₀.next) (hI : I (.stmt (.ite c t e) k A stk M, log))
-    (h : ∀ cs M', Fr L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
+    (h : ∀ cs M', FrB heap L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
       I (.stmt (if x ≠ 0 then t else e) k A stk M', log) →
       Reach (openLTS L E) I W Q (.stmt (if x ≠ 0 then t else e) k A stk M', log)) :
     Reach (openLTS L E) I W Q (.stmt (.ite c t e) k A stk M, log) :=
@@ -192,11 +192,11 @@ theorem reach_iteV (hIK : VCG.IKeep I K) (hF : Fr L m₀ A S M) {c : Ast.Expr} {
       have := h cs M' hF' hK'; simp only [hx, ne_eq, not_true_eq_false, ↓reduceIte] at this; exact this hI')
 
 /-- `OPTCALL(usernodeproc)` (nauty.c:619): `usernodeproc` holds `NULL`, so the call is skipped. -/
-theorem reach_619 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : Fr L m₀ A S M)
+theorem reach_619 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : FrB heap L m₀ A S M)
     {P : Ast.Program} (hu : L.units[A.unit]? = some P) {b : BlockId} (hs : SOK L A P m₀ "usernodeproc" b)
     (hp : PtrAt m₀ b 0 (.addr 0)) (hK : ∀ b, K b → b < m₀.next) (p : Nat → SrcPos)
     (hI : I (.stmt (fp0.L619_2 p) k A stk M, log))
-    (h : ∀ cs M', Fr L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
+    (h : ∀ cs M', FrB heap L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
       I (.stmt .null k A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
     Reach (openLTS L E) I W Q (.stmt (fp0.L619_2 p) k A stk M, log) := by
   unfold fp0.L619_2 at hI ⊢
@@ -204,11 +204,11 @@ theorem reach_619 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (h
   exact cv_nullNe (pv_staticPtr hF hu hs hp rfl (by rw [hT]; rfl) (.inr rfl)) (pv_NULL rfl rfl)
 
 /-- `OPTCALL(userlevelproc)` (nauty.c:625): `userlevelproc` holds `NULL`, so the call is skipped. -/
-theorem reach_625 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : Fr L m₀ A S M)
+theorem reach_625 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : FrB heap L m₀ A S M)
     {P : Ast.Program} (hu : L.units[A.unit]? = some P) {b : BlockId} (hs : SOK L A P m₀ "userlevelproc" b)
     (hp : PtrAt m₀ b 0 (.addr 0)) (hK : ∀ b, K b → b < m₀.next) (p : Nat → SrcPos)
     (hI : I (.stmt (fp0.L625_2 p) k A stk M, log))
-    (h : ∀ cs M', Fr L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
+    (h : ∀ cs M', FrB heap L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
       I (.stmt .null k A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
     Reach (openLTS L E) I W Q (.stmt (fp0.L625_2 p) k A stk M, log) := by
   unfold fp0.L625_2 at hI ⊢
@@ -217,11 +217,11 @@ theorem reach_625 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (h
 
 /-- `if (getcanon && usercanonproc != NULL)` (nauty.c:626): `getcanon` is 1
 and `usercanonproc` holds `NULL`, so the branch is skipped. -/
-theorem reach_626 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : Fr L m₀ A S M)
+theorem reach_626 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : FrB heap L m₀ A S M)
     {P : Ast.Program} (hu : L.units[A.unit]? = some P) {bg b : BlockId} (hg : SOK L A P m₀ "getcanon" bg) (hgi : IntAt m₀ bg 0 1)
     (hs : SOK L A P m₀ "usercanonproc" b) (hp : PtrAt m₀ b 0 (.addr 0)) (hK : ∀ b, K b → b < m₀.next)
     (p : Nat → SrcPos) (hI : I (.stmt (fp0.L626 p) k A stk M, log))
-    (h : ∀ cs M', Fr L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
+    (h : ∀ cs M', FrB heap L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
       I (.stmt .null k A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
     Reach (openLTS L E) I W Q (.stmt (fp0.L626 p) k A stk M, log) := by
   unfold fp0.L626 at hI ⊢
@@ -230,11 +230,11 @@ theorem reach_626 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (h
     (ov_cond (cv_nullNe (pv_staticPtr hF hu hs hp rfl (by rw [hT]; rfl) (.inr rfl)) (pv_NULL rfl rfl)))).trans rfl
 
 /-- `OPTCALL(userlevelproc)` (nauty.c:700): `userlevelproc` holds `NULL`, so the call is skipped. -/
-theorem reach_700 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : Fr L m₀ A S M)
+theorem reach_700 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : FrB heap L m₀ A S M)
     {P : Ast.Program} (hu : L.units[A.unit]? = some P) {b : BlockId} (hs : SOK L A P m₀ "userlevelproc" b)
     (hp : PtrAt m₀ b 0 (.addr 0)) (hK : ∀ b, K b → b < m₀.next) (p : Nat → SrcPos)
     (hI : I (.stmt (fp0.L700_2 p) k A stk M, log))
-    (h : ∀ cs M', Fr L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
+    (h : ∀ cs M', FrB heap L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
       I (.stmt .null k A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
     Reach (openLTS L E) I W Q (.stmt (fp0.L700_2 p) k A stk M, log) := by
   unfold fp0.L700_2 at hI ⊢
@@ -242,11 +242,11 @@ theorem reach_700 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (h
   exact cv_nullNe (pv_staticPtr hF hu hs hp rfl (by rw [hT]; rfl) (.inr rfl)) (pv_NULL rfl rfl)
 
 /-- `OPTCALL(usernodeproc)` (nauty.c:810): `usernodeproc` holds `NULL`, so the call is skipped. -/
-theorem reach_810 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : Fr L m₀ A S M)
+theorem reach_810 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : FrB heap L m₀ A S M)
     {P : Ast.Program} (hu : L.units[A.unit]? = some P) {b : BlockId} (hs : SOK L A P m₀ "usernodeproc" b)
     (hp : PtrAt m₀ b 0 (.addr 0)) (hK : ∀ b, K b → b < m₀.next) (p : Nat → SrcPos)
     (hI : I (.stmt (on0.L810_2 p) k A stk M, log))
-    (h : ∀ cs M', Fr L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
+    (h : ∀ cs M', FrB heap L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
       I (.stmt .null k A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
     Reach (openLTS L E) I W Q (.stmt (on0.L810_2 p) k A stk M, log) := by
   unfold on0.L810_2 at hI ⊢
@@ -254,11 +254,11 @@ theorem reach_810 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (h
   exact cv_nullNe (pv_staticPtr hF hu hs hp rfl (by rw [hT]; rfl) (.inr rfl)) (pv_NULL rfl rfl)
 
 /-- `OPTCALL(userautomproc)` (nauty.c:990): `userautomproc` holds `NULL`, so the call is skipped. -/
-theorem reach_990 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : Fr L m₀ A S M)
+theorem reach_990 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : FrB heap L m₀ A S M)
     {P : Ast.Program} (hu : L.units[A.unit]? = some P) {b : BlockId} (hs : SOK L A P m₀ "userautomproc" b)
     (hp : PtrAt m₀ b 0 (.addr 0)) (hK : ∀ b, K b → b < m₀.next) (p : Nat → SrcPos)
     (hI : I (.stmt (pn.L990_2 p) k A stk M, log))
-    (h : ∀ cs M', Fr L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
+    (h : ∀ cs M', FrB heap L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
       I (.stmt .null k A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
     Reach (openLTS L E) I W Q (.stmt (pn.L990_2 p) k A stk M, log) := by
   unfold pn.L990_2 at hI ⊢
@@ -266,11 +266,11 @@ theorem reach_990 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (h
   exact cv_nullNe (pv_staticPtr hF hu hs hp rfl (by rw [hT]; rfl) (.inr rfl)) (pv_NULL rfl rfl)
 
 /-- `OPTCALL(userautomproc)` (nauty.c:1009): `userautomproc` holds `NULL`, so the call is skipped. -/
-theorem reach_1009 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : Fr L m₀ A S M)
+theorem reach_1009 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : FrB heap L m₀ A S M)
     {P : Ast.Program} (hu : L.units[A.unit]? = some P) {b : BlockId} (hs : SOK L A P m₀ "userautomproc" b)
     (hp : PtrAt m₀ b 0 (.addr 0)) (hK : ∀ b, K b → b < m₀.next) (p : Nat → SrcPos)
     (hI : I (.stmt (pn.L1009_2 p) k A stk M, log))
-    (h : ∀ cs M', Fr L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
+    (h : ∀ cs M', FrB heap L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
       I (.stmt .null k A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
     Reach (openLTS L E) I W Q (.stmt (pn.L1009_2 p) k A stk M, log) := by
   unfold pn.L1009_2 at hI ⊢
@@ -279,11 +279,11 @@ theorem reach_1009 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (
 
 /-- `if (getcanon && usercanonproc != NULL)` (nauty.c:1025): `getcanon` is 1
 and `usercanonproc` holds `NULL`, so the branch is skipped. -/
-theorem reach_1025 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : Fr L m₀ A S M)
+theorem reach_1025 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : FrB heap L m₀ A S M)
     {P : Ast.Program} (hu : L.units[A.unit]? = some P) {bg b : BlockId} (hg : SOK L A P m₀ "getcanon" bg) (hgi : IntAt m₀ bg 0 1)
     (hs : SOK L A P m₀ "usercanonproc" b) (hp : PtrAt m₀ b 0 (.addr 0)) (hK : ∀ b, K b → b < m₀.next)
     (p : Nat → SrcPos) (hI : I (.stmt (pn.L1025 p) k A stk M, log))
-    (h : ∀ cs M', Fr L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
+    (h : ∀ cs M', FrB heap L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
       I (.stmt .null k A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
     Reach (openLTS L E) I W Q (.stmt (pn.L1025 p) k A stk M, log) := by
   unfold pn.L1025 at hI ⊢
@@ -293,11 +293,11 @@ theorem reach_1025 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (
 
 /-- `if (g == NULL) g = g_arg;` (nauty.c:463): `g` holds `NULL`
 (453 stored it), so the assignment runs. -/
-theorem reach_463 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : Fr L m₀ A S M)
+theorem reach_463 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : FrB heap L m₀ A S M)
     {P : Ast.Program} (hu : L.units[A.unit]? = some P) {b : BlockId} (hs : SOK L A P m₀ "g" b)
     (hp : PtrAt m₀ b 0 (.addr 0)) (hK : ∀ b, K b → b < m₀.next) (p : Nat → SrcPos)
     (hI : I (.stmt (nau.L463_2 p) k A stk M, log))
-    (h : ∀ cs M', Fr L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
+    (h : ∀ cs M', FrB heap L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
       I (.stmt (nau.L463 p) k A stk M', log) → Reach (openLTS L E) I W Q (.stmt (nau.L463 p) k A stk M', log)) :
     Reach (openLTS L E) I W Q (.stmt (nau.L463_2 p) k A stk M, log) := by
   unfold nau.L463_2 at hI ⊢
@@ -306,11 +306,11 @@ theorem reach_463 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (h
 
 /-- `if (canong == NULL) canong = canong_arg;` (nauty.c:464): `canong` holds `NULL`
 (453 stored it), so the assignment runs. -/
-theorem reach_464 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : Fr L m₀ A S M)
+theorem reach_464 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : FrB heap L m₀ A S M)
     {P : Ast.Program} (hu : L.units[A.unit]? = some P) {b : BlockId} (hs : SOK L A P m₀ "canong" b)
     (hp : PtrAt m₀ b 0 (.addr 0)) (hK : ∀ b, K b → b < m₀.next) (p : Nat → SrcPos)
     (hI : I (.stmt (nau.L464_2 p) k A stk M, log))
-    (h : ∀ cs M', Fr L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
+    (h : ∀ cs M', FrB heap L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
       I (.stmt (nau.L464 p) k A stk M', log) → Reach (openLTS L E) I W Q (.stmt (nau.L464 p) k A stk M', log)) :
     Reach (openLTS L E) I W Q (.stmt (nau.L464_2 p) k A stk M, log) := by
   unfold nau.L464_2 at hI ⊢
@@ -318,11 +318,11 @@ theorem reach_464 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (h
   exact cv_nullEq (pv_staticPtr hF hu hs hp rfl (by rw [hT]; rfl) (.inl rfl)) (pv_NULL rfl rfl)
 
 /-- `OPTCALL(dispatch.init)` (nauty.c:455): the field (offset 72) holds `NULL`. -/
-theorem reach_455 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : Fr L m₀ A S M)
+theorem reach_455 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : FrB heap L m₀ A S M)
     (hu : L.units[A.unit]? = some TrackerTheorems.NautyCanonIO.nauty) {b : BlockId}
     (hs : SOK L A TrackerTheorems.NautyCanonIO.nauty m₀ "dispatch" b) (hL : LiveObj m₀ b 88) (hp : PtrAt m₀ b 72 (.addr 0)) (hK : ∀ b, K b → b < m₀.next)
     (p : Nat → SrcPos) (hI : I (.stmt (nau.L455_2 p) k A stk M, log))
-    (h : ∀ cs M', Fr L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
+    (h : ∀ cs M', FrB heap L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
       I (.stmt .null k A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
     Reach (openLTS L E) I W Q (.stmt (nau.L455_2 p) k A stk M, log) := by
   unfold nau.L455_2 at hI ⊢
@@ -330,11 +330,11 @@ theorem reach_455 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (h
   exact cv_nullNe (pv_staticMember hF hs (by unfold Linked.comps; rw [hu]; rfl) (by unfold Linked.comps; rw [hu]; rfl) (by omega) hL hp rfl (by rw [hT]; rfl) (.inr rfl) (by simp only [volFree, namedObj, Linked.comps, hu]; rfl)) (pv_NULL rfl rfl)
 
 /-- `OPTCALL(dispatch.cleanup)` (nauty.c:530): the field (offset 80) holds `NULL`. -/
-theorem reach_530 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : Fr L m₀ A S M)
+theorem reach_530 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : FrB heap L m₀ A S M)
     (hu : L.units[A.unit]? = some TrackerTheorems.NautyCanonIO.nauty) {b : BlockId}
     (hs : SOK L A TrackerTheorems.NautyCanonIO.nauty m₀ "dispatch" b) (hL : LiveObj m₀ b 88) (hp : PtrAt m₀ b 80 (.addr 0)) (hK : ∀ b, K b → b < m₀.next)
     (p : Nat → SrcPos) (hI : I (.stmt (nau.L530_2 p) k A stk M, log))
-    (h : ∀ cs M', Fr L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
+    (h : ∀ cs M', FrB heap L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
       I (.stmt .null k A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
     Reach (openLTS L E) I W Q (.stmt (nau.L530_2 p) k A stk M, log) := by
   unfold nau.L530_2 at hI ⊢
@@ -343,12 +343,12 @@ theorem reach_530 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (h
 
 /-- `OPTCALL(dispatch.check)` (nauty.c:352): the field (offset 64) holds a
 function's block, alive, so the call runs. -/
-theorem reach_352 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : Fr L m₀ A S M)
+theorem reach_352 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : FrB heap L m₀ A S M)
     (hu : L.units[A.unit]? = some TrackerTheorems.NautyCanonIO.nauty) {b : BlockId}
     (hs : SOK L A TrackerTheorems.NautyCanonIO.nauty m₀ "dispatch" b) (hL : LiveObj m₀ b 88) {fb : BlockId} (hp : PtrAt m₀ b 64 (.blk fb 0 .whole)) (hfa : m₀.isAlive fb)
     (hfb : fb < m₀.next) (hK : ∀ b, K b → b < m₀.next)
     (p : Nat → SrcPos) (hI : I (.stmt (nau.L352_2 p) k A stk M, log))
-    (h : ∀ cs M', Fr L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
+    (h : ∀ cs M', FrB heap L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
       I (.stmt (nau.L352 p) k A stk M', log) → Reach (openLTS L E) I W Q (.stmt (nau.L352 p) k A stk M', log)) :
     Reach (openLTS L E) I W Q (.stmt (nau.L352_2 p) k A stk M, log) := by
   unfold nau.L352_2 at hI ⊢
@@ -357,12 +357,12 @@ theorem reach_352 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (h
 
 /-- `OPTCALL(dispatch.freedyn)` (nauty.c:526): the field (offset 56) holds a
 function's block, alive, so the call runs. -/
-theorem reach_526 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : Fr L m₀ A S M)
+theorem reach_526 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : FrB heap L m₀ A S M)
     (hu : L.units[A.unit]? = some TrackerTheorems.NautyCanonIO.nauty) {b : BlockId}
     (hs : SOK L A TrackerTheorems.NautyCanonIO.nauty m₀ "dispatch" b) (hL : LiveObj m₀ b 88) {fb : BlockId} (hp : PtrAt m₀ b 56 (.blk fb 0 .whole)) (hfa : m₀.isAlive fb)
     (hfb : fb < m₀.next) (hK : ∀ b, K b → b < m₀.next)
     (p : Nat → SrcPos) (hI : I (.stmt (nau.L526_2 p) k A stk M, log))
-    (h : ∀ cs M', Fr L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
+    (h : ∀ cs M', FrB heap L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
       I (.stmt (nau.L526 p) k A stk M', log) → Reach (openLTS L E) I W Q (.stmt (nau.L526 p) k A stk M', log)) :
     Reach (openLTS L E) I W Q (.stmt (nau.L526_2 p) k A stk M, log) := by
   unfold nau.L526_2 at hI ⊢
@@ -373,7 +373,7 @@ theorem reach_526 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (h
 dispatch.targetcell == NULL || dispatch.cheapautom == NULL)` (nauty.c:279-280):
 each field (offsets 24, 16, 48, 40) holds a live function's block, so the
 error branch is skipped. -/
-theorem reach_279 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : Fr L m₀ A S M)
+theorem reach_279 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : FrB heap L m₀ A S M)
     (hu : L.units[A.unit]? = some TrackerTheorems.NautyCanonIO.nauty) {b : BlockId}
     (hs : SOK L A TrackerTheorems.NautyCanonIO.nauty m₀ "dispatch" b) (hL : LiveObj m₀ b 88) {f₁ f₂ f₃ f₄ : BlockId}
     (hp₁ : PtrAt m₀ b 24 (.blk f₁ 0 .whole)) (ha₁ : m₀.isAlive f₁) (hb₁ : f₁ < m₀.next)
@@ -381,7 +381,7 @@ theorem reach_279 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (h
     (hp₃ : PtrAt m₀ b 48 (.blk f₃ 0 .whole)) (ha₃ : m₀.isAlive f₃) (hb₃ : f₃ < m₀.next)
     (hp₄ : PtrAt m₀ b 40 (.blk f₄ 0 .whole)) (ha₄ : m₀.isAlive f₄) (hb₄ : f₄ < m₀.next)
     (hK : ∀ b, K b → b < m₀.next) (p : Nat → SrcPos) (hI : I (.stmt (nau.L279 p) k A stk M, log))
-    (h : ∀ cs M', Fr L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
+    (h : ∀ cs M', FrB heap L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
       I (.stmt .null k A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
     Reach (openLTS L E) I W Q (.stmt (nau.L279 p) k A stk M, log) := by
   unfold nau.L279 at hI ⊢
@@ -394,13 +394,13 @@ theorem reach_279 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (h
 /-- `else if (dispatch.refine1 && m_arg == 1)` (nauty.c:276): `refine1`'s
 field (offset 32) holds a live function's block, so the test is `m_arg == 1`
 for the `int` parameter `m_arg` holding `mv`. -/
-theorem reach_276 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : Fr L m₀ A S M)
+theorem reach_276 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : FrB heap L m₀ A S M)
     (hu : L.units[A.unit]? = some TrackerTheorems.NautyCanonIO.nauty) {b : BlockId}
     (hs : SOK L A TrackerTheorems.NautyCanonIO.nauty m₀ "dispatch" b) (hL : LiveObj m₀ b 88) {f : BlockId} (hp : PtrAt m₀ b 32 (.blk f 0 .whole)) (hfa : m₀.isAlive f)
     (hfb : f < m₀.next) {sl : Slot} (hl : look S "m_arg" = some sl) (hlay : sl.lay = .int 4 true 4)
     {mv : Int} (hv : sl.v = .int mv) (hlo : LayOK L A nau.ty3 (.int 4 true 4))
     (hK : ∀ b, K b → b < m₀.next) (p : Nat → SrcPos) (hI : I (.stmt (nau.L276 p) k A stk M, log))
-    (h : ∀ cs M', Fr L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
+    (h : ∀ cs M', FrB heap L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
       I (.stmt (if mv = 1 then nau.L277 p else .null) k A stk M', log) →
       Reach (openLTS L E) I W Q (.stmt (if mv = 1 then nau.L277 p else .null) k A stk M', log)) :
     Reach (openLTS L E) I W Q (.stmt (nau.L276 p) k A stk M, log) := by
@@ -430,13 +430,13 @@ theorem reach_276 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (h
 128 bytes), whose `dispatch` member (offset 104) holds a live
 `dispatchvec`'s start (`&dispatch_graph`), so the error branch is skipped
 and the copy (272) runs. -/
-theorem reach_265 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : Fr L m₀ A S M)
+theorem reach_265 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : FrB heap L m₀ A S M)
     (hu : L.units[A.unit]? = some TrackerTheorems.NautyCanonIO.nauty) {sl : Slot} (hl : look S "options" = some sl)
     (hlo : LayOK L A nau.ty0 .ptr) {ob : BlockId} (hc : ptrCellAt M sl.b 0 8 = some (.blk ob 0 .whole))
     (hob : ob < m₀.next) (hL : LiveObj m₀ ob 128) {dg : BlockId} (hp : PtrAt m₀ ob 104 (.blk dg 0 .whole))
     (hda : m₀.isAlive dg) (hdb : dg < m₀.next)
     (hK : ∀ b, K b → b < m₀.next) (p : Nat → SrcPos) (hI : I (.stmt (nau.L265 p) k A stk M, log))
-    (h : ∀ cs M', Fr L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
+    (h : ∀ cs M', FrB heap L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
       I (.stmt (nau.L272 p) k A stk M', log) → Reach (openLTS L E) I W Q (.stmt (nau.L272 p) k A stk M', log)) :
     Reach (openLTS L E) I W Q (.stmt (nau.L265 p) k A stk M, log) := by
   have he := blocks_lt hF hob
@@ -465,7 +465,7 @@ and `getcanon`'s 1 (`options`, v13). The function runs in unit 0
 (`hA`). -/
 
 section
-variable {L : Linked} {E : EnvSpec} {I W Q : State × List Event → Prop} {K : BlockId → Prop} {log : List Event}
+variable {L : Linked} {heap : Bool} {E : EnvSpec} {I W Q : State × List Event → Prop} {K : BlockId → Prop} {log : List Event}
   {m₀ : Mem} {A : Act} {S : List Scope} {M : Mem} {k : Cont} {stk : List Frame}
   {NS : NautyLink L} {H : Heap} {inf n : Nat} {ctx : Hex.GraphIso.Nauty.Ctx n} {st : Hex.GraphIso.Nauty.Search n}
 
@@ -514,73 +514,73 @@ theorem sok_usercanonproc {m : Mem} (hst : NautyState NS m H inf ctx st) (hm : M
     (let ⟨blk, h, _⟩ := ptrCellAt_some hst.options.2.2.2.2.2.2.2.2.2.2.1; ⟨blk, h⟩)
 
 /-- `reach_619` from the search state at `m₀`. -/
-theorem reach_619_of_state (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : Fr L m₀ A S M)
+theorem reach_619_of_state (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : FrB heap L m₀ A S M)
     (hst : NautyState NS m₀ H inf ctx st) (hm : Mem.Fresh m₀) (hA : A.unit = uNauty)
     (hK : ∀ b, K b → b < m₀.next) (p : Nat → SrcPos) (hI : I (.stmt (fp0.L619_2 p) k A stk M, log))
-    (h : ∀ cs M', Fr L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
+    (h : ∀ cs M', FrB heap L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
       I (.stmt .null k A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
     Reach (openLTS L E) I W Q (.stmt (fp0.L619_2 p) k A stk M, log) :=
   reach_619 hIK hT hF (units_of_state NS hA) (sok_usernodeproc hst hm hA) hst.options.2.2.2.2.2.2.2.1 hK p hI h
 
 /-- `reach_625` from the search state at `m₀`. -/
-theorem reach_625_of_state (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : Fr L m₀ A S M)
+theorem reach_625_of_state (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : FrB heap L m₀ A S M)
     (hst : NautyState NS m₀ H inf ctx st) (hm : Mem.Fresh m₀) (hA : A.unit = uNauty)
     (hK : ∀ b, K b → b < m₀.next) (p : Nat → SrcPos) (hI : I (.stmt (fp0.L625_2 p) k A stk M, log))
-    (h : ∀ cs M', Fr L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
+    (h : ∀ cs M', FrB heap L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
       I (.stmt .null k A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
     Reach (openLTS L E) I W Q (.stmt (fp0.L625_2 p) k A stk M, log) :=
   reach_625 hIK hT hF (units_of_state NS hA) (sok_userlevelproc hst hm hA) hst.options.2.2.2.2.2.2.2.2.2.1 hK p hI h
 
 /-- `reach_626` from the search state at `m₀`. -/
-theorem reach_626_of_state (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : Fr L m₀ A S M)
+theorem reach_626_of_state (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : FrB heap L m₀ A S M)
     (hst : NautyState NS m₀ H inf ctx st) (hm : Mem.Fresh m₀) (hA : A.unit = uNauty)
     (hK : ∀ b, K b → b < m₀.next) (p : Nat → SrcPos) (hI : I (.stmt (fp0.L626 p) k A stk M, log))
-    (h : ∀ cs M', Fr L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
+    (h : ∀ cs M', FrB heap L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
       I (.stmt .null k A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
     Reach (openLTS L E) I W Q (.stmt (fp0.L626 p) k A stk M, log) :=
   reach_626 hIK hT hF (units_of_state NS hA) (sok_getcanon hst hm hA) hst.options.1 (sok_usercanonproc hst hm hA) hst.options.2.2.2.2.2.2.2.2.2.2.1 hK p hI h
 
 /-- `reach_700` from the search state at `m₀`. -/
-theorem reach_700_of_state (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : Fr L m₀ A S M)
+theorem reach_700_of_state (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : FrB heap L m₀ A S M)
     (hst : NautyState NS m₀ H inf ctx st) (hm : Mem.Fresh m₀) (hA : A.unit = uNauty)
     (hK : ∀ b, K b → b < m₀.next) (p : Nat → SrcPos) (hI : I (.stmt (fp0.L700_2 p) k A stk M, log))
-    (h : ∀ cs M', Fr L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
+    (h : ∀ cs M', FrB heap L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
       I (.stmt .null k A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
     Reach (openLTS L E) I W Q (.stmt (fp0.L700_2 p) k A stk M, log) :=
   reach_700 hIK hT hF (units_of_state NS hA) (sok_userlevelproc hst hm hA) hst.options.2.2.2.2.2.2.2.2.2.1 hK p hI h
 
 /-- `reach_810` from the search state at `m₀`. -/
-theorem reach_810_of_state (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : Fr L m₀ A S M)
+theorem reach_810_of_state (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : FrB heap L m₀ A S M)
     (hst : NautyState NS m₀ H inf ctx st) (hm : Mem.Fresh m₀) (hA : A.unit = uNauty)
     (hK : ∀ b, K b → b < m₀.next) (p : Nat → SrcPos) (hI : I (.stmt (on0.L810_2 p) k A stk M, log))
-    (h : ∀ cs M', Fr L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
+    (h : ∀ cs M', FrB heap L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
       I (.stmt .null k A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
     Reach (openLTS L E) I W Q (.stmt (on0.L810_2 p) k A stk M, log) :=
   reach_810 hIK hT hF (units_of_state NS hA) (sok_usernodeproc hst hm hA) hst.options.2.2.2.2.2.2.2.1 hK p hI h
 
 /-- `reach_990` from the search state at `m₀`. -/
-theorem reach_990_of_state (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : Fr L m₀ A S M)
+theorem reach_990_of_state (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : FrB heap L m₀ A S M)
     (hst : NautyState NS m₀ H inf ctx st) (hm : Mem.Fresh m₀) (hA : A.unit = uNauty)
     (hK : ∀ b, K b → b < m₀.next) (p : Nat → SrcPos) (hI : I (.stmt (pn.L990_2 p) k A stk M, log))
-    (h : ∀ cs M', Fr L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
+    (h : ∀ cs M', FrB heap L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
       I (.stmt .null k A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
     Reach (openLTS L E) I W Q (.stmt (pn.L990_2 p) k A stk M, log) :=
   reach_990 hIK hT hF (units_of_state NS hA) (sok_userautomproc hst hm hA) hst.options.2.2.2.2.2.2.2.2.1 hK p hI h
 
 /-- `reach_1009` from the search state at `m₀`. -/
-theorem reach_1009_of_state (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : Fr L m₀ A S M)
+theorem reach_1009_of_state (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : FrB heap L m₀ A S M)
     (hst : NautyState NS m₀ H inf ctx st) (hm : Mem.Fresh m₀) (hA : A.unit = uNauty)
     (hK : ∀ b, K b → b < m₀.next) (p : Nat → SrcPos) (hI : I (.stmt (pn.L1009_2 p) k A stk M, log))
-    (h : ∀ cs M', Fr L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
+    (h : ∀ cs M', FrB heap L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
       I (.stmt .null k A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
     Reach (openLTS L E) I W Q (.stmt (pn.L1009_2 p) k A stk M, log) :=
   reach_1009 hIK hT hF (units_of_state NS hA) (sok_userautomproc hst hm hA) hst.options.2.2.2.2.2.2.2.2.1 hK p hI h
 
 /-- `reach_1025` from the search state at `m₀`. -/
-theorem reach_1025_of_state (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : Fr L m₀ A S M)
+theorem reach_1025_of_state (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : FrB heap L m₀ A S M)
     (hst : NautyState NS m₀ H inf ctx st) (hm : Mem.Fresh m₀) (hA : A.unit = uNauty)
     (hK : ∀ b, K b → b < m₀.next) (p : Nat → SrcPos) (hI : I (.stmt (pn.L1025 p) k A stk M, log))
-    (h : ∀ cs M', Fr L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
+    (h : ∀ cs M', FrB heap L (addCons m₀ cs) A S M' → (∀ b, K b → b < (addCons m₀ cs).next) →
       I (.stmt .null k A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
     Reach (openLTS L E) I W Q (.stmt (pn.L1025 p) k A stk M, log) :=
   reach_1025 hIK hT hF (units_of_state NS hA) (sok_getcanon hst hm hA) hst.options.1 (sok_usercanonproc hst hm hA) hst.options.2.2.2.2.2.2.2.2.2.2.1 hK p hI h
