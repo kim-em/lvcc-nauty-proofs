@@ -215,12 +215,12 @@ section
 variable {L : Linked} {E : EnvSpec} {I W Q : State × List Event → Prop} {K : BlockId → Prop} {log : List Event}
   {m₀ : Mem} {A : Act} {S : List Scope} {M : Mem} {k : Cont} {stk : List Frame}
 
-theorem blocks_lt (hF : Fr L m₀ A S M) {b : BlockId} (hb : b < m₀.next) : M.blocks b = m₀.blocks b :=
+theorem blocks_lt {heap : Bool} (hF : FrB heap L m₀ A S M) {b : BlockId} (hb : b < m₀.next) : M.blocks b = m₀.blocks b :=
   hF.base.chain.blocks_lt hb
 
 /-- **A static `int` of the unit, as an rvalue**, from its value in the
 frame's entry memory. -/
-theorem pv_static (hT : L.target = Target.x86_64_linux) (hF : Fr L m₀ A S M) {s : String} {b : BlockId}
+theorem pv_static (hT : L.target = Target.x86_64_linux) {heap : Bool} (hF : FrB heap L m₀ A S M) {s : String} {b : BlockId}
     {P : Ast.Program} {v : Int} (hres : L.resolve A.unit s = some b) (hu : L.units[A.unit]? = some P)
     (hvol : (P.globals.toList.find? (·.symbol == s)).any (·.type.quals.volatile) = false)
     (hb : b < m₀.next) {blk : Block} (hblk : m₀.blocks b = some blk) (hk : blk.kind = .object true)
@@ -295,7 +295,7 @@ section
 variable {L : Linked} {E : EnvSpec} {I W Q : State × List Event → Prop} {K : BlockId → Prop} {log : List Event}
   {m₀ : Mem} {A : Act} {S : List Scope} {M : Mem} {k : Cont} {stk : List Frame}
 
-theorem pv_sok (hT : L.target = Target.x86_64_linux) (hF : Fr L m₀ A S M) {s : String} {b : BlockId}
+theorem pv_sok (hT : L.target = Target.x86_64_linux) {heap : Bool} (hF : FrB heap L m₀ A S M) {s : String} {b : BlockId}
     {P : Ast.Program} {v : Int} (hu : L.units[A.unit]? = some P) (hs : SOK L A P m₀ s b) (hi : IntAt m₀ b 0 v)
     {t : QualType} {nm : Option String} (ht : t = .mk (.int .int) {} nm) {l l' : SrcPos} {f₁ f₂ : Bool}
     {rp : List ConvKind} {cat : ValueCat} :
