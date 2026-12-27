@@ -27,6 +27,7 @@ import LvccNautyProofs.C.CallPre
 import LvccNautyProofs.C.TargetcellBody
 import LvccNautyProofs.C.MaketargetcellBody
 import LvccNautyProofs.C.FreedynBody
+import LvccNautyProofs.C.HeapEntry
 import LvccNautyProofs.C.DynAlloc
 import LvccNautyProofs.C.SpecJ
 import LvccNautyProofs.C.NextVcg
