@@ -44,12 +44,7 @@ def PutbyteSpec (so : Nat) : Prop :=
       VCG.PutcharSRes so (putArg b) rv ops ∧ r = .int (if rv.toInt = -1 then 0 else 1) ∧ ChangesOnly m M [])
 
 /-- A call that changes nothing: the memory itself is a call's frame. -/
-theorem changesOnly_self {m : Mem} (hf : Mem.Fresh m) : ChangesOnly m m [] := by
-  refine ⟨[], ⟨Nat.le_refl _, fun _ _ _ => rfl, (fun _ h => nomatch h), ?_, ?_, hf, Nat.le_refl _, Nat.le_refl _,
-    fun _ _ h => h, rfl, ?_⟩⟩
-  · intro b blk hb h; rw [hf b hb] at h; cases h
-  · intro b blk hb h; rw [hf b hb] at h; cases h
-  · simp only [callRest]
+theorem changesOnly_self {m : Mem} (hf : Mem.Fresh m) : ChangesOnly m m [] := ChangesOnly.refl hf []
 
 /-- **`PutbyteSpec`'s conditions are satisfiable** (nonvacuity witness): its
 precondition holds of `putbyte(65)`, and its postcondition of the successful
