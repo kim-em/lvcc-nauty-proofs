@@ -50,7 +50,7 @@ namespace LvccNautyProofs.C.Refine206
 open VerifiedCC VerifiedCC.C VerifiedCC.Logic VerifiedCC.Logic.VCG LeanCFrontend LeanCFrontend.Ast
   TrackerTheorems.Run LvccNautyProofs LvccNautyProofs.Spec Hex.GraphIso.Nauty LvccNautyProofs.C.Refine206B1
 
-open VerifiedCC.Logic.VCG.Examples.CallEx (cond206 nextD actA negOne nextFty tPS tPCS tI KPost Inv206 P206 IntSlot fix206Next look_upd_ne)
+open VerifiedCC.Logic.VCG.Examples.CallEx (cond206 nextD actA negOne nextFty tPS tPCS tI KPost Inv206 P206 IntSlot fix206Next)
 
 /-- `hint`, read. -/
 noncomputable abbrev hintE (p : Nat → SrcPos) : Ast.Expr :=
@@ -299,7 +299,7 @@ theorem reach_206 (hAu : A.unit = uNaugraph)
   have hkeep : ∀ b, b < m₀'.next → (storeMem m₀ sl.b 4 h).blocks b = m₀.blocks b := fun b hb =>
     storeMem_blocks_ne (Nat.ne_of_lt (Nat.lt_of_lt_of_le hb hge))
   have hB1 := pv_b1 hT hF₁ (by rw [hAu]; exact NL.units _ _ rfl) hl₁ hlay (by simp [hw])
-    ((look_upd_ne (by decide)).trans hla) hlaya hva (setAt_of_blocks (hkeep ba hba) ⟨ws, hW, hR⟩)
+    ((VerifiedCC.Logic.VCG.Examples.CallEx.look_upd_ne (by decide)).trans hla) hlaya hva (setAt_of_blocks (hkeep ba hba) ⟨ws, hW, hR⟩)
     (by rw [storeMem_next]; exact Nat.lt_of_lt_of_le hba hle) hh
     (by rw [hAu]; exact NL.resolves _ _ _ rfl (.inl (by decide +kernel)))
     (bitTab_of_blocks (hkeep _ (hcl _ hbb)) hBT) (by rw [storeMem_next]; exact Nat.lt_of_lt_of_le (hcl _ hbb) hle) p
