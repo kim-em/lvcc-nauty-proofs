@@ -260,16 +260,17 @@ macro "tc_best" : tactic => `(tactic| (
         · exact hal _ _ _ hLp
         all_goals simp [Passable, Val.Indet, iv]
     case cpre =>
-      have hbs : ∀ b ∈ constBlocks S, M_2.blocks b = m.blocks b := fun b hb => hbl b (hAT.2 b hb)
-      have hAT2 := allTables_of_blocks hbs hnx hAT
+      have hbs : ∀ b ∈ constBlocks S, M_2.blocks b = m.blocks b := fun b hb => hbl b (hAT.2.1 b hb)
+      have hAT2 := allTables_of_blocks hfr hbl hnx hAT
       have hdb : ∀ x ∈ dynBlocks S n d, M_2.blocks x = m.blocks x := fun x hx => hbl x (hDynLt x hx)
       exact ⟨hAT2, ⟨hAT2, ⟨⟨_, rfl, .inl rfl⟩, ⟨_, rfl, .inl rfl⟩, ⟨_, rfl, .inl rfl⟩, rfl, rfl, rfl, rfl, trivial⟩,
         by unfold nMax; exact hn, rowsAt_of_blocks (hbl _ hbg) hRows, natsAt_of_blocks (hbl _ hblb) hLab,
         ⟨cp, cellsAt_of_blocks (hbl _ hbpt) hpC, hpa⟩, hlev, hinf, hPerm, hPC⟩,
-        dynsAt_of_blocks hch hdb hDA, hDR, writes_of_blocks hdb hWr⟩
+        dynsAt_of_blocks hch hdb hDA, hDR, writes_of_blocks hdb hWr,
+        fun b hb => Nat.lt_of_lt_of_le (hDynLt b hb) hnx⟩
     case cnext =>
       intro z log' Mc cs hpo hC hF' hI'
-      obtain ⟨⟨evs, hlog, hq⟩, d', hD', hN', hW', hFr', hr, hCOc⟩ := hpo
+      obtain ⟨⟨evs, hlog, hq⟩, d', hD', hN', hW', hFr', hr, -⟩ := hpo
       obtain ⟨m₁, -, -, hKO, hF₂⟩ := hF_1.overwrite_keepOn hC (fun s hs hm => by
         obtain ⟨c', k', hck, h1, -⟩ := hF_1.base.live s hs
         have h2 : m.next ≤ c' := (hF_1.base.chain.bounds c' k' hck).1
@@ -282,8 +283,7 @@ macro "tc_best" : tactic => `(tactic| (
         (ChangesOnly.refl hfr (dynBlocks S n d ++ [])) h
       have ktr := VerifiedCC.Logic.KeepsOn.trans (keepsOn_of_callFrame hc0) hKO
       have hCO := sco_keepsH (LvccNautyProofs.C.CallFrameSteps.sco_mono (bs' := dynBlocks S n d ++ [])
-        ⟨_, callFrame_of_keepsOn ktr (hF₂.base.chain.choice.2.symm.trans
-          ((Exists.choose_spec hCOc).ambRep_eq.trans hF_1.base.chain.choice.2))⟩ fun b hb => (List.mem_append.1 hb).elim id id) hKH
+        ⟨_, callFrame_of_keepsOn ktr⟩ fun b hb => (List.mem_append.1 hb).elim id id) hKH
       have hb1 : m.next ≤ M'.next ∧ M'.next + 1 ≤ M_2.next := hF_1.base.chain.bounds M'.next 1 (by simp [bounds])
       have hb2 : m.next ≤ m.next ∧ m.next + 9 ≤ M_2.next := hF_1.base.chain.bounds m.next 9 (by simp [bounds])
       have hks : ∀ x ∈ dynBlocks S n d', x ∉ Cont.scopes (Cont.seq [] (Cont.endBlock (List.range' M'.next 1)
@@ -304,10 +304,10 @@ macro "tc_best" : tactic => `(tactic| (
 
 set_option maxHeartbeats 2000000 in
 /-- **`targetcell` meets `TargetcellSpec`** (tcLevel 100, `digraph` 0), on literal
-arguments, `bestcell`'s specification a hypothesis. The extra premises are
-staged for Spec v17 by name: the Pre conjuncts `hDynLt` (item 6) and the
-`FnBlock` of `bestcell` (item 1), `hnr` (item 9), and in `hFresh`, the callee's
-Post, `FreshDyns` (item 8). Its own Post carries `FreshDyns` too, for its callers. -/
+arguments, `bestcell`'s specification a hypothesis (`hFresh`). The scratch
+blocks below `next` (`hDynLt`, v17 item 7) and `FreshDyns` (item 8) are
+`ASpecD`'s; the extra premises are the Pre conjunct `FnBlock` of `bestcell`
+(item 1) and `hnr` (item 9). -/
 theorem targetcellASpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : State × List Event → Prop}
     (hI : IFits S I) (n inf : Nat) (ctx : Ctx n) (lab ptn : Array Nat) (level : Nat) (hint : Int)
     (bg bl bpt : BlockId) (d : Dyns)
@@ -316,19 +316,17 @@ theorem targetcellASpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : 
       (fun args m => AllTables S m ∧ ArgsAre m args [pb bg, pb bl, pb bpt, iv level, iv 100, iv (mw n), iv n] ∧
         n ≤ nMax ∧ RowsAt m n bg 0 ctx.g ∧ NatsAt m bl 0 lab ∧ PtnAt m inf bpt 0 ptn ∧ level < inf ∧ inf ≤ n + 2 ∧
         IsPerm n lab ∧ PtnClosed n ptn level)
-      (fun d' _ m r M => FreshDyns n d d' m.next ∧
-        (r = iv (bestcell ctx lab ptn level) ∧ ChangesOnly m M (dynBlocks S n d ++ [])))) :
+      (fun d' _ m r M => r = iv (bestcell ctx lab ptn level) ∧ ChangesOnly m M (dynBlocks S n d ++ []))) :
     ASpecD S E I W uNaugraph (fd uNaugraph "targetcell") (fb uNaugraph "targetcell") n d
       (fun args m => args = [pb bg, pb bl, pb bpt, iv level, iv 100, iv 0, iv hint, iv (mw n), iv n] ∧
-        (∀ b ∈ dynBlocks S n d, b < m.next) ∧ FnBlock m (S.blk uNaugraph "bestcell") uNaugraph "bestcell" ∧
+        FnBlock m (S.blk uNaugraph "bestcell") uNaugraph "bestcell" ∧
         AllTables S m ∧ ArgsAre m args [pb bg, pb bl, pb bpt, iv level, iv 100, iv 0, iv hint, iv (mw n), iv n] ∧ n ≤ nMax ∧
         RowsAt m n bg 0 ctx.g ∧ NatsAt m bl 0 lab ∧ PtnAt m inf bpt 0 ptn ∧ level < inf ∧ inf ≤ n + 2 ∧ -1 ≤ hint ∧ hint < n ∧
         IsPerm n lab ∧ PtnClosed n ptn level ∧ (∃ i, i < n ∧ ptn[i]! > level))
-      (fun d' _ m r M => FreshDyns n d d' m.next ∧
-        (r = iv (targetcell ctx lab ptn level 100 hint) ∧ ChangesOnly m M (dynBlocks S n d ++ []))) := by
+      (fun d' _ m r M => r = iv (targetcell ctx lab ptn level 100 hint) ∧ ChangesOnly m M (dynBlocks S n d ++ [])) := by
   obtain ⟨Kp, hIK, hKc, -⟩ := hI
-  rintro log Q m stk args hstk hIe hok ⟨hAT, ⟨rfl, hDynLt, hfnB, -, -, hn, hRows, hLab, ⟨cp, hpC, hpa⟩, hlev, hinf, hh1, hh2, hPerm, hPC, hex⟩,
-    hDA, hDR, hWr⟩ hk
+  rintro log Q m stk args hstk hIe hok ⟨hAT, ⟨rfl, hfnB, -, -, hn, hRows, hLab, ⟨cp, hpC, hpa⟩, hlev, hinf, hh1, hh2, hPerm, hPC, hex⟩,
+    hDA, hDR, hWr, hDynLt⟩ hk
   have hfr : Mem.Fresh m := hok.fresh
   unfold nMax at hn
   unfold VerifiedCC.Logic.VCG.entryState at hIe ⊢
@@ -351,7 +349,7 @@ theorem targetcellASpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : 
   obtain ⟨p, hp⟩ := tcB.eq
   rw [hp] at hI' ⊢
   have hT : L.target = .x86_64_linux := S.target
-  have hK : ∀ b, Kp b → b < m.next := fun b hb => hAT.2 b (hKc b hb)
+  have hK : ∀ b, Kp b → b < m.next := fun b hb => hAT.2.1 b (hKc b hb)
   have hlt : ∀ {c blk}, m.blocks c = some blk → c < m.next := fun h =>
     Nat.lt_of_not_le fun h' => by rw [hfr _ h'] at h; cases h
   obtain ⟨blkp, hbkp, -⟩ := hpC.1

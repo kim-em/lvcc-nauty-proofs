@@ -163,11 +163,6 @@ def RowsBelow (m : Mem) (n : Nat) (b : BlockId) (sr : Nat) (g : Array (VSet n)) 
 section
 variable {L : Linked} (S : NautyLink L)
 
-/-- An 8-byte pointer cell holding `NULL`: either stored as a pointer value,
-or zero bytes from a static initialiser. -/
-def NullAt (m : Mem) (b : BlockId) (off : Nat) : Prop :=
-  PtrAt m b off (.addr 0) ∨ CellsAt m b off 8 false [0]
-
 /-- A `next` field: the start of `c`'s node, or `NULL`. -/
 def NextAt (m : Mem) (b : BlockId) (off : Nat) : Option BlockId → Prop
   | some c => PtrToAt m b off c 0
@@ -259,6 +254,19 @@ def staticBlocks {L : Linked} (S : NautyLink L) : List BlockId :=
   (["workperm", "workperm_sz"].map (S.blk 1)) ++
   (["workset", "workset_sz", "workperm", "workperm_sz", "bucket", "bucket_sz", "dnwork", "dnwork_sz"].map (S.blk 2))
 
+/-- The blocks no call into nauty writes: each unit's tables,
+`nauty_kill_request`, and glibc's `stdout` object (read at nauty.c:393; its
+bytes are `I`'s state part, v6b). v17: moved here from `Specs.lean`. -/
+def constBlocks {L : Linked} (S : NautyLink L) : List BlockId :=
+  ((List.range 3).flatMap fun u => ["bit", "leftbit", "bytecount"].map (S.blk u)) ++
+    [S.blk uNauty "nauty_kill_request", S.blk uNauty "stdout"]
+
+/-- **The blocks `StartStatics` reads** (v17, moved here from
+`Top/StartFrame.lean` for items 3 and 15): the statics, the constant blocks
+(`nauty_kill_request` among them) and `dispatch_graph`. -/
+def keptBlocks {L : Linked} (S : NautyLink L) : List BlockId :=
+  staticBlocks S ++ constBlocks S ++ [S.blk uNaugraph "dispatch_graph"]
+
 /-- **The search state** (module documentation). `S` is the link, `inf` the
 `ptn` bound. Every static is read from unit 0's resolution. -/
 structure NautyState {L : Linked} (S : NautyLink L) (m : Mem) (H : Heap) (inf : Nat) {n : Nat}
@@ -290,7 +298,8 @@ structure NautyState {L : Linked} (S : NautyLink L) (m : Mem) (H : Heap) (inf : 
   store : PtrToAt m (S.blk 0 "workspace") 0 H.work 0 ∧
     PtrToAt m (S.blk 0 "worktop") 0 H.work (8 * 2 * TrackerTheorems.Graphs.words n * st.wsCap) ∧
     PtrToAt m (S.blk 0 "fmptr") 0 H.work (8 * 2 * TrackerTheorems.Graphs.words n * st.autos.size) ∧
-    st.wsCap = 500 ∧ st.autos.size ≤ st.wsCap ∧ StoreAt m n H.work st.autos
+    st.wsCap = 500 ∧ st.autos.size ≤ st.wsCap ∧ StoreAt m n H.work st.autos ∧
+    LiveAt m H.work (8 * 2 * TrackerTheorems.Graphs.words n * st.wsCap) 8
   samerows : IntAt m (S.blk 0 "samerows") 0 st.samerows
   comp_canon : IntAt m (S.blk 0 "comp_canon") 0 st.compCanon
   eqlev_first : IntAt m (S.blk 0 "eqlev_first") 0 st.eqlevFirst
@@ -349,5 +358,26 @@ structure NautyState {L : Linked} (S : NautyLink L) (m : Mem) (H : Heap) (inf : 
   writable : ∀ b ∈ staticBlocks S ++ heapBlocks H, ∀ blk, m.blocks b = some blk →
     blk.kind = .object true ∧ VerifiedCC.Logic.blockConstFree blk = true ∧
       VerifiedCC.Logic.blockVolFree blk = true
+  /-- v17 item 15: the kept blocks and the ghost heap are blocks of the
+  memory (below its `next`), so a return's frame keeps `PtrTo` of each (a
+  normalised `.amb` pointer's block is one of the call memory's). At entry
+  from `DensenautySpec`'s `keptLt` (item 3) and `Mem.Fresh` of the heap
+  blocks; `next` only grows. -/
+  lt : ∀ b ∈ keptBlocks S ++ H.g :: heapBlocks H, b < m.next
+  /-- v17 item 19: `stats` is live for the whole `statsblk` (88 bytes,
+  aligned 8), so `stats->` at every offset is a cell of it (nauty.c:871,
+  886). At entry from `DensenautySpec`'s `LiveAt bst 88 8`. -/
+  statsLive : LiveAt m H.stats 88 8
+  /-- v17 item 14: every `.amb` pointer the state holds, in a static or a
+  ghost heap block's cell, has its upper block of the environment's heap and
+  alive (nauty's ambiguous pointers are `malloc`'s, and no `DYNFREE` runs
+  during the search: `DYNALLOC1` never frees, `n` and `m` fixed), and its
+  lower block exposed, and alive or of positive size (the lower block may be
+  any exposed block ending at `malloc`'s address, `IntToPtr.two`; the
+  coordinator's pre-approved fallback). -/
+  ambHeap : ∀ b ∈ staticBlocks S ++ heapBlocks H, ∀ off q, ptrCellAt m b off 8 = some q →
+    ∀ b₁ b₂ i h, q = .amb b₁ b₂ i h →
+      (∃ blk, m.blocks b₂ = some blk ∧ EnvHeapBlk blk ∧ blk.alive = true) ∧
+      ∃ blk, m.blocks b₁ = some blk ∧ blk.exposed = true ∧ (blk.alive = true ∨ 0 < blk.size)
 
 end LvccNautyProofs.Spec

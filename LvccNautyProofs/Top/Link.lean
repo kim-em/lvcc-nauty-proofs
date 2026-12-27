@@ -214,6 +214,65 @@ theorem resolve_external {name : String} (h : declLinkage p name = some .externa
 
 end
 
+/-! ## No defined function is `_Noreturn` (v17 item 9) -/
+
+/-- No declaration, in any of the six units, of the name of a function some
+unit defines, but nautil's `alloc_error`, is `_Noreturn` (checked by `decide`). -/
+def noretB : Bool :=
+  General.units.all fun P => P.functions.toList.all fun f => f.body.isNone || f.symbol == "alloc_error" ||
+    General.units.all fun Q => Q.functions.toList.all fun g => g.symbol != f.symbol || !g.noreturn
+
+theorem noretB_ok : noretB = true := by decide +kernel
+
+theorem mem_units_of {u : Nat} {p : Ast.Program} (h : unitProg u = some p) : p ∈ General.units := by
+  have := (unitProg_cases h).2
+  exact List.mem_of_getElem? this
+
+theorem declIn_mem {p : Ast.Program} {f : String} (hb : (declIn p f).body.isSome) :
+    declIn p f ∈ p.functions.toList ∧ (declIn p f).symbol = f := by
+  unfold declIn at hb ⊢
+  cases hf : p.functions.toList.find? (·.symbol == f) with
+  | none => rw [hf] at hb; exact absurd hb (by decide)
+  | some d =>
+    simp only [Option.get!_some]
+    exact ⟨List.mem_of_find?_eq_some hf, by simpa using List.find?_some hf⟩
+
+/-- **No defined function of a link of the six units is `_Noreturn`**
+(`NautyLink.noreturn`). -/
+theorem noreturn_of {L : Linked} (hU : L.units = General.units) {u : Nat} {p : Ast.Program} {f : String}
+    (hp : unitProg u = some p) (hb : (declIn p f).body.isSome) (hf : f ≠ "alloc_error") :
+    ¬ L.NoreturnFn (declIn p f) := by
+  obtain ⟨hm, hs⟩ := declIn_mem hb
+  have hall : ∀ P ∈ General.units, ∀ d ∈ P.functions.toList, d.body.isSome → d.symbol ≠ "alloc_error" →
+      ∀ Q ∈ General.units, ∀ g ∈ Q.functions.toList, g.symbol = d.symbol → g.noreturn = false := by
+    intro P hP d hd hdb hda Q hQ g hg hgs
+    have h := noretB_ok
+    simp only [noretB, List.all_eq_true, Bool.or_eq_true, Option.isNone_iff_eq_none, bne_iff_ne, ne_eq,
+      Bool.not_eq_true', beq_iff_eq] at h
+    rcases h P hP d hd with (h1 | h1) | h1
+    · rw [h1] at hdb; cases hdb
+    · exact absurd h1 hda
+    · rcases h1 Q hQ g hg with h2 | h2
+      · exact absurd hgs h2
+      · exact h2
+  have hP := mem_units_of hp
+  rintro (h | ⟨-, d, hd, hn⟩)
+  · rw [hall p hP _ hm hb (by rw [hs]; exact hf) p hP _ hm rfl] at h; cases h
+  · unfold Linked.funDecls Linked.unitsOf at hd
+    simp only [hU] at hd
+    obtain ⟨⟨v, Q⟩, hQ, hd⟩ := List.mem_flatMap.1 hd
+    obtain ⟨g, hg, rfl⟩ := List.mem_map.1 hd
+    obtain ⟨hg, hgs⟩ := List.mem_filter.1 hg
+    have hQm : Q ∈ General.units := by
+      obtain ⟨⟨Q', v'⟩, hz, he⟩ := List.mem_map.1 hQ
+      simp only [Prod.mk.injEq] at he
+      rw [← he.2]; exact List.fst_mem_of_mem_zipIdx hz
+    have hsym : g.symbol = (declIn p f).symbol := by
+      simp only [decide_eq_true_eq, symOf] at hgs
+      split at hgs <;> simp_all
+    rw [hall p hP _ hm hb (by rw [hs]; exact hf) Q hQm g hg hsym] at hn
+    cases hn
+
 /-! ## The link -/
 
 variable {os : List Compile.Opts} (hos : os.length = 6)
@@ -289,5 +348,7 @@ def nautyLink : NautyLink (TrackerTheorems.Common.linkOf General.units os) where
     show ((TrackerTheorems.Common.linkOf General.units os).resolve u₁ name).getD 0 =
       ((TrackerTheorems.Common.linkOf General.units os).resolve u₂ name).getD 0
     rw [resolve_external hP₁ e₁, resolve_external hP₂ e₂]
+  nunits := by rw [linkOf_units hos]; rfl
+  noreturn _ _ _ hp hb hf := noreturn_of (linkOf_units hos) hp hb hf
 
 end LvccNautyProofs.Top

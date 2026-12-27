@@ -226,7 +226,8 @@ def zeroList : List (Nat × String × Nat × Nat × Nat) :=
   (nautyDyns.map fun a => (0, a ++ "_sz", 0, 8, 8)) ++ [(0, "alloc_m", 0, 4, 4), (0, "tcnode0", 0, 16, 8)] ++
     (searchNames.map fun x => (0, x, 0, 4, 4)) ++
     [(1, "workperm_sz", 1, 8, 8), (2, "workperm_sz", 2, 8, 8), (2, "workset_sz", 2, 8, 8),
-      (2, "bucket_sz", 2, 8, 8), (2, "dnwork_sz", 2, 8, 8)]
+      (2, "bucket_sz", 2, 8, 8), (2, "dnwork_sz", 2, 8, 8), (1, "workperm", 1, 8, 8), (2, "workperm", 2, 8, 8),
+      (2, "workset", 2, 8, 8), (2, "bucket", 2, 8, 8)]
 
 omit hU hm in
 theorem zeroList_ok : zeroList.all (fun e => staticB e.1 e.2.1 e.2.2.1 e.2.2.2.1 e.2.2.2.2
@@ -253,6 +254,11 @@ theorem tab_sblk {u : Nat} {x : String} {n al : Nat} {bs : List AByte} (he : (u,
 theorem zero_ulong {u : Nat} {x : String} {ud : Nat} (he : (u, x, ud, 8, 8) ∈ zeroList) :
     ULongAt m (S.blk u x) 0 0 := by
   exact (zero_sblk S hU hm he).zeroCell (w := 8) (by decide) (Nat.dvd_refl _) (Nat.le_refl _) false
+
+/-- A zero pointer static: `NULL` (v17 item 20). -/
+theorem zero_null {u : Nat} {x : String} {ud : Nat} (he : (u, x, ud, 8, 8) ∈ zeroList) :
+    NullAt m (S.blk u x) 0 :=
+  .inr ((zero_sblk S hU hm he).zeroCell (w := 8) (by decide) (Nat.dvd_refl _) (Nat.le_refl _) false)
 
 /-- A zero `int` static. -/
 theorem zero_int {u : Nat} {x : String} {ud : Nat} (he : (u, x, ud, 4, 4) ∈ zeroList) :
@@ -320,14 +326,27 @@ theorem nautySz : ∀ a ∈ nautyDyns, ULongAt m (S.blk uNauty (a ++ "_sz")) 0 0
   intro a ha
   exact zero_ulong S hU hm (ud := 0) (by simp only [zeroList, List.mem_append, List.mem_map]; exact .inl (.inl (.inl ⟨a, ha, rfl⟩)))
 
-theorem dynsNone (n : Nat) : DynsAt S m n Dyns.none := by
-  intro e he
+/-- **The scratch arrays unallocated at startup** (`Dyns.none`, v17 items 20-22):
+each size static 0 and pointer static `NULL` (zero statics), both unshared
+(`hun`, the statics'), and the blocks distinct (`hnd`). -/
+theorem dynsNone (n : Nat) (hun : ∀ b ∈ staticBlocks S, ∀ blk, m.blocks b = some blk → blk.shared = false)
+    (hnd : (dynBlocks S n Dyns.none).Nodup) : DynsAt S m n Dyns.none := by
+  refine ⟨fun e he => ?_, hnd⟩
+  have hst : ∀ x ∈ ["workperm", "workperm_sz"], S.blk 1 x ∈ staticBlocks S := by
+    intro x hx; simp only [staticBlocks, List.mem_append, List.mem_map]; exact .inl (.inr ⟨x, hx, rfl⟩)
+  have hst2 : ∀ x ∈ ["workset", "workset_sz", "workperm", "workperm_sz", "bucket", "bucket_sz", "dnwork",
+      "dnwork_sz"], S.blk 2 x ∈ staticBlocks S := by
+    intro x hx; simp only [staticBlocks, List.mem_append, List.mem_map]; exact .inr ⟨x, hx, rfl⟩
   simp only [dynTable, Dyns.none, List.mem_cons, List.not_mem_nil, or_false] at he
   rcases he with rfl | rfl | rfl | rfl
-  · exact zero_ulong S hU hm (ud := 1) (by simp [zeroList])
-  · exact zero_ulong S hU hm (ud := 2) (by simp [zeroList])
-  · exact zero_ulong S hU hm (ud := 2) (by simp [zeroList])
-  · exact zero_ulong S hU hm (ud := 2) (by simp [zeroList])
+  · refine ⟨⟨zero_ulong S hU hm (ud := 1) (by simp [zeroList]), zero_null S hU hm (ud := 1) (by simp [zeroList])⟩,
+      fun b hb => hun b ?_, fun _ _ h => nomatch h⟩
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hb
+    rcases hb with rfl | rfl <;> exact hst _ (by simp)
+  all_goals refine ⟨⟨zero_ulong S hU hm (ud := 2) (by simp [zeroList]), zero_null S hU hm (ud := 2) (by simp [zeroList])⟩,
+      fun b hb => hun b ?_, fun _ _ h => nomatch h⟩
+  all_goals simp only [List.mem_cons, List.not_mem_nil, or_false] at hb
+  all_goals rcases hb with rfl | rfl <;> exact hst2 _ (by simp)
 
 theorem searchInts : ∀ v ∈ searchNames, IntAt m (S.blk uNauty v) 0 0 := by
   intro v hv
@@ -390,22 +409,25 @@ theorem lt_next_of {u : Nat} {x : String} (h : symB u x = true) : S.blk u x < m.
     obtain ⟨l, hl⟩ := Option.isSome_iff_exists.1 hl
     exact static_lt_next S hm hp hl hr
 
+omit hU in
+/-- A name the unit resolves has its live block in the startup memory. -/
+theorem blk_of_symB {u : Nat} {x : String} (h : symB u x = true) :
+    ∃ blk, m.blocks (S.blk u x) = some blk ∧ blk.alive = true := by
+  unfold symB at h
+  cases hp : unitProg u with
+  | none => rw [hp] at h; cases h
+  | some p =>
+    simp only [hp, Bool.and_eq_true] at h
+    obtain ⟨hl, hr⟩ := h
+    obtain ⟨l, hl⟩ := Option.isSome_iff_exists.1 hl
+    have hres := S.resolves u p x hp (resolves_of hr)
+    have hsym := syms_of_resolve (S.units u p hp) hl hres
+    obtain ⟨blk, hget, -, halive, -, -⟩ := hm.blocks _ _ hsym
+    exact ⟨blk, hget, halive⟩
+
 omit hU hm in
 theorem consts_ok : (((List.range 3).flatMap fun u => ["bit", "leftbit", "bytecount"].map (u, ·)) ++
     [(0, "nauty_kill_request"), (0, "stdout")]).all (fun e => symB e.1 e.2) = true := by decide +kernel
-
-/-- **The tables**, and every constant block below the startup memory's `next`. -/
-theorem allTables : AllTables S m := by
-  refine ⟨fun u hu => ⟨bitTab S hU hm hu, lbTab S hU hm hu, countTab S hU hm hu⟩, fun b hb => ?_⟩
-  have hc := List.all_eq_true.1 consts_ok
-  simp only [constBlocks, List.mem_append, List.mem_flatMap, List.mem_range, List.mem_map, List.mem_cons,
-    List.not_mem_nil, or_false] at hb
-  rcases hb with ⟨u, hu, x, hx, rfl⟩ | rfl | rfl
-  · refine lt_next_of S hm (hc (u, x) ?_)
-    rw [List.mem_append, List.mem_flatMap]
-    exact .inl ⟨u, List.mem_range.2 hu, List.mem_map.2 ⟨x, by simpa using hx, rfl⟩⟩
-  · exact lt_next_of S hm (hc (0, "nauty_kill_request") (by simp))
-  · exact lt_next_of S hm (hc (0, "stdout") (by simp))
 
 /-! ## Statics whose initialisers hold addresses -/
 
@@ -686,11 +708,12 @@ theorem dispatch88_start : LiveAt m (S.blk uNauty "dispatch") 88 8 :=
 /-- **The statics at `densenauty`'s entry, from the startup memory** (`StartStatics`),
 given v15's `unshared`, `killAddr` (`Top.startStatics_start`) and `writable`. -/
 theorem startStatics (n : Nat) (hun : ∀ b ∈ staticBlocks S, ∀ blk, m.blocks b = some blk → blk.shared = false)
+    (hnd : (dynBlocks S n Dyns.none).Nodup)
     (hwr : ∀ b ∈ staticBlocks S, WritableAt m b)
     (hka : ∀ blk, m.blocks (S.blk uNauty "nauty_kill_request") = some blk → ∃ ad, blk.addr = some ad) :
     StartStatics S m n where
   nautySz := nautySz S hU hm
-  dyns := dynsNone S hU hm n
+  dyns := dynsNone S hU hm n hun hnd
   dnwork := zero_ulong S hU hm (ud := 2) (by simp [zeroList, uNaugraph])
   kill := killVol S hU hm
   killAddr := hka

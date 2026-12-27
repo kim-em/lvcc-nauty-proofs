@@ -4,10 +4,12 @@ Released under the Apache License 2.0.
 -/
 import LvccNautyProofs.Spec.State
 import LvccNautyProofs.Top.StaticApart
+import LvccNautyProofs.Top.NonVacuousFns
 import LvccNautyProofs.Model.Words
 import LvccNautyProofs.Bridge.Graph
 import LvccNautyProofs.Model.RefineCBasic
 import LvccNautyProofs.Model.NautyTop
+import TrackerTheorems.Logic.InitStatic
 
 /-!
 # `NautyState` holds of a memory whose heap is `malloc`'s (non-vacuity)
@@ -248,8 +250,9 @@ def heapAddr (k : Nat) : Nat := 2 ^ 20 * (k + 1)
 
 variable {L : Linked} (S : NautyLink L)
 
-/-- The first block past every static and constant block. -/
-def base : Nat := (staticBlocks S ++ constBlocks S).sum + 1
+/-- The first block past every kept block (the statics, the constant blocks and
+`dispatch_graph`, v17 item 15). -/
+def base : Nat := (keptBlocks S ++ fnBlocks S).sum + 1
 
 /-- **The ghost heap**: blocks `base S + k`. -/
 def H : Heap :=
@@ -300,6 +303,7 @@ noncomputable def blocks (b : BlockId) : Option Block :=
   else if h : ∃ q ∈ tabPairs, S.blk q.1 q.2 = b then some (tabBlk (Classical.choose h).2)
   else if h : ∃ q ∈ specials S, S.blk 0 q.1 = b then some (stBlk (Classical.choose h).2)
   else if b ∈ staticBlocks S then some (stBlk (pad 64 []))
+  else if h : ∃ q ∈ fnPairs, S.blk q.1 q.2 = b then some (fnBlock (Classical.choose h).1 (Classical.choose h).2)
   else none
 
 /-- **The memory.** -/
@@ -315,14 +319,22 @@ theorem lt_sum_succ {l : List Nat} {x : Nat} (h : x ∈ l) : x < l.sum + 1 := by
     · simp; omega
     · have := ih h; simp; omega
 
+theorem kept_lt {b : BlockId} (hb : b ∈ keptBlocks S) : b < base S := lt_sum_succ (List.mem_append_left _ hb)
+
+theorem fn_lt {q : Nat × String} (hq : q ∈ fnPairs) : S.blk q.1 q.2 < base S :=
+  lt_sum_succ (List.mem_append_right _ (List.mem_map_of_mem hq))
+
 theorem static_lt {b : BlockId} (hb : b ∈ staticBlocks S) : b < base S :=
-  lt_sum_succ (List.mem_append_left _ hb)
+  kept_lt S (List.mem_append_left _ (List.mem_append_left _ hb))
+
+theorem const_lt {b : BlockId} (hb : b ∈ constBlocks S) : b < base S :=
+  kept_lt S (List.mem_append_left _ (List.mem_append_right _ hb))
 
 theorem kill_mem : S.blk 0 "nauty_kill_request" ∈ constBlocks S := by
   rw [constBlocks_eq]; exact List.mem_map.2 ⟨(0, "nauty_kill_request"), by decide, rfl⟩
 
 theorem kill_lt : S.blk 0 "nauty_kill_request" < base S :=
-  lt_sum_succ (List.mem_append_right _ (kill_mem S))
+  const_lt S (kill_mem S)
 
 theorem inj_of_nodup {α β : Type} {f : α → β} :
     ∀ {l : List α}, (l.map f).Nodup → ∀ x ∈ l, ∀ y ∈ l, f x = f y → x = y
@@ -405,7 +417,7 @@ theorem tab_ne_kill {q : Nat × String} (hq : q ∈ tabPairs) : S.blk q.1 q.2 �
     subst this; revert hq; decide
 
 theorem tab_lt {q : Nat × String} (hq : q ∈ tabPairs) : S.blk q.1 q.2 < base S :=
-  lt_sum_succ (List.mem_append_right _ (tab_const S hq))
+  const_lt S (tab_const S hq)
 
 /-- **A table's block.** -/
 theorem blocks_tab {q : Nat × String} (hq : q ∈ tabPairs) : blocks S (S.blk q.1 q.2) = some (tabBlk q.2) := by
@@ -439,8 +451,29 @@ theorem blocks_heap {k : Nat} (hk : k < 15) :
     blocks S (base S + k) = some (heapBlk (heapBytes k).length (heapAddr k) (heapBytes k)) := by
   simp only [blocks, Nat.le_add_right, ↓reduceIte, Nat.add_sub_cancel_left, hk]
 
-theorem blocks_shape {b : BlockId} {blk : Block} (h : blocks S b = some blk) :
-    blk.kind = .object true ∧ blk.ty = .unknown := by
+/-- **A function's block.** -/
+theorem blocks_fn {q : Nat × String} (hq : q ∈ fnPairs) : blocks S (S.blk q.1 q.2) = some (fnBlock q.1 q.2) := by
+  have hnk := fn_not_kept S hq
+  have hs : S.blk q.1 q.2 ∉ staticBlocks S := fun h => hnk (List.mem_append_left _ (List.mem_append_left _ h))
+  have hc : S.blk q.1 q.2 ∉ constBlocks S := fun h => hnk (List.mem_append_left _ (List.mem_append_right _ h))
+  have hk : S.blk q.1 q.2 ≠ S.blk 0 "nauty_kill_request" := fun h => hc (h ▸ kill_mem S)
+  have ht : ¬ ∃ q' ∈ tabPairs, S.blk q'.1 q'.2 = S.blk q.1 q.2 := fun ⟨_, hq', he⟩ => hc (he ▸ tab_const S hq')
+  have hsp : ¬ ∃ q' ∈ specials S, S.blk 0 q'.1 = S.blk q.1 q.2 :=
+    fun ⟨_, hq', he⟩ => hs (he ▸ specials_blk_static S hq')
+  have hex : ∃ q' ∈ fnPairs, S.blk q'.1 q'.2 = S.blk q.1 q.2 := ⟨q, hq, rfl⟩
+  simp only [blocks, Nat.not_le.2 (fn_lt S hq), ↓reduceIte, hk, ht, hsp, hs, hex, ↓reduceDIte]
+  obtain ⟨hm, he⟩ := Classical.choose_spec hex
+  rw [fn_inj S hm hq he]
+
+/-- A static's block or one at or past `base S` is no function's. -/
+theorem not_fn {b : BlockId} (hb : b ∈ staticBlocks S ∨ base S ≤ b) : ¬ ∃ q ∈ fnPairs, S.blk q.1 q.2 = b := by
+  rintro ⟨q, hq, rfl⟩
+  rcases hb with h | h
+  · exact fn_not_kept S hq (List.mem_append_left _ (List.mem_append_left _ h))
+  · exact absurd (fn_lt S hq) (Nat.not_lt.2 h)
+
+theorem blocks_shape {b : BlockId} (hf : ¬ ∃ q ∈ fnPairs, S.blk q.1 q.2 = b) {blk : Block}
+    (h : blocks S b = some blk) : blk.kind = .object true ∧ blk.ty = .unknown := by
   unfold blocks at h
   split at h
   · split at h
@@ -454,7 +487,11 @@ theorem blocks_shape {b : BlockId} {blk : Block} (h : blocks S b = some blk) :
         · rw [← Option.some.inj h]; exact ⟨rfl, rfl⟩
         · split at h
           · rw [← Option.some.inj h]; exact ⟨rfl, rfl⟩
-          · exact absurd h (by simp)
+          · first
+              | exact absurd h (by simp)
+              | (split at h
+                 · exact absurd ‹_› hf
+                 · exact absurd h (by simp))
 
 /-! ## The blocks hold their bytes -/
 
@@ -618,9 +655,10 @@ theorem mem_specials {x : String} {c : List AByte} (h : (x, c) ∈ specials S :=
 theorem zeroAt (k : Nat) {w len : Nat} (he : heapBytes k = intTab w (fun _ => 0) len) :
     (heapBytes k).length = w * len := by rw [he, length_intTab]
 
-theorem writable_of {b : BlockId} {blk : Block} (hg : blocks S b = some blk) :
+theorem writable_of {b : BlockId} (hf : b ∈ staticBlocks S ∨ base S ≤ b) {blk : Block}
+    (hg : blocks S b = some blk) :
     blk.kind = .object true ∧ blockConstFree blk = true ∧ blockVolFree blk = true := by
-  obtain ⟨hk, ht⟩ := blocks_shape S hg
+  obtain ⟨hk, ht⟩ := blocks_shape S (not_fn S hf) hg
   exact ⟨hk, by rw [blockConstFree, ht]; rfl, by rw [blockVolFree, ht]; rfl⟩
 
 theorem slice_frs (ps : List Ptr) (tl : List AByte) {j : Nat} (hj : j < ps.length) :
@@ -636,116 +674,6 @@ theorem slice_frs (ps : List Ptr) (tl : List AByte) {j : Nat} (hj : j < ps.lengt
 
 theorem intArr_id : IntArr ((List.range nV).map fun (i : Nat) => (i : Int)) (Array.range nV) :=
   ⟨by simp, fun i hi => by simp at hi; simp [hi]⟩
-
-/-! ## The state -/
-
-/-- **`NautyState` holds**, of the memory `mem S`, the ghost heap `H S` (all
-of it `malloc`'s blocks, `heapBlk_alloc`), the graph `G` of 65 vertices and
-the root state `st`. -/
-theorem nautyState : NautyState S (mem S) (H S) inf ctx st := by
-  have hw : Graphs.words nV = 2 := words_nV
-  refine {
-    n_eq := sint S (mem_specials S) (by decide) (by decide)
-    m_eq := by rw [hw]; exact sint S (mem_specials S) (by decide) (by decide)
-    g := ⟨sptr S (mem_specials S), rowsAt S⟩
-    canong := ⟨sptr S (mem_specials S), hlive S 4 (by decide) (by rw [zeroAt 4 rfl]; decide) (by decide),
-      by simp [st, initial], by simp [st, initial], fun i _ h => absurd h (by simp [st, initial])⟩
-    orbits := ⟨sptr S (mem_specials S), ⟨_, heap_tab S (k := 2) (by decide) rfl (by decide) (by decide) true
-      (g := fun i => (i : Int)) (fun i hi => by revert i; decide), intArr_id⟩⟩
-    stats := sptr S (mem_specials S)
-    lab := ⟨_, heap_tab S (k := 0) (by decide) rfl (by decide) (by decide) true
-      (g := fun i => (i : Int)) (fun i hi => by revert i; decide), intArr_id⟩
-    ptn := ⟨_, heap_tab S (k := 1) (by decide) rfl (by decide) (by decide) true
-      (g := fun i => if i < nV - 1 then (2000000002 : Int) else 0) (fun i hi => by revert i; decide),
-      by refine ⟨by decide, ?_⟩; decide⟩
-    active := ⟨sptr S (mem_specials S), activeSet S⟩
-    fixedpts := ⟨sptr S (mem_specials S), emptySet S (k := 7) (by decide) rfl⟩
-    firstcode := ⟨sptr S (mem_specials S), hlive S 8 (by decide) (by rw [zeroAt 8 rfl]; decide) (by decide),
-      by simp [st, initial], show 1 ≤ nV + 2 by decide, fun i h1 h2 => absurd h2 (show ¬ i < 1 by omega)⟩
-    canoncode := ⟨sptr S (mem_specials S), hlive S 9 (by decide) (by rw [zeroAt 9 rfl]; decide) (by decide),
-      by simp [st, initial], show 1 ≤ nV + 2 by decide, fun i h1 h2 => absurd h2 (show ¬ i < 1 by omega)⟩
-    firsttc := ⟨sptr S (mem_specials S), hlive S 10 (by decide) (by rw [zeroAt 10 rfl]; decide) (by decide),
-      by simp [st, initial], show 1 ≤ nV + 2 by decide, fun i h1 h2 => absurd h2 (show ¬ i < 1 by omega)⟩
-    firstlab := ⟨sptr S (mem_specials S), by
-      simp only [NatsIf, H, Bool.false_eq_true, ↓reduceIte]
-      exact hlive S 11 (by decide) (by rw [zeroAt 11 rfl]; decide) (by decide)⟩
-    canonlab := ⟨sptr S (mem_specials S), by
-      simp only [NatsIf, H, Bool.false_eq_true, ↓reduceIte]
-      exact hlive S 12 (by decide) (by rw [zeroAt 12 rfl]; decide) (by decide)⟩
-    workperm := ⟨sptr S (mem_specials S), hlive S 13 (by decide) (by rw [zeroAt 13 rfl]; decide) (by decide)⟩
-    store := by
-      refine ⟨sptr S (mem_specials S), ?_, ?_, rfl, by simp [st, initial], fun i h => absurd h (by simp [st, initial])⟩
-      · have := sptr S (k := 14) (off := 8 * workWords) (x := "worktop") (mem_specials S)
-        rw [hw]; exact this
-      · have := sptr S (k := 14) (off := 0) (x := "fmptr") (mem_specials S)
-        show PtrToAt _ _ 0 (base S + 14) _
-        simpa [st, initial] using this
-    samerows := zstat S
-    comp_canon := zstat S
-    eqlev_first := zstat S
-    eqlev_canon := show IntAt _ _ 0 (-1) from sint S (mem_specials S) (by decide) (by decide)
-    gca_first := zstat S
-    gca_canon := zstat S
-    canonlevel := zstat S
-    noncheaplevel := show IntAt _ _ 0 1 from sint S (mem_specials S) (by decide) (by decide)
-    allsamelevel := zstat S
-    cosetindex := zstat S
-    stabvertex := zstat S
-    numnodes := statsCell S (by decide) (by decide) (by decide) (by decide) (v := 0) (by decide) false (by decide)
-    tctotal := statsCell S (by decide) (by decide) (by decide) (by decide) (v := 0) (by decide) false (by decide)
-    canupdates := statsCell S (by decide) (by decide) (by decide) (by decide) (v := 0) (by decide) false (by decide)
-    numbadleaves := statsCell S (by decide) (by decide) (by decide) (by decide) (v := 0) (by decide) false (by decide)
-    numorbits := statsCell S (by decide) (by decide) (by decide) (by decide) (v := 65) (by decide) true (by decide)
-    numgenerators := statsCell S (by decide) (by decide) (by decide) (by decide) (v := 0) (by decide) true (by decide)
-    maxlevel := fun h => absurd h (by simp [H])
-    grpsize := ⟨⟨0, statsCell S (by decide) (by decide) (by decide) (by decide) (v := 0) (by decide) false (by decide)⟩,
-      0, by simp, statsCell S (by decide) (by decide) (by decide) (by decide) (v := 0) (by decide) true (by decide)⟩
-    kill := by
-      have hb := blocks_kill S
-      have hx : XBlk (mem S) (S.blk 0 "nauty_kill_request") 8 (pad 64 []) :=
-        ⟨⟨killBlk, hb, rfl, rfl, rfl, .inl (Nat.dvd_refl 8), .inl (Nat.dvd_refl 8), rfl, fun _ => rfl⟩⟩
-      refine ⟨hx.live (by decide) (by decide), by decide, _, hb, ?_⟩
-      decide
-    killAddr := fun blk hg => by
-      rw [mem_blocks, blocks_kill] at hg; cases hg; exact ⟨_, rfl⟩
-    chain := ⟨.inr (zeroCell S (blocks_zero S (by decide) (by rw [specials_names]; decide)) 8 (by decide)
-      (by decide) false), fun i h => absurd h (by simp [H])⟩
-    dispatch := by
-      have hl : (dispatchBytes S).length = 64 := by
-        rw [dispatchBytes, List.length_append, length_flatMap_uniform _ 8 _ (fun _ _ => by simp [fr])]; rfl
-      have hx := xblk_static S (blocks_special S (x := "dispatch") (c := dispatchBytes S) (mem_specials S)) hl
-      have hj : ∀ j (hj : j < 7), ptrCellAt (mem S) (S.blk 0 "dispatch") (8 * j) 8 =
-          some ((dispatchPtrs S)[j]'(by simp [dispatchPtrs]; omega)) := fun j hj =>
-        hx.ptr (by decide) (Nat.dvd_mul_right 8 j) (by rw [hl]; omega) (slice_frs _ _ _)
-      exact ⟨hj 0 (by decide), hj 1 (by decide), hj 2 (by decide), hj 3 (by decide), hj 5 (by decide),
-        hj 6 (by decide)⟩
-    options := ⟨sint S (mem_specials S) (by decide) (by decide), zstat S, zstat S, zstat S, zstat S,
-      sint S (mem_specials S) (by decide) (by decide), snull S (mem_specials S), snull S (mem_specials S),
-      snull S (mem_specials S), snull S (mem_specials S), snull S (mem_specials S),
-      ⟨0, zstat S⟩, ⟨0, zstat S⟩, ⟨0, zstat S⟩⟩
-    tcells := fun p hp => absurd hp (by simp [H])
-    unshared := fun b hb blk hg => by
-      obtain ⟨c, hc⟩ := blocks_low S hb
-      rw [mem_blocks, hc] at hg; cases hg; rfl
-    writable := fun b _ blk hg => writable_of S (by rw [mem_blocks] at hg; exact hg) }
-
-/-- **Every heap block is `malloc`'s**: `EnvOps.alloc`'s block (`Mem.alloc`
-with alignment 1, type `unknown`, owner `envHeap`), revealed at a
-16-aligned address as `EnvOps.alloc` reveals it, then written. -/
-theorem heap_is_malloc : ∀ b ∈ heapBlocks (H S), ∃ sz a bs blk,
-    (Mem.empty.alloc sz 1 .unknown (.object true) .envHeap false).1.blocks Mem.empty.next = some blk ∧
-      16 ∣ a ∧ (mem S).blocks b = some (revealWrite blk a bs) := by
-  have hk : ∀ k, k < 15 → ∃ sz a bs blk,
-      (Mem.empty.alloc sz 1 .unknown (.object true) .envHeap false).1.blocks Mem.empty.next = some blk ∧
-        16 ∣ a ∧ (mem S).blocks (base S + k) = some (revealWrite blk a bs) := by
-    intro k hk
-    obtain ⟨blk, hb, he⟩ := heapBlk_alloc Mem.empty rfl (heapBytes k).length (heapAddr k) (heapBytes k)
-    exact ⟨_, _, _, blk, hb, dvd_heapAddr k, by rw [mem_blocks, blocks_heap S hk, he]⟩
-  intro b hb
-  simp only [heapBlocks, H, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_nil_iff, or_false] at hb
-  rcases hb with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · simpa using hk 0 (by decide)
-  all_goals exact hk _ (by decide)
 
 /-! ## No ambiguity (`MemOK.ambFresh`, `MemOK.ambAdj`) -/
 
@@ -879,11 +807,156 @@ theorem blocks_noAmb {b : BlockId} {blk : Block} (h : (mem S).blocks b = some bl
         · rename_i hs; rw [← Option.some.inj h]; exact stBlk_noAmb (specials_noAmb S _ (Classical.choose_spec hs).1) i
         · split at h
           · rw [← Option.some.inj h]; exact stBlk_noAmb (noAmb_pad _ nil_noAmb) i
-          · cases h
+          · split at h
+            · rw [← Option.some.inj h]; exact fun _ _ _ _ _ e => by cases e
+            · cases h
 
 /-- **`mem S` holds no ambiguity.** -/
 theorem mem_amb : AmbFresh (mem S) ∧ AmbAdj (mem S) :=
   amb_of rfl (fun _ => rfl) rfl fun _ _ h => blocks_noAmb S h
+
+/-- **No pointer cell of `mem S` holds an ambiguous pointer** (v17 item 14):
+its bytes are no ambiguous pointer's fragments. -/
+theorem ptrCell_not_amb {b : BlockId} {off al : Nat} {q : Ptr} (h : ptrCellAt (mem S) b off al = some q) :
+    ∀ b₁ b₂ i s, q ≠ .amb b₁ b₂ i s := by
+  intro b₁ b₂ i s hq
+  subst hq
+  unfold ptrCellAt at h
+  split at h
+  · rename_i blk hb
+    split at h
+    · exact blocks_noAmb S hb off _ _ _ _ _ (wholePtr_head h)
+    · cases h
+  · cases h
+
+/-! ## The state -/
+
+/-- **`NautyState` holds**, of the memory `mem S`, the ghost heap `H S` (all
+of it `malloc`'s blocks, `heapBlk_alloc`), the graph `G` of 65 vertices and
+the root state `st`. -/
+theorem nautyState : NautyState S (mem S) (H S) inf ctx st := by
+  have hw : Graphs.words nV = 2 := words_nV
+  refine {
+    n_eq := sint S (mem_specials S) (by decide) (by decide)
+    m_eq := by rw [hw]; exact sint S (mem_specials S) (by decide) (by decide)
+    g := ⟨sptr S (mem_specials S), rowsAt S⟩
+    canong := ⟨sptr S (mem_specials S), hlive S 4 (by decide) (by rw [zeroAt 4 rfl]; decide) (by decide),
+      by simp [st, initial], by simp [st, initial], fun i _ h => absurd h (by simp [st, initial])⟩
+    orbits := ⟨sptr S (mem_specials S), ⟨_, heap_tab S (k := 2) (by decide) rfl (by decide) (by decide) true
+      (g := fun i => (i : Int)) (fun i hi => by revert i; decide), intArr_id⟩⟩
+    stats := sptr S (mem_specials S)
+    lab := ⟨_, heap_tab S (k := 0) (by decide) rfl (by decide) (by decide) true
+      (g := fun i => (i : Int)) (fun i hi => by revert i; decide), intArr_id⟩
+    ptn := ⟨_, heap_tab S (k := 1) (by decide) rfl (by decide) (by decide) true
+      (g := fun i => if i < nV - 1 then (2000000002 : Int) else 0) (fun i hi => by revert i; decide),
+      by refine ⟨by decide, ?_⟩; decide⟩
+    active := ⟨sptr S (mem_specials S), activeSet S⟩
+    fixedpts := ⟨sptr S (mem_specials S), emptySet S (k := 7) (by decide) rfl⟩
+    firstcode := ⟨sptr S (mem_specials S), hlive S 8 (by decide) (by rw [zeroAt 8 rfl]; decide) (by decide),
+      by simp [st, initial], show 1 ≤ nV + 2 by decide, fun i h1 h2 => absurd h2 (show ¬ i < 1 by omega)⟩
+    canoncode := ⟨sptr S (mem_specials S), hlive S 9 (by decide) (by rw [zeroAt 9 rfl]; decide) (by decide),
+      by simp [st, initial], show 1 ≤ nV + 2 by decide, fun i h1 h2 => absurd h2 (show ¬ i < 1 by omega)⟩
+    firsttc := ⟨sptr S (mem_specials S), hlive S 10 (by decide) (by rw [zeroAt 10 rfl]; decide) (by decide),
+      by simp [st, initial], show 1 ≤ nV + 2 by decide, fun i h1 h2 => absurd h2 (show ¬ i < 1 by omega)⟩
+    firstlab := ⟨sptr S (mem_specials S), by
+      simp only [NatsIf, H, Bool.false_eq_true, ↓reduceIte]
+      exact hlive S 11 (by decide) (by rw [zeroAt 11 rfl]; decide) (by decide)⟩
+    canonlab := ⟨sptr S (mem_specials S), by
+      simp only [NatsIf, H, Bool.false_eq_true, ↓reduceIte]
+      exact hlive S 12 (by decide) (by rw [zeroAt 12 rfl]; decide) (by decide)⟩
+    workperm := ⟨sptr S (mem_specials S), hlive S 13 (by decide) (by rw [zeroAt 13 rfl]; decide) (by decide)⟩
+    store := by
+      refine ⟨sptr S (mem_specials S), ?_, ?_, rfl, by simp [st, initial],
+        fun i h => absurd h (by simp [st, initial]),
+        hlive S 14 (by decide) (by rw [zeroAt 14 rfl]; decide) (by decide)⟩
+      · have := sptr S (k := 14) (off := 8 * workWords) (x := "worktop") (mem_specials S)
+        rw [hw]; exact this
+      · have := sptr S (k := 14) (off := 0) (x := "fmptr") (mem_specials S)
+        show PtrToAt _ _ 0 (base S + 14) _
+        simpa [st, initial] using this
+    samerows := zstat S
+    comp_canon := zstat S
+    eqlev_first := zstat S
+    eqlev_canon := show IntAt _ _ 0 (-1) from sint S (mem_specials S) (by decide) (by decide)
+    gca_first := zstat S
+    gca_canon := zstat S
+    canonlevel := zstat S
+    noncheaplevel := show IntAt _ _ 0 1 from sint S (mem_specials S) (by decide) (by decide)
+    allsamelevel := zstat S
+    cosetindex := zstat S
+    stabvertex := zstat S
+    numnodes := statsCell S (by decide) (by decide) (by decide) (by decide) (v := 0) (by decide) false (by decide)
+    tctotal := statsCell S (by decide) (by decide) (by decide) (by decide) (v := 0) (by decide) false (by decide)
+    canupdates := statsCell S (by decide) (by decide) (by decide) (by decide) (v := 0) (by decide) false (by decide)
+    numbadleaves := statsCell S (by decide) (by decide) (by decide) (by decide) (v := 0) (by decide) false (by decide)
+    numorbits := statsCell S (by decide) (by decide) (by decide) (by decide) (v := 65) (by decide) true (by decide)
+    numgenerators := statsCell S (by decide) (by decide) (by decide) (by decide) (v := 0) (by decide) true (by decide)
+    maxlevel := fun h => absurd h (by simp [H])
+    lt := by
+      intro b hb
+      rcases List.mem_append.1 hb with hb | hb
+      · exact Nat.lt_of_lt_of_le (kept_lt S hb) (Nat.le_add_right _ _)
+      · simp only [heapBlocks, H, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_nil_iff,
+          or_false] at hb
+        have e : (mem S).next = base S + 15 := rfl
+        rw [e]
+        rcases hb with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+          simp
+    statsLive := hlive S 5 (by decide) (by decide) (by decide)
+    ambHeap := fun b _ off q hq b₁ b₂ i h e => absurd e (ptrCell_not_amb S hq b₁ b₂ i h)
+    grpsize := ⟨⟨0, statsCell S (by decide) (by decide) (by decide) (by decide) (v := 0) (by decide) false (by decide)⟩,
+      0, by simp, statsCell S (by decide) (by decide) (by decide) (by decide) (v := 0) (by decide) true (by decide)⟩
+    kill := by
+      have hb := blocks_kill S
+      have hx : XBlk (mem S) (S.blk 0 "nauty_kill_request") 8 (pad 64 []) :=
+        ⟨⟨killBlk, hb, rfl, rfl, rfl, .inl (Nat.dvd_refl 8), .inl (Nat.dvd_refl 8), rfl, fun _ => rfl⟩⟩
+      refine ⟨hx.live (by decide) (by decide), by decide, _, hb, ?_⟩
+      decide
+    killAddr := fun blk hg => by
+      rw [mem_blocks, blocks_kill] at hg; cases hg; exact ⟨_, rfl⟩
+    chain := ⟨.inr (zeroCell S (blocks_zero S (by decide) (by rw [specials_names]; decide)) 8 (by decide)
+      (by decide) false), fun i h => absurd h (by simp [H])⟩
+    dispatch := by
+      have hl : (dispatchBytes S).length = 64 := by
+        rw [dispatchBytes, List.length_append, length_flatMap_uniform _ 8 _ (fun _ _ => by simp [fr])]; rfl
+      have hx := xblk_static S (blocks_special S (x := "dispatch") (c := dispatchBytes S) (mem_specials S)) hl
+      have hj : ∀ j (hj : j < 7), ptrCellAt (mem S) (S.blk 0 "dispatch") (8 * j) 8 =
+          some ((dispatchPtrs S)[j]'(by simp [dispatchPtrs]; omega)) := fun j hj =>
+        hx.ptr (by decide) (Nat.dvd_mul_right 8 j) (by rw [hl]; omega) (slice_frs _ _ _)
+      exact ⟨hj 0 (by decide), hj 1 (by decide), hj 2 (by decide), hj 3 (by decide), hj 5 (by decide),
+        hj 6 (by decide)⟩
+    options := ⟨sint S (mem_specials S) (by decide) (by decide), zstat S, zstat S, zstat S, zstat S,
+      sint S (mem_specials S) (by decide) (by decide), snull S (mem_specials S), snull S (mem_specials S),
+      snull S (mem_specials S), snull S (mem_specials S), snull S (mem_specials S),
+      ⟨0, zstat S⟩, ⟨0, zstat S⟩, ⟨0, zstat S⟩⟩
+    tcells := fun p hp => absurd hp (by simp [H])
+    unshared := fun b hb blk hg => by
+      obtain ⟨c, hc⟩ := blocks_low S hb
+      rw [mem_blocks, hc] at hg; cases hg; rfl
+    writable := fun b hb blk hg => writable_of S (by
+      rcases List.mem_append.1 hb with h | h
+      · exact .inl h
+      · right
+        have hh : ∀ x ∈ heapBlocks (H S), base S ≤ x := by simp [heapBlocks, H]
+        exact hh b h) (by rw [mem_blocks] at hg; exact hg) }
+
+/-- **Every heap block is `malloc`'s**: `EnvOps.alloc`'s block (`Mem.alloc`
+with alignment 1, type `unknown`, owner `envHeap`), revealed at a
+16-aligned address as `EnvOps.alloc` reveals it, then written. -/
+theorem heap_is_malloc : ∀ b ∈ heapBlocks (H S), ∃ sz a bs blk,
+    (Mem.empty.alloc sz 1 .unknown (.object true) .envHeap false).1.blocks Mem.empty.next = some blk ∧
+      16 ∣ a ∧ (mem S).blocks b = some (revealWrite blk a bs) := by
+  have hk : ∀ k, k < 15 → ∃ sz a bs blk,
+      (Mem.empty.alloc sz 1 .unknown (.object true) .envHeap false).1.blocks Mem.empty.next = some blk ∧
+        16 ∣ a ∧ (mem S).blocks (base S + k) = some (revealWrite blk a bs) := by
+    intro k hk
+    obtain ⟨blk, hb, he⟩ := heapBlk_alloc Mem.empty rfl (heapBytes k).length (heapAddr k) (heapBytes k)
+    exact ⟨_, _, _, blk, hb, dvd_heapAddr k, by rw [mem_blocks, blocks_heap S hk, he]⟩
+  intro b hb
+  simp only [heapBlocks, H, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_nil_iff, or_false] at hb
+  rcases hb with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · simpa using hk 0 (by decide)
+  all_goals exact hk _ (by decide)
 
 /-! The theorems use only the standard axioms. -/
 

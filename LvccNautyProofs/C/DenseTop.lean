@@ -8,6 +8,7 @@ import TrackerTheorems.VCG.CallStmt
 import TrackerTheorems.VCG.ReachStore
 import VerifiedCCSpec.C.Libc.Library
 import LvccNautyProofs.Top.StaticApart
+import LvccNautyProofs.Top.NonVacuousFns
 import LvccNautyProofs.C.DenseFrame
 
 /-!
@@ -94,7 +95,7 @@ def Dynalloc1Rule : Prop :=
     {kk : Cont} {stk : List Frame} (p : Nat → SrcPos) {n : Nat} {bm : BlockId},
     VCG.IKeep I K → FrB true L m₀ A Sc M → Internal stk → A.unit = uNaugraph →
     look Sc "m" = some ⟨"m", bm, .int 4 true 4, .int (mw n)⟩ → 1 ≤ n → n ≤ nMax →
-    DynAt M (dnwB NL) (dnwSzB NL) 8 none →
+    ULongAt M (dnwSzB NL) 0 0 →
     (∀ b ∈ [dnwB NL, dnwSzB NL], b < m₀.next ∧ WritableAt M b ∧ ∀ blk, M.blocks b = some blk → blk.shared = false) →
     (∀ b, K b → b < m₀.next) →
     (∀ b blk, K b → M.blocks b = some blk → blk.alive = true ∧ 0 < blk.size) →
@@ -248,15 +249,27 @@ theorem rowsAt_of_blocks {n off : Nat} {g : Array (VSet n)} (h : RowsAt m n b of
 
 end transfer
 
-theorem allTables_of_blocks {m m' : Mem} (he : ∀ b ∈ constBlocks NL, m'.blocks b = m.blocks b)
+/-- `AllTables` moves to a memory with the same blocks below `next` except
+at statics (v17: the constant blocks' liveness, item 23, and the function
+blocks, item 1, none a static). -/
+theorem allTables_of_blocks {m m' : Mem} (hok : MemOK m)
+    (hs : ∀ b, b < m.next → b ∉ staticBlocks NL → m'.blocks b = m.blocks b)
     (hn : m.next ≤ m'.next) (h : AllTables NL m) : AllTables NL m' := by
+  have he : ∀ b ∈ constBlocks NL, m'.blocks b = m.blocks b := fun b hb =>
+    hs b (h.2.1 b hb) fun h' => Top.staticBlocks_not_const NL b h' hb
   have hu : ∀ u, u < 3 → ∀ x ∈ ["bit", "leftbit", "bytecount"], NL.blk u x ∈ constBlocks NL := fun u hu x hx => by
     unfold constBlocks
     exact List.mem_append_left _ (List.mem_flatMap.2 ⟨u, List.mem_range.2 hu, List.mem_map.2 ⟨x, hx, rfl⟩⟩)
   refine ⟨fun u hu' => ⟨bitTab_of_blocks (he _ (hu u hu' _ (by simp))) (h.1 u hu').1,
     (h.1 u hu').2.1.of_blocks (he _ (hu u hu' _ (by simp))),
-    countTab_of_blocks (he _ (hu u hu' _ (by simp))) (h.1 u hu').2.2⟩, fun b hb => ?_⟩
-  exact Nat.lt_of_lt_of_le (h.2 b hb) hn
+    countTab_of_blocks (he _ (hu u hu' _ (by simp))) (h.1 u hu').2.2⟩,
+    fun b hb => Nat.lt_of_lt_of_le (h.2.1 b hb) hn, fun b hb => by rw [he b hb]; exact h.2.2.1 b hb,
+    fun u p f hp hf => ?_⟩
+  obtain ⟨blk, h1, h2, h3⟩ := h.2.2.2 u p f hp hf
+  have hnk := Top.fn_not_kept NL (Top.mem_fnPairs hp hf)
+  exact ⟨blk, by
+    rw [hs _ (lt_of_blocks hok h1) fun h' => hnk (List.mem_append_left _ (List.mem_append_left _ h'))]
+    exact h1, h2, h3⟩
 
 theorem passable_of_ptrTo {m : Mem} {q : Ptr} {b : BlockId} {off : Nat} (h : PtrTo m q b off)
     (ha : m.isAlive b) : Passable m (.ptr q) := by
@@ -310,7 +323,8 @@ theorem callPre {n : Nat} {G : TrackerTheorems.Graphs.Graph n} {bg bl bpt bo bop
     (hdw : ∀ b ∈ [dnwB NL, dnwSzB NL], WritableAt M₂ b ∧ ∀ blk, M₂.blocks b = some blk → blk.shared = false) :
     AllTables NL M₂ ∧ NautyPre NL n G bg bl bpt bo bopt bst bh bw
       [pb bg, pb bl, pb bpt, .ptr (.addr 0), pb bo, pb bopt, pb bst, .ptr q, iv (1000 * mw n), iv (mw n), iv n, pb bh]
-      M₂ ∧ DynsAt NL M₂ n Dyns.none ∧ DynsReady n Dyns.none ∧ Writes NL M₂ (dynBlocks NL n Dyns.none) := by
+      M₂ ∧ DynsAt NL M₂ n Dyns.none ∧ DynsReady n Dyns.none ∧ Writes NL M₂ (dynBlocks NL n Dyns.none) ∧
+      ∀ b ∈ dynBlocks NL n Dyns.none, b < M₂.next := by
   have hA := hD.args_lt
   have hkept : ∀ x ∈ keptB NL, x ≠ dnwB NL → x ≠ dnwSzB NL → M₂.blocks x = m₀.blocks x := fun x hx h1 h2 =>
     hagree x (hD.keptLt x hx) h1 h2
@@ -324,7 +338,10 @@ theorem callPre {n : Nat} {G : TrackerTheorems.Graphs.Graph n} {bg bl bpt bo bop
     hagree x (hA x hx).1 (hA x hx).2.1 (hA x hx).2.2
   have hbwk : ∀ x ∈ keptB NL, x ≠ bw := fun x hx e =>
     absurd (e ▸ hD.keptLt x hx) (Nat.not_lt.2 hbw)
-  refine ⟨allTables_of_blocks hconst hnext hD.tables, ?_, ?_, ?_, ?_⟩
+  refine ⟨allTables_of_blocks hD.ok (fun x hx hns => hagree x hx (fun e => hns (e ▸ dnw_static))
+    (fun e => hns (e ▸ dnwSz_static))) hnext hD.tables, ?_, ?_, ?_, ?_,
+    fun x hx => Nat.lt_of_lt_of_le (hD.keptLt x (List.mem_append_left _ (List.mem_append_left _ (dyn_static n x hx))))
+      hnext⟩
   · have hpt : ∀ x : BlockId, PtrTo M₂ (.blk x 0 .whole) x 0 := fun x => .inl rfl
     refine ⟨⟨⟨_, rfl, hpt _⟩, ⟨_, rfl, hpt _⟩, ⟨_, rfl, hpt _⟩, rfl, ⟨_, rfl, hpt _⟩, ⟨_, rfl, hpt _⟩,
       ⟨_, rfl, hpt _⟩, ⟨q, rfl, hq⟩, rfl, rfl, rfl, ⟨_, rfl, hpt _⟩, trivial⟩, hD.n1, hD.nMax,
@@ -363,14 +380,28 @@ theorem callPre {n : Nat} {G : TrackerTheorems.Graphs.Graph n} {bg bl bpt bo bop
         exact ⟨writableAt_of_blocks (harg x hx'') h1, h2⟩
       · simp only [List.mem_singleton] at hx; subst hx
         exact ⟨hWB, fun h => hbwk _ (List.mem_append_left _ (List.mem_append_right _ h)) rfl⟩
-  · intro e he
-    have h := hD.statics.dyns e he
-    simp only [dynTable, Dyns.none, List.mem_cons, List.not_mem_nil, or_false] at he
-    rcases he with rfl | rfl | rfl | rfl
-    all_goals
-      simp only [DynAt] at h ⊢
-      exact cellsAt_of_blocks (hstat _ (dyn_static n _ (by simp [dynBlocks, dynTable, Dyns.none]))
-        (dyn_ne n _ (by simp [dynBlocks, dynTable, Dyns.none])).1 (dyn_ne n _ (by simp [dynBlocks, dynTable, Dyns.none])).2) h
+  · refine ⟨fun e he => ?_, hD.statics.dyns.2⟩
+    have hk : ∀ x ∈ dynBlocks NL n Dyns.none, M₂.blocks x = m₀.blocks x := fun x hx =>
+      hstat x (dyn_static n x hx) (dyn_ne n x hx).1 (dyn_ne n x hx).2
+    have h := hD.statics.dyns.1 e he
+    have hp : NL.blk e.1 e.2.1 ∈ dynBlocks NL n Dyns.none := by
+      simp only [dynBlocks, List.mem_flatMap]
+      exact ⟨e, he, by simp⟩
+    have hsz : NL.blk e.1 e.2.2.1 ∈ dynBlocks NL n Dyns.none := by
+      simp only [dynBlocks, List.mem_flatMap]
+      exact ⟨e, he, by simp⟩
+    have hn : e.2.2.2.2.2 = none := by
+      simp only [dynTable, Dyns.none, List.mem_cons, List.not_mem_nil, or_false] at he
+      rcases he with rfl | rfl | rfl | rfl <;> rfl
+    obtain ⟨h1, h2, h3⟩ := h
+    unfold DynAt at h1 ⊢; rw [hn] at h1 ⊢
+    refine ⟨⟨cellsAt_of_blocks (hk _ hsz) h1.1, nullAt_of_blocks (hk _ hp) h1.2⟩, fun b hb blk hg => ?_, by rw [hn] at h3; exact h3⟩
+    have hb' : b ∈ dynBlocks NL n Dyns.none := by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hb
+      rcases hb with rfl | rfl
+      · exact hp
+      · exact hsz
+    exact h2 b hb blk (by rw [← hk b hb']; exact hg)
   · intro e he b' cap h; simp [dynTable, Dyns.none] at he; rcases he with rfl | rfl | rfl | rfl <;> simp at h
   · intro x hx
     have hs := dyn_static n x hx
@@ -384,28 +415,15 @@ theorem live_of_cell {m : Mem} {b : BlockId} {off w al : Nat} {s : Bool} {v : In
   intro blk hb; rw [hb'] at hb; cases hb
   exact ⟨hr.2.1, by have := hr.2.2.2.1; have := hr.1; omega⟩
 
-/-- **The constant blocks are live and nonempty** at densenauty's entry:
-the tables by `AllTables`, `nauty_kill_request` by `StartStatics.kill`, and
-`stdout` by `hSo`. -/
+/-- **The constant blocks are live and nonempty** at densenauty's entry
+(`AllTables`, v17 item 23). -/
 theorem const_live {n : Nat} {G : TrackerTheorems.Graphs.Graph n} {bg bl bpt bo bopt bst bh : BlockId} {m : Mem}
-    (hD : DPre NL n G bg bl bpt bo bopt bst bh m)
-    (hSo : ∀ blk, m.blocks (NL.blk uNauty "stdout") = some blk → blk.alive = true ∧ 0 < blk.size) :
+    (hD : DPre NL n G bg bl bpt bo bopt bst bh m) :
     ∀ b ∈ constBlocks NL, ∀ blk, m.blocks b = some blk → blk.alive = true ∧ 0 < blk.size := by
-  intro b hb
-  unfold constBlocks at hb
-  simp only [List.mem_append, List.mem_flatMap, List.mem_range, List.mem_map, List.mem_cons,
-    List.not_mem_nil, or_false] at hb
-  rcases hb with ⟨u, hu, x, hx, rfl⟩ | rfl | rfl
-  · obtain ⟨h1, h2, h3⟩ := hD.tables.1 u hu
-    rcases hx with rfl | rfl | rfl
-    · exact live_of_cell (h1.2 0 (by decide))
-    · exact live_of_cell (h2.val 0 (by decide))
-    · exact live_of_cell (h3.2 0 (by decide))
-  · intro blk hb'
-    obtain ⟨blk', hb'', ha, -, hs, -⟩ := hD.statics.kill.1
-    rw [hb''] at hb'; cases hb'
-    exact ⟨ha, by omega⟩
-  · exact hSo
+  intro b hb blk hg
+  obtain ⟨blk', hg', ha, hs⟩ := hD.tables.2.2.1 b hb
+  rw [hg'] at hg; cases hg
+  exact ⟨ha, hs⟩
 
 theorem reach_tail {n : Nat} {bg bl bpt bo bopt bst bh : BlockId}
     (hIK : VCG.IKeep I K) (hDyn : Dynalloc1Rule NL E I W K) {G : TrackerTheorems.Graphs.Graph n}
@@ -435,7 +453,7 @@ theorem reach_tail {n : Nat} {bg bl bpt bo bopt bst bh : BlockId}
     rw [hF.base.chain.blocks_lt (by rw [hn]; exact hx), hb]
   have hn1 := hD.n1
   have hnM := hD.nMax
-  have hdw : DynAt m₀ (dnwB NL) (dnwSzB NL) 8 none := hD.statics.dnwork
+  have hdw : ULongAt m₀ (dnwSzB NL) 0 0 := hD.statics.dnwork
   have hdws : ∀ b ∈ [dnwB NL, dnwSzB NL], b < m₀.next ∧ WritableAt m₀ b ∧
       ∀ blk, m₀.blocks b = some blk → blk.shared = false := fun x hx => by
     have hs : x ∈ staticBlocks NL := by
@@ -536,7 +554,7 @@ theorem reach_tail {n : Nat} {bg bl bpt bo bopt bst bh : BlockId}
         simp only [VerifiedCC.Logic.locVal, refBlock, hr, Option.map_some]
       exact .dsrc (.inl ⟨_, _, _, rfl⟩) hloc (.src (good_of_locVal hloc))
     case refine_3 =>
-      rintro w log' M' ⟨-, d', -, -, -, hP⟩; rw [hP.ret]; exact ScalarVal.void
+      rintro w log' M' ⟨-, d', -, -, -, -, hP⟩; rw [hP.ret]; exact ScalarVal.void
     case refine_1 =>
       have hT := NL.target
       have h0 : L.units[uNauty]? = some nauty := NL.units _ _ rfl
@@ -605,7 +623,7 @@ theorem reach_tail {n : Nat} {bg bl bpt bo bopt bst bh : BlockId}
           | simp [Passable, Val.Indet]
     case refine_2 =>
       exact callPre hD hagree (Nat.le_trans hm₀M hMn) (Nat.le_trans hm₀M hbw) hDA hpq hWB hdw₂
-    rintro w log' M₃ ⟨⟨evs₃, hlog₃, hq₃⟩, d', -, -, -, hP⟩ hok₃ hI₅
+    rintro w log' M₃ ⟨⟨evs₃, hlog₃, hq₃⟩, d', -, -, -, -, hP⟩ hok₃ hI₅
     obtain ⟨cs, hKO⟩ := hP.frame
     -- the frame's slots lie above `m₀.next` and below `M.next`
     have hsl : ∀ s ∈ flat (headS b c bg bl bpt bo bopt bst bh n), m₀.next ≤ s.b ∧ s.b < M.next := fun s hs => by
@@ -796,7 +814,7 @@ theorem denseBody (hIK : VCG.IKeep I K) (hDyn : Dynalloc1Rule NL E I W K) (hCF :
     (hNS : ∀ bw, NautyCallSpec NL E I W n G bg bl bpt bo bopt bst bh bw)
     (hnr : ¬ L.NoreturnFn (fd uNauty "nauty")) (hKc : ∀ b, K b → b ∈ constBlocks NL)
     {Q : State × List Event → Prop} (m M : Mem)
-    (hSo : ∀ blk, m.blocks (NL.blk uNauty "stdout") = some blk → blk.alive = true ∧ 0 < blk.size) (log : List Event) {stk : List Frame} (hstk : Internal stk)
+    (log : List Event) {stk : List Frame} (hstk : Internal stk)
     (hD : DPre NL n G bg bl bpt bo bopt bst bh m) (hfn : FnBlock m (NL.blk uNauty "nauty") uNauty "nauty")
     (hF : FrB true L m (dA m.next) [dS m.next bg bl bpt bo bopt bst bh n] M)
     (hk : ∀ (k : Cont) (m₂ : Mem) (a' : Act) (log' : List Event), a'.fn = fd uNaugraph "densenauty" →
@@ -809,7 +827,7 @@ theorem denseBody (hIK : VCG.IKeep I K) (hDyn : Dynalloc1Rule NL E I W K) (hCF :
     (p : Nat → SrcPos)
     (hI : I (.stmt (dnB.body p) (.endBlock (List.range' m.next 9) .stop) (dA m.next) stk M, log)) :
     Reach (openLTS L E) I W Q (.stmt (dnB.body p) (.endBlock (List.range' m.next 9) .stop) (dA m.next) stk M, log) := by
-  have hK : ∀ b, K b → b < m.next := fun b hb => hD.tables.2 b (hKc b hb)
+  have hK : ∀ b, K b → b < m.next := fun b hb => hD.tables.2.1 b (hKc b hb)
   unfold dnB.body dnB.L655_2 at hI ⊢
   have hT := NL.target
   c_rule reach_vcg_block
@@ -833,7 +851,7 @@ theorem denseBody (hIK : VCG.IKeep I K) (hDyn : Dynalloc1Rule NL E I W K) (hCF :
     NL.resolves _ _ _ rfl (.inl (by decide +kernel))
   obtain ⟨dblk, hdb, hdr, -⟩ := ptrCellAt_some hD.statics.dispatch.1
   have hbt := (hD.tables.1 uNaugraph (by decide)).1
-  have hbtLt := hD.tables.2 (NL.blk uNaugraph "bit") (by
+  have hbtLt := hD.tables.2.1 (NL.blk uNaugraph "bit") (by
     unfold constBlocks
     exact List.mem_append_left _ (List.mem_flatMap.2 ⟨2, List.mem_range.2 (by decide), List.mem_map.2 ⟨"bit", by simp, rfl⟩⟩))
   have hBit : VCG.IntsAt m (NL.blk uNaugraph "bit") 0 8 false 64 (fun i => ((2 ^ (63 - i) : Nat) : Int)) := by
@@ -848,7 +866,7 @@ theorem denseBody (hIK : VCG.IKeep I K) (hDyn : Dynalloc1Rule NL E I W K) (hCF :
     (lt_of_blocks hD.ok hdb) hD.opts.2.2.1 hD.n1 hD.nMax (graph_ints hD.ok hD.n1 hD.rows) (graph_noLoop G) hres
     hBit hBal (by assumption) fun m₁ M₁ hK₁ hn₁ hb₁ hmv₁ hF₁ hI₁ => ?_
   refine reach_tail hIK hDyn hNS hnr hCF hstk p hD hfn (fun h => (hD.writes bopt (by simp)).2 (hKc _ h))
-    (fun x blk hx => const_live hD hSo x (hKc x hx) blk) hK₁ hn₁ hb₁ (r := m) (hmv₁ m _ (LvccNautyProofs.Spec.ChangesOnly.refl hD.ok.fresh _)) hF₁ hI₁
+    (fun x blk hx => const_live hD x (hKc x hx) blk) hK₁ hn₁ hb₁ (r := m) (hmv₁ m _ (LvccNautyProofs.Spec.ChangesOnly.refl hD.ok.fresh _)) hF₁ hI₁
     fun m₄ M₄ log₄ hF₄ hK₄ hn₄ hb₄ hco₄ hlog hpos hlab hcg herr hI₄ => ?_
   refine reach_nullSeqEnd hIK hI₄ fun hI₅ => ?_
   refine reach_vcg_end hIK hF₄ hI₅ fun M₅ hF₅ _ hI₆ => ?_

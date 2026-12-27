@@ -58,5 +58,15 @@ structure NautyLink (L : Linked) where
     L.resolve u₁ name = some (blk u₁ name) → L.resolve u₂ name = some (blk u₂ name) →
     (∀ g ∈ p₁.globals.toList, g.symbol = name → g.linkage ≠ .internal) →
     (∀ g ∈ p₂.globals.toList, g.symbol = name → g.linkage ≠ .internal) → blk u₁ name = blk u₂ name
+  /-- v17 item 2: the link has exactly the six units (with `units`, `L.units`
+  is `General.units`). Discharged by `decide` on the real link. -/
+  nunits : L.units.length = 6
+  /-- v17 item 9: no defined function of the six units but `alloc_error` is
+  declared `_Noreturn` (`L.NoreturnFn`), so a call to one returns to its
+  caller (`reach_vcg_asgCallGStmt`'s `hnr`). `alloc_error` is nautil.c:732's
+  `_Noreturn` function, reached only from `DYNALLOC1`'s malloc-failure branch
+  as a statement call. Discharged by `decide` on the real link (`Top/Link.lean`). -/
+  noreturn : ∀ u p f, unitProg u = some p → (declIn p f).body.isSome → f ≠ "alloc_error" →
+    ¬ L.NoreturnFn (declIn p f)
 
 end LvccNautyProofs.Spec

@@ -46,10 +46,6 @@ def ofBool (b : Bool) : Int := if b then 1 else 0
 /-- `m` for `n` vertices. -/
 abbrev mw (n : Nat) : Int := TrackerTheorems.Graphs.words n
 
-/-- **A block of the environment's heap** (v16): as `EnvOps.alloc` makes it
-(owner `.envHeap`, shared, exposed), alive or freed. -/
-def EnvHeapBlk (blk : Block) : Prop := blk.owner = .envHeap ∧ blk.shared = true ∧ blk.exposed = true
-
 /-- **A written block stays the same object** (v16): every attribute but its
 bytes kept, and alive as it was, or a heap block freed (`FreedynSpec`, a
 `DYNALLOC1`'s `free`). A block absent stays absent. -/
@@ -60,10 +56,12 @@ def BlkShape : Option Block → Option Block → Prop
       blk.owner = o.owner ∧ blk.born = o.born ∧ blk.ty = o.ty ∧
       ((blk.alive = o.alive ∧ blk.died = o.died) ∨ (EnvHeapBlk o ∧ blk.alive = false))
 
-/-- `M` with the parts a call may change taken from `m` (v16, `CallFrame.rest`). -/
+/-- `M` with the parts a call may change taken from `m` (v16, `CallFrame.rest`;
+v17 item 10: `ambRep` too, which `SameObj.ambLink` rewrites, `Mem.link`). -/
 def callRest (m M : Mem) : Mem :=
   { M with blocks := m.blocks, next := m.next, clock := m.clock, extCalls := m.extCalls,
-           ambNext := m.ambNext, ambChoice := m.ambChoice, constraints := m.constraints }
+           ambNext := m.ambNext, ambChoice := m.ambChoice, ambRep := m.ambRep,
+           constraints := m.constraints }
 
 /-- **The frame of a call** (v16; VCG PR3's `KeepsOn`, the caller's frame
 rebuilt across a call needs it): the return memory `M` differs from the call's
@@ -84,6 +82,10 @@ structure CallFrame (m M : Mem) (bs : List BlockId) (cs : List PlaceCon) : Prop 
   clock_le : m.clock ≤ M.clock
   ambNext_le : m.ambNext ≤ M.ambNext
   choice : ∀ i v, m.ambChoice i = some v → M.ambChoice i = some v
+  /-- v17 item 10: ambiguity classes only merge (`Mem.link`, `SameObj.ambLink`). -/
+  rep : ∀ i j, m.ambRep i = m.ambRep j → M.ambRep i = M.ambRep j
+  /-- v17 item 10: a choice made for an identifier's class stays made, through merges. -/
+  choiceKept : ∀ i c, m.choiceOf i = some c → M.choiceOf i = some c
   cons : M.constraints = cs ++ m.constraints
   rest : callRest m M = m
 
@@ -103,7 +105,7 @@ def KeptOutside (m M : Mem) (b : BlockId) (off len : Nat) : Prop :=
 (`Keeps`, the frame a body's return gives), changes only any `bs`. -/
 theorem ChangesOnly.of_keeps {m M : Mem} (h : Keeps m M) (bs : List BlockId) : ChangesOnly m M bs := by
   refine ⟨[], h.next_le, fun b hb _ => h.old b hb, ?_, fun b blk hb hg => .inr (h.dead b blk hb hg),
-    fun b blk hb hg => .inr (h.priv b blk hb hg), h.fresh, h.clock_le, ?_, ?_, ?_, ?_⟩
+    fun b blk hb hg => .inr (h.priv b blk hb hg), h.fresh, h.clock_le, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro b _ hb
     rw [h.old b hb]
     cases m.blocks b with
@@ -112,6 +114,10 @@ theorem ChangesOnly.of_keeps {m M : Mem} (h : Keeps m M) (bs : List BlockId) : C
   all_goals have e := h.rest
   · have := congrArg Mem.ambNext e; simp only at this; omega
   · intro i v hv; have := congrArg Mem.ambChoice e; simp only at this; rw [this]; exact hv
+  · intro i j hij; have := congrArg Mem.ambRep e; simp only at this; rw [this]; exact hij
+  · intro i c hc
+    have e1 := congrArg Mem.ambRep e; have e2 := congrArg Mem.ambChoice e; simp only at e1 e2
+    unfold Mem.choiceOf at hc ⊢; rw [e1, e2]; exact hc
   · have := congrArg Mem.constraints e; simp only at this; simp [this]
   · rw [← e]; rfl
 
@@ -130,7 +136,7 @@ theorem ChangesOnly.refl {m : Mem} (h : Mem.Fresh m) (bs : List BlockId) : Chang
          dead := fun b blk hb hg => absurd hg (by rw [h b hb]; simp)
          priv := fun b blk hb hg => absurd hg (by rw [h b hb]; simp)
          fresh := h, clock_le := Nat.le_refl _, ambNext_le := Nat.le_refl _,
-         choice := fun _ _ h => h, cons := rfl, rest := rfl }⟩
+         choice := fun _ _ h => h, rep := fun _ _ h => h, choiceKept := fun _ _ h => h, cons := rfl, rest := rfl }⟩
 
 /-- The image of a set under `perm` (nautil.c's `permset`): `perm[i]` for each `i`. -/
 def permImage {n : Nat} (s : VSet n) (perm : Array Nat) : VSet n :=
@@ -162,10 +168,6 @@ def dynTable (n : Nat) (d : Dyns) : List (Nat × String × String × Nat × Nat 
    (2, "workset", "workset_sz", 8, TrackerTheorems.Graphs.words n, d.ngWorkset),
    (2, "bucket", "bucket_sz", 4, n + 2, d.ngBucket)]
 
-/-- The memory holds the scratch arrays' state `d`. -/
-def DynsAt {L : Linked} (S : NautyLink L) (m : Mem) (n : Nat) (d : Dyns) : Prop :=
-  ∀ e ∈ dynTable n d, DynAt m (S.blk e.1 e.2.1) (S.blk e.1 e.2.2.1) e.2.2.2.1 e.2.2.2.2.2
-
 /-- Each is unallocated or big enough (so no `DYNALLOC1` frees; `n` and `m` are
 fixed for a run). -/
 def DynsReady (n : Nat) (d : Dyns) : Prop :=
@@ -180,6 +182,32 @@ def DynsNext (n : Nat) (d d' : Dyns) : Prop :=
 def dynBlocks {L : Linked} (S : NautyLink L) (n : Nat) (d : Dyns) : List BlockId :=
   (dynTable n d).flatMap fun e => [S.blk e.1 e.2.1, S.blk e.1 e.2.2.1] ++ (e.2.2.2.2.2.map (·.1)).toList
 
+/-- **An allocated array's block is no static and no constant block** (v17
+item 22 (ii)): `malloc`'s block is at or above the memory's `next`, and the
+statics and constant blocks are below it. -/
+def DynBlkApart {L : Linked} (S : NautyLink L) (o : Option (BlockId × Nat)) : Prop :=
+  ∀ b cap, o = some (b, cap) → b ∉ staticBlocks S ∧ b ∉ constBlocks S
+
+/-- The memory holds the scratch arrays' state `d`. v17: each entry's pointer
+and size statics are not shared with the environment (item 21: a store to
+them is `reach_vcg_assignLt`'s), the blocks are distinct (item 22 (i): a
+`DYNFREE` of one array keeps the others), and each allocated array's block
+is no static and no constant block (item 22 (ii)). -/
+def DynsAt {L : Linked} (S : NautyLink L) (m : Mem) (n : Nat) (d : Dyns) : Prop :=
+  (∀ e ∈ dynTable n d, DynAt m (S.blk e.1 e.2.1) (S.blk e.1 e.2.2.1) e.2.2.2.1 e.2.2.2.2.2 ∧
+    (∀ b ∈ [S.blk e.1 e.2.1, S.blk e.1 e.2.2.1], ∀ blk, m.blocks b = some blk → blk.shared = false) ∧
+    DynBlkApart S e.2.2.2.2.2) ∧
+  (dynBlocks S n d).Nodup
+
+/-- **Each scratch array the callee allocated is fresh** (v17 item 8; moved
+here from `C/CallPre.lean`): an entry of the next state `d'` not in `d` has
+its block at or above `N`, the call memory's `next`, so it is no caller
+parameter block, which the caller's return frees. -/
+def FreshDyns (n : Nat) (d d' : Dyns) (N : Nat) : Prop :=
+  ∀ (i : Nat) (e e' : Nat × String × String × Nat × Nat × Option (BlockId × Nat)),
+    (dynTable n d)[i]? = some e → (dynTable n d')[i]? = some e' →
+    ∀ b cap, e'.2.2.2.2.2 = some (b, cap) → e.2.2.2.2.2 ≠ some (b, cap) → N ≤ b
+
 /-- The population count of a byte. -/
 def popc8 (j : Nat) : Nat := (List.range 8).countP fun k => j.testBit k
 
@@ -190,13 +218,6 @@ def BitTab (m : Mem) (b : BlockId) : Prop :=
 /-- nauty.h's `bytecount`: `bytecount[j]` is the number of 1-bits of `j`. -/
 def CountTab (m : Mem) (b : BlockId) : Prop :=
   LiveObj m b (4 * 256) ∧ ∀ j, j < 256 → cellValAt m b (4 * j) 4 true 4 = some (popc8 j : Int)
-
-/-- The blocks no call into nauty writes: each unit's tables,
-`nauty_kill_request`, and glibc's `stdout` object (read at nauty.c:393; its
-bytes are `I`'s state part, v6b). -/
-def constBlocks {L : Linked} (S : NautyLink L) : List BlockId :=
-  ((List.range 3).flatMap fun u => ["bit", "leftbit", "bytecount"].map (S.blk u)) ++
-    [S.blk uNauty "nauty_kill_request", S.blk uNauty "stdout"]
 
 /-- **The blocks a call writes are writable** (v14): each is `WritableAt`
 (an object with no `const` and no `volatile` part: a store to it is
@@ -214,7 +235,13 @@ creates, its parameters included, is protected (`IFits`). -/
 def AllTables {L : Linked} (S : NautyLink L) (m : Mem) : Prop :=
   (∀ u, u < 3 → BitTab m (S.blk u "bit") ∧ LvccNautyProofs.C.LbTab (S.blk u "leftbit") m ∧
     CountTab m (S.blk u "bytecount")) ∧
-  ∀ b ∈ constBlocks S, b < m.next
+  (∀ b ∈ constBlocks S, b < m.next) ∧
+  /- v17 item 23: every constant block is alive and non-empty (`nauty_kill_request`,
+  a static `int`; `stdout`, the environment's `FILE`; never freed). -/
+  (∀ b ∈ constBlocks S, ∃ blk, m.blocks b = some blk ∧ blk.alive = true ∧ 0 < blk.size) ∧
+  /- v17 item 1: every function a unit defines has its live function block
+  (`CallOK.fn`), so every call, direct or through `dispatch`, finds its callee. -/
+  ∀ u p f, unitProg u = some p → (declIn p f).body.isSome → FnBlockAt m (S.blk u f) u f
 
 /-- `a` is a permutation of `0, …, n-1`. -/
 def IsPerm (n : Nat) (a : Array Nat) : Prop :=
@@ -236,16 +263,20 @@ variable {L : Linked} (S : NautyLink L) (E : EnvSpec) (I : State × List Event �
 takes what it needs of `malloc`'s rule for them as a hypothesis) whose
 precondition adds the scratch arrays' state `d`, its blocks writable
 (v14, `Writes`: a `DYNALLOC1` stores to the static pointer and size, and
-the call to the array). Its postcondition gives the next state `d'`, its
-blocks writable too, which `Post` sees. The trace grows only by `Quiet` events:
+the call to the array). v17 item 7: and its blocks below `next`, so the
+callee's `Pre` carries to the call memory (`pushArgs`: no parameter block is
+one of them). Its postcondition gives the next state `d'`, its
+blocks writable too, which `Post` sees; v17 item 8: each newly allocated
+array's block is at or above the call memory's `next` (`FreshDyns`). The trace grows only by `Quiet` events:
 the `malloc` and `free` calls and the volatile reads of `nauty_kill_request`.
 `Post` states its frame with `dynBlocks S n d` included. -/
 def ASpecD (u : Nat) (fd₀ : FunctionDecl) (fb₀ : FunctionBody) (n : Nat) (d : Dyns)
     (Pre : List Val → Mem → Prop) (Post : Dyns → List Val → Mem → Val → Mem → Prop) : Prop :=
   OpenSpec L E I W u fd₀ fb₀ (fun _ args m => AllTables S m ∧ Pre args m ∧ DynsAt S m n d ∧ DynsReady n d ∧
-      Writes S m (dynBlocks S n d))
+      Writes S m (dynBlocks S n d) ∧ (∀ b ∈ dynBlocks S n d, b < m.next))
     (fun log args m r log' M => (∃ evs, log' = log ++ evs ∧ Quiet evs) ∧
-      ∃ d', DynsAt S M n d' ∧ DynsNext n d d' ∧ Writes S M (dynBlocks S n d') ∧ Post d' args m r M)
+      ∃ d', DynsAt S M n d' ∧ DynsNext n d d' ∧ Writes S M (dynBlocks S n d') ∧ FreshDyns n d d' m.next ∧
+        Post d' args m r M)
 
 /-- **An allocating specification** (`ASpecD`) whose `Post` does not need the
 next scratch state. -/
@@ -310,20 +341,27 @@ def OrbjoinSpec (n : Nat) (orbits map : Array Nat) (bo bm : BlockId) : Prop :=
       orbits.size = n ∧ map.size = n ∧ (∀ i (_h : i < n), orbits[i]! ≤ i ∧ map[i]! < n) ∧ bo ≠ bm)
     (fun _ m r M => r = iv (orbjoin orbits map n).2 ∧ NatsAt M bo 0 (orbjoin orbits map n).1 ∧ ChangesOnly m M [bo])
 
-def FmpermSpec (n : Nat) (perm : Array Nat) (bp bf bmcr : BlockId) (d : Dyns) : Prop :=
+/-- v17 item 13: `fix` and `mcr` are at word offsets `ofix`, `omcr` of one
+block `bw` (nauty.c:984, 997: `fmperm(workperm, fmptr, fmptr+M, M, n)`), as
+`FmptnSpec`'s; v17 item 24: `1 ≤ n` (`DYNALLOC1` of `n` makes its call). -/
+def FmpermSpec (n : Nat) (perm : Array Nat) (bp bw : BlockId) (ofix omcr : Nat) (d : Dyns) : Prop :=
   ASpec S E I W uNautil (fd uNautil "fmperm") (fb uNautil "fmperm") n d
-    (fun args m => AllTables S m ∧ ArgsAre m args [pb bp, pb bf, pb bmcr, iv (mw n), iv n] ∧ n ≤ nMax ∧ NatsAt m bp 0 perm ∧
-      IsPerm n perm ∧ LiveAt m bf (8 * TrackerTheorems.Graphs.words n) 8 ∧
-      LiveAt m bmcr (8 * TrackerTheorems.Graphs.words n) 8 ∧ Writes S m [bf, bmcr] ∧ bf ≠ bmcr ∧ bf ≠ bp ∧ bmcr ≠ bp)
-    (fun _ m _ M => SetAt M n bf 0 (fmperm perm n).1 ∧ SetAt M n bmcr 0 (fmperm perm n).2 ∧ ChangesOnly m M (dynBlocks S n d ++ [bf, bmcr]))
+    (fun args m => AllTables S m ∧ ArgsAre m args [pb bp, .ptr (.blk bw ofix .whole), .ptr (.blk bw omcr .whole),
+        iv (mw n), iv n] ∧ 1 ≤ n ∧ n ≤ nMax ∧ NatsAt m bp 0 perm ∧ IsPerm n perm ∧
+      LiveAt m bw (max ofix omcr + 8 * TrackerTheorems.Graphs.words n) 8 ∧ 8 ∣ ofix ∧ 8 ∣ omcr ∧
+      Writes S m [bw] ∧ bw ≠ bp ∧
+      (ofix + 8 * TrackerTheorems.Graphs.words n ≤ omcr ∨ omcr + 8 * TrackerTheorems.Graphs.words n ≤ ofix))
+    (fun _ m _ M => SetAt M n bw ofix (fmperm perm n).1 ∧ SetAt M n bw omcr (fmperm perm n).2 ∧
+      ChangesOnly m M (dynBlocks S n d ++ [bw]))
 
-/-- `fix` and `mcr` may be inside the workspace block, at word offsets. -/
+/-- `fix` and `mcr` may be inside the workspace block, at word offsets
+(v17 item 5: 8-aligned, as the `setword` cells are). -/
 def FmptnSpec (n inf : Nat) (lab ptn : Array Nat) (level : Nat) (bl bpt bw : BlockId) (ofix omcr : Nat) : Prop :=
   OSpec (L := L) E I W uNautil (fd uNautil "fmptn") (fb uNautil "fmptn")
     (fun args m => AllTables S m ∧ ArgsAre m args [pb bl, pb bpt, iv level, .ptr (.blk bw ofix .whole), .ptr (.blk bw omcr .whole),
         iv (mw n), iv n] ∧ n ≤ nMax ∧ NatsAt m bl 0 lab ∧ PtnAt m inf bpt 0 ptn ∧ level < inf ∧ inf ≤ n + 2 ∧ IsPerm n lab ∧ PtnClosed n ptn level ∧
-      LiveAt m bw (max ofix omcr + 8 * TrackerTheorems.Graphs.words n) 8 ∧ Writes S m [bw] ∧ bw ≠ bl ∧ bw ≠ bpt ∧
-      (ofix + 8 * TrackerTheorems.Graphs.words n ≤ omcr ∨ omcr + 8 * TrackerTheorems.Graphs.words n ≤ ofix))
+      LiveAt m bw (max ofix omcr + 8 * TrackerTheorems.Graphs.words n) 8 ∧ 8 ∣ ofix ∧ 8 ∣ omcr ∧ Writes S m [bw] ∧
+      bw ≠ bl ∧ bw ≠ bpt ∧ (ofix + 8 * TrackerTheorems.Graphs.words n ≤ omcr ∨ omcr + 8 * TrackerTheorems.Graphs.words n ≤ ofix))
     (fun _ m _ M => SetAt M n bw ofix (fmptn lab ptn level n).1 ∧ SetAt M n bw omcr (fmptn lab ptn level n).2 ∧
       ChangesOnly m M [bw])
 
@@ -349,7 +387,10 @@ def LongpruneSpec (n : Nat) (tcell fixedpts : VSet n) (autos : Array (VSet n × 
   OSpec (L := L) E I W uNautil (fd uNautil "longprune") (fb uNautil "longprune")
     (fun args m => AllTables S m ∧ ArgsAre m args [pb bt, pb bf, pb bw, .ptr (.blk bw (8 * 2 * TrackerTheorems.Graphs.words n * autos.size) .whole),
         iv (mw n)] ∧ n ≤ nMax ∧ SetAt m n bt 0 tcell ∧ SetAt m n bf 0 fixedpts ∧ StoreAt m n bw autos ∧
-      autos.size ≤ 500 ∧ Writes S m [bt, bf] ∧ bt ≠ bf ∧ bt ≠ bw)
+      autos.size ≤ 500 ∧ Writes S m [bt, bf] ∧ bt ≠ bf ∧ bt ≠ bw ∧
+      /- v17 item 4: `bw` is live (the pointer comparison `bottom < top`,
+      nautil.c:651, `cv_ptrRel`, needs it when `autos` is empty). -/
+      LiveObj m bw 0)
     (fun _ m _ M => SetAt M n bt 0 (longprune tcell fixedpts autos) ∧ ChangesOnly m M [bt, bf])
 
 /-! ## WP2: refinement -/
@@ -412,7 +453,11 @@ def TargetcellSpec (n inf : Nat) (ctx : Ctx n) (lab ptn : Array Nat) (level : Na
     (fun _ m r M => r = iv (targetcell ctx lab ptn level 100 hint) ∧ ChangesOnly m M (dynBlocks S n d ++ []))
 
 /-- `maketargetcell` (nautil.c, but WP3's): the cell `targetcell` picks, as a
-set, its size and its position. -/
+set, its size and its position. v17: the callee is `dispatch_graph`'s
+`targetcell`, naugraph.c's (item 16; nautil.c's `targetcell` is only the
+parameter's name); `lab` is none of the cells written, which are stored before
+it is read (item 18); and the arrays it reads or writes are no scratch
+array's, which the callee may reallocate (item 17). -/
 def MaketargetcellSpec (n inf : Nat) (ctx : Ctx n) (lab ptn : Array Nat) (level : Nat) (hint : Int)
     (bg bl bpt bt bsz bpos btc : BlockId) (d : Dyns) : Prop :=
   ASpec S E I W uNautil (fd uNautil "maketargetcell") (fb uNautil "maketargetcell") n d
@@ -420,7 +465,8 @@ def MaketargetcellSpec (n inf : Nat) (ctx : Ctx n) (lab ptn : Array Nat) (level 
         iv (mw n), iv n] ∧ n ≤ nMax ∧ RowsAt m n bg 0 ctx.g ∧ NatsAt m bl 0 lab ∧ PtnAt m inf bpt 0 ptn ∧
       level < inf ∧ inf ≤ n + 2 ∧ -1 ≤ hint ∧ hint < n ∧ IsPerm n lab ∧ PtnClosed n ptn level ∧
       (∃ i, i < n ∧ ptn[i]! > level) ∧ LiveAt m bt (8 * TrackerTheorems.Graphs.words n) 8 ∧
-      LiveAt m bsz 4 4 ∧ LiveAt m bpos 4 4 ∧ btc = S.blk uNautil "targetcell" ∧ Writes S m [bt, bsz, bpos] ∧ [bt, bsz, bpos].Nodup)
+      LiveAt m bsz 4 4 ∧ LiveAt m bpos 4 4 ∧ btc = S.blk uNaugraph "targetcell" ∧ Writes S m [bt, bsz, bpos] ∧
+      [bl, bt, bsz, bpos].Nodup ∧ ∀ b ∈ [bl, bpt, bt, bsz, bpos], b ∉ dynBlocks S n d)
     (fun _ m _ M => let cp := targetcell ctx lab ptn level 100 hint
       IntAt M bpos 0 cp ∧ IntAt M bsz 0 (cellEnd ptn level cp + 1 - cp) ∧ SetAt M n bt 0 (cellSet lab ptn level cp) ∧
       ChangesOnly m M (dynBlocks S n d ++ [bt, bsz, bpos]))
@@ -432,11 +478,13 @@ def IsautomSpec (n : Nat) (ctx : Ctx n) (perm : Array Nat) (bg bp : BlockId) : P
     (fun _ m r M => r = iv (ofBool (isautom ctx perm)) ∧ ChangesOnly m M [])
 
 /-- `testcanlab` and `updatecan` allocate naugraph.c's `workperm` (and
-`testcanlab` its `workset`) on first use. -/
+`testcanlab` its `workset`) on first use (v17 item 24: `1 ≤ n`, so the
+`DYNALLOC1` of `n` makes its call). -/
 def TestcanlabSpec (n : Nat) (ctx : Ctx n) (canong : Array (VSet n)) (lab : Array Nat) (bg bc bl bsr : BlockId) (d : Dyns) :
     Prop :=
   ASpec S E I W uNaugraph (fd uNaugraph "testcanlab") (fb uNaugraph "testcanlab") n d
-    (fun args m => AllTables S m ∧ ArgsAre m args [pb bg, pb bc, pb bl, pb bsr, iv (mw n), iv n] ∧ n ≤ nMax ∧ RowsAt m n bg 0 ctx.g ∧
+    (fun args m => AllTables S m ∧ ArgsAre m args [pb bg, pb bc, pb bl, pb bsr, iv (mw n), iv n] ∧ 1 ≤ n ∧ n ≤ nMax ∧
+      RowsAt m n bg 0 ctx.g ∧
       RowsAt m n bc 0 canong ∧ NatsAt m bl 0 lab ∧ IsPerm n lab ∧ LiveAt m bsr 4 4 ∧ Writes S m [bsr])
     (fun _ m r M => r = iv (testcanlab ctx canong lab).1 ∧ IntAt M bsr 0 (testcanlab ctx canong lab).2 ∧
       ChangesOnly m M (dynBlocks S n d ++ [bsr]))
@@ -444,7 +492,8 @@ def TestcanlabSpec (n : Nat) (ctx : Ctx n) (canong : Array (VSet n)) (lab : Arra
 def UpdatecanSpec (n : Nat) (ctx : Ctx n) (canong : Array (VSet n)) (lab : Array Nat) (samerows : Nat)
     (bg bc bl : BlockId) (d : Dyns) : Prop :=
   ASpec S E I W uNaugraph (fd uNaugraph "updatecan") (fb uNaugraph "updatecan") n d
-    (fun args m => AllTables S m ∧ ArgsAre m args [pb bg, pb bc, pb bl, iv samerows, iv (mw n), iv n] ∧ n ≤ nMax ∧ RowsAt m n bg 0 ctx.g ∧
+    (fun args m => AllTables S m ∧ ArgsAre m args [pb bg, pb bc, pb bl, iv samerows, iv (mw n), iv n] ∧ 1 ≤ n ∧ n ≤ nMax ∧
+      RowsAt m n bg 0 ctx.g ∧
       RowsAt m n bc 0 canong ∧ NatsAt m bl 0 lab ∧ IsPerm n lab ∧ samerows ≤ n ∧ Writes S m [bc])
     (fun _ m _ M => RowsAt M n bc 0 (updatecan ctx canong lab samerows) ∧ ChangesOnly m M (dynBlocks S n d ++ [bc]))
 
@@ -472,12 +521,18 @@ def dnworkBlocks (dw : Option (BlockId × Nat)) : List BlockId :=
 
 /-- `nautil_freedyn()` (unit 1) and `naugraph_freedyn()` (unit 2): `DYNFREE` each
 of the unit's arrays (free it if allocated, null the pointer, zero the size);
-unit 2's include `dnwork`, in state `dw`. -/
+unit 2's include `dnwork`, in state `dw`. v17: `dnwork`'s statics unshared
+(item 21) and its block apart (item 22), as `DynsAt`'s entries; all of the
+blocks below `next` (item 7). -/
 def FreedynSpec (u : Nat) (f : String) (n : Nat) (d : Dyns) (dw : Option (BlockId × Nat)) : Prop :=
   OpenSpec L E I W u (fd u f) (fb u f)
     (fun _ args m => AllTables S m ∧ ArgsAre m args [] ∧ DynsAt S m n d ∧
-      (u = uNaugraph → DynAt m (S.blk uNaugraph "dnwork") (S.blk uNaugraph "dnwork_sz") 8 dw) ∧
-      Writes S m (dynBlocks S n d ++ if u = uNaugraph then dnworkBlocks S dw else []))
+      (u = uNaugraph → DynAt m (S.blk uNaugraph "dnwork") (S.blk uNaugraph "dnwork_sz") 8 dw ∧
+        (∀ b ∈ [S.blk uNaugraph "dnwork", S.blk uNaugraph "dnwork_sz"], ∀ blk, m.blocks b = some blk →
+          blk.shared = false) ∧
+        DynBlkApart S dw ∧ (dynBlocks S n d ++ dnworkBlocks S dw).Nodup) ∧
+      Writes S m (dynBlocks S n d ++ if u = uNaugraph then dnworkBlocks S dw else []) ∧
+      ∀ b ∈ (dynBlocks S n d ++ if u = uNaugraph then dnworkBlocks S dw else []), b < m.next)
     (fun log _ m _ log' M => (∃ evs, log' = log ++ evs ∧ Quiet evs) ∧ DynsAt S M n (d.clear u) ∧
       Writes S M (dynBlocks S n (d.clear u)) ∧
       (u = uNaugraph → DynAt M (S.blk uNaugraph "dnwork") (S.blk uNaugraph "dnwork_sz") 8 none) ∧

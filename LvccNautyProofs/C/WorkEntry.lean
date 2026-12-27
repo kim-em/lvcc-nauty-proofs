@@ -112,9 +112,9 @@ theorem statics_lt_entry {L : Linked} {NL : NautyLink L} {n : Nat} {G : TrackerT
     exact lt_of_some hfr (blk := blk)
       (by rw [heq b (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hb)) e1 e2]; exact hblk)
   have hdyn : ∀ e ∈ dynTable n Dyns.none, ∃ blk, m₀.blocks (NL.blk e.1 e.2.2.1) = some blk := fun e he => by
-    have := hS.dyns e he
+    have := (hS.dyns.1 e he).1
     simp only [dynTable, Dyns.none, List.mem_cons, List.not_mem_nil, or_false] at he
-    rcases he with rfl | rfl | rfl | rfl <;> exact ex_cells this
+    rcases he with rfl | rfl | rfl | rfl <;> exact ex_cells this.1
   unfold staticBlocks at hb
   rcases List.mem_append.mp hb with hb | hb
   rcases List.mem_append.mp hb with hb | hb

@@ -327,7 +327,8 @@ theorem recBody {NS : NautyLink L} (hT : L.target = Target.x86_64_linux) (hIK : 
     cellsAt_of_blocks (hbl₇ H.ptn (by
       intro h; simp only [List.mem_cons, List.not_mem_nil, or_false] at h
       rcases h with h | h | h | h | h <;> exact hpS (h ▸ by simp [staticBlocks]))) hC₁
-  have hst := NautyState.frameRecover hs hap hSF.blocksFrame hSF.ptrsFrame (AttrsFrame.trans hA₁ hA₇) ⟨_, hC₇, hm.1⟩
+  have hst := NautyState.frameRecover hs hap hSF.blocksFrame hSF.ptrsFrame (AttrsFrame.trans hA₁ hA₇)
+    hSF.cellsKept hSF.shapeKept (Nat.le_of_eq hnn.symm) ⟨_, hC₇, hm.1⟩
     v1 v2 v3 v4 v5
   have hst' : NautyState NS m₇ H inf ctx (Hex.GraphIso.Nauty.recover inf level st) := by
     rw [recover_frame inf level st]; exact hst
@@ -360,7 +361,8 @@ set_option maxHeartbeats 4000000 in
 STAGING (literal ptn argument; lift owner per ALL.txt staging-literal-heapptr):
 the arguments are exactly the templates, `args = [pb H.ptn, iv level]`; and
 the interim `hlt`/`hslt` (v17 item 15): every ghost heap block and every
-static is below the call memory's `next`. -/
+static is below the call memory's `next`. The Post adds that `recover`
+returns no value (`r = .void`), which a caller's `reach_vcg_callGStmt` asks. -/
 theorem recoverOSpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : State × List Event → Prop}
     (hI : IFits S I) (n inf : Nat) (ctx : Ctx n) (st : Search n) (H : Heap) (level : Nat) :
     OSpec (L := L) E I W uNauty (fd uNauty "recover") (fb uNauty "recover")
@@ -368,8 +370,8 @@ theorem recoverOSpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : Sta
         (∀ b ∈ staticBlocks S, b < m.next) ∧
         AllTables S m ∧ ArgsAre m args [pb H.ptn, iv level] ∧ n ≤ nMax ∧ inf = n + 2 ∧ level ≤ n ∧
         st.ptn.size = n ∧ NautyState S m H inf ctx st ∧ HeapApart S H)
-      (fun _ m _ M => NautyState S M H inf ctx (Hex.GraphIso.Nauty.recover inf level st) ∧
-        ChangesOnly m M (H.ptn :: staticBlocks S)) := by
+      (fun _ m r M => NautyState S M H inf ctx (Hex.GraphIso.Nauty.recover inf level st) ∧
+        ChangesOnly m M (H.ptn :: staticBlocks S) ∧ r = .void) := by
   obtain ⟨Kp, hIK, hKc, -⟩ := hI
   rintro log Q m stk args - hIe hok ⟨rfl, hlt, hslt, hAT, -, hn, -, hl, hsz, hs, hap⟩ hk
   have hfr : Mem.Fresh m := hok.fresh
@@ -385,12 +387,12 @@ theorem recoverOSpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : Sta
     all_goals c_side
   obtain ⟨p, hp⟩ := C.Recover.recB.eq
   rw [hp] at hI' ⊢
-  refine C.Recover.recBody S.target hIK m M' (fun b hb => hAT.2 b (hKc b hb)) hKc hs hap hfr hsz hn hl hlt hslt hF p
+  refine C.Recover.recBody S.target hIK m M' (fun b hb => hAT.2.1 b (hKc b hb)) hKc hs hap hfr hsz hn hl hlt hslt hF p
     ?_ hI'
   intro a' M₂ hfn hu hNS hCO hok₂ hI₂
   refine Only.reachSame hIK only_nullStop rfl rfl hI₂ fun hI₃ => ?_
   exact hk .stop M₂ a' .void log hI₃ hfn hu (by simpa [Cont.scopes, Mem.freeAll] using hok₂)
-    (by simp only [Cont.scopes, Mem.freeAll]; exact ⟨trivial, hNS, hCO⟩)
+    (by simp only [Cont.scopes, Mem.freeAll]; exact ⟨trivial, hNS, hCO, trivial⟩)
 
 /-- info: 'LvccNautyProofs.Spec.recoverOSpec_blk' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms recoverOSpec_blk

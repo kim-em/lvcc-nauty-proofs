@@ -110,7 +110,7 @@ theorem psPre_of_spec {L : Linked} (S : NautyLink L) {K : BlockId → Prop} (hKc
       lbV := fun j hj => by rw [← lbN_eq]; exact hlb.val j hj
       lbC := lb_mem S
       btC := bt_mem S
-      cbLt := hT.2
+      cbLt := hT.2.1
       hKc := hKc
       nMax := by simpa [TrackerTheorems.NautyCanonIO.nMax] using hn
       set1 := cellsAt_conv hws

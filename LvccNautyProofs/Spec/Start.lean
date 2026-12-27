@@ -142,7 +142,10 @@ variable (E : EnvSpec)
 options (`bopt`, `CanonOpts`), from the statics' startup values
 (`StartStatics`): the canonical labelling into `lab`, the canonical graph into
 `h`, `stats.errstatus = 0`. It stores `options->digraph` back (naugraph.c:678), so
-`bopt` is in the frame. Open: it allocates. -/
+`bopt` is in the frame. Open: it allocates. v17 item 3: the kept blocks are
+blocks of the call memory (`keptLt`; at startup `Top.kept_lt_next`), and
+(items 1, 2, 9) `nauty`'s function block comes from `AllTables`, the link's
+units and `_Noreturn` facts from `NautyLink`. -/
 def DensenautySpec (I : State × List Event → Prop) (W : State × List Event → Prop)
     (n : Nat) (G : TrackerTheorems.Graphs.Graph n) (bg bl bpt bo bopt bst bh : BlockId) : Prop :=
   OpenSpec L E I W uNaugraph (fd uNaugraph "densenauty") (fb uNaugraph "densenauty")
@@ -150,7 +153,8 @@ def DensenautySpec (I : State × List Event → Prop) (W : State × List Event �
       1 ≤ n ∧ n ≤ nMax ∧ (∀ i : Fin n, WordsAt m bg (8 * TrackerTheorems.Graphs.words n * i.val) (row G i)) ∧
       StartStatics S m n ∧ ArgsApart S [bg, bl, bpt, bo, bopt, bst, bh] ∧ CanonOpts S m bopt ∧
       LiveAt m bl (4 * n) 4 ∧ LiveAt m bpt (4 * n) 4 ∧ LiveAt m bo (4 * n) 4 ∧ LiveAt m bst 88 8 ∧
-      LiveAt m bh (8 * TrackerTheorems.Graphs.words n * n) 8 ∧ Writes S m [bl, bpt, bo, bopt, bst, bh])
+      LiveAt m bh (8 * TrackerTheorems.Graphs.words n * n) 8 ∧ Writes S m [bl, bpt, bo, bopt, bst, bh] ∧
+      (∀ b ∈ keptBlocks S, b < m.next))
     (fun log _ m _ log' M => (∃ evs, log' = log ++ evs ∧ Quiet evs) ∧ ∃ (h : 0 < n),
       let res := run n (rowsOf ((toHex G).singleColor h)) (List.range n).toArray [n - 1]
       NatsAt M bl 0 res.canonlab ∧ RowsAt M n bh 0 res.canong ∧ IntAt M bst (stOff "errstatus") 0 ∧

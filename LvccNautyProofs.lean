@@ -42,6 +42,7 @@ import LvccNautyProofs.C.Refine206B1
 import LvccNautyProofs.C.Refine206
 import LvccNautyProofs.C.FirstterminalStatics
 import LvccNautyProofs.C.Firstterminal
+import LvccNautyProofs.C.SearchCalls
 import LvccNautyProofs.C.NautyEntry
 import LvccNautyProofs.C.NautyEntryStores
 import LvccNautyProofs.C.NautyEntryChain
@@ -118,6 +119,7 @@ import LvccNautyProofs.Top.MainPrefix
 import LvccNautyProofs.Top.MainTail
 import LvccNautyProofs.Top.MainInternal
 import LvccNautyProofs.Top.NonVacuous
+import LvccNautyProofs.Top.NonVacuousFns
 import LvccNautyProofs.Top.NonVacuousSearch
 import LvccNautyProofs.Top.NonVacuousGen
 import LvccNautyProofs.Top.NonVacuousSmall

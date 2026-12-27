@@ -21,37 +21,23 @@ choices (`SameChoice`). `dynsAt_of_blocks` and `writes_of_blocks` move the
 scratch arrays' state given its blocks (`dynBlocks`) agree.
 
 `CallFrame` (Spec v16) and lvcc's `KeepsOn` are the same fields
-(`callFrame_of_keepsOn`, `keepsOn_of_callFrame`), with the ambiguity classes kept
-(lvcc v17's `KeepsOn` lets them merge; `CallFrame` does not).
+(`callFrame_of_keepsOn`, `keepsOn_of_callFrame`; v17 item 10: both let the
+ambiguity classes merge).
 -/
 
 namespace LvccNautyProofs.Spec
 
 open VerifiedCC VerifiedCC.C VerifiedCC.C.Mem VerifiedCC.Logic Hex.GraphIso.Nauty
 
-/-- A call's frame keeps the ambiguity classes (`CallFrame.rest`). -/
-theorem CallFrame.ambRep_eq {m M : Mem} {bs : List BlockId} {cs : List PlaceCon} (h : CallFrame m M bs cs) :
-    M.ambRep = m.ambRep := by
-  have e := congrArg Mem.ambRep h.rest; simpa only [callRest] using e
-
-/-- `KeepsH` keeps the ambiguity classes (`keepRest`). -/
-theorem keepsH_ambRep {m M : Mem} (h : KeepsH m M) : M.ambRep = m.ambRep := by
-  have e := congrArg Mem.ambRep h.rest; simpa only [keepRest] using e
-
-/-- lvcc's `KeepsOn` (v17: ambiguity classes may merge) is `CallFrame` when the classes
-are kept. -/
 theorem callFrame_of_keepsOn {m M : Mem} {bs : List BlockId} {cs : List PlaceCon}
-    (h : VerifiedCC.Logic.KeepsOn m M bs cs) (hr : M.ambRep = m.ambRep) : CallFrame m M bs cs :=
-  ⟨h.next_le, h.old, h.shape, h.dead, h.priv, h.fresh, h.clock_le, h.ambNext_le, h.choice, h.cons, by
-    have e := h.rest; simp only [VerifiedCC.Logic.callRest] at e; rw [← hr] at e; exact e⟩
+    (h : VerifiedCC.Logic.KeepsOn m M bs cs) : CallFrame m M bs cs :=
+  ⟨h.next_le, h.old, h.shape, h.dead, h.priv, h.fresh, h.clock_le, h.ambNext_le, h.choice, h.rep, h.choiceKept,
+    h.cons, h.rest⟩
 
 theorem keepsOn_of_callFrame {m M : Mem} {bs : List BlockId} {cs : List PlaceCon}
     (h : CallFrame m M bs cs) : VerifiedCC.Logic.KeepsOn m M bs cs :=
-  have hr := h.ambRep_eq
-  ⟨h.next_le, h.old, h.shape, h.dead, h.priv, h.fresh, h.clock_le, h.ambNext_le, h.choice,
-    fun i j e => by rw [hr]; exact e,
-    fun i c e => by simp only [Mem.choiceOf, hr] at e ⊢; exact h.choice _ _ e, h.cons, by
-    have e := h.rest; simp only [VerifiedCC.Logic.callRest]; rw [← hr]; exact e⟩
+  ⟨h.next_le, h.old, h.shape, h.dead, h.priv, h.fresh, h.clock_le, h.ambNext_le, h.choice, h.rep, h.choiceKept,
+    h.cons, h.rest⟩
 
 /-- Two memories with the same choices. -/
 structure SameChoice (m M : Mem) : Prop where
@@ -109,15 +95,26 @@ theorem writableAt_of_blocks (h : WritableAt m b) : WritableAt M b := fun blk e 
 
 end
 
-theorem allTables_of_blocks {L : Linked} {S : NautyLink L} {m M : Mem}
-    (he : ∀ b ∈ constBlocks S, M.blocks b = m.blocks b) (hn : m.next ≤ M.next) (h : AllTables S m) :
+theorem nullAt_of_blocks {m M : Mem} {b : BlockId} (he : M.blocks b = m.blocks b) (h : NullAt m b 0) : NullAt M b 0 := by
+  rcases h with h | h
+  · left; unfold PtrAt at h ⊢; rw [ptrCellAt_of_blocks he]; exact h
+  · right; exact cellsAt_of_blocks he h
+
+/-- `AllTables` moves to a memory with the same blocks below `next` (v17: the
+constant blocks' liveness, item 23, and the function blocks, item 1). -/
+theorem allTables_of_blocks {L : Linked} {S : NautyLink L} {m M : Mem} (hfr : Mem.Fresh m)
+    (hbl : ∀ b, b < m.next → M.blocks b = m.blocks b) (hn : m.next ≤ M.next) (h : AllTables S m) :
     AllTables S M := by
+  have he : ∀ b ∈ constBlocks S, M.blocks b = m.blocks b := fun b hb => hbl b (h.2.1 b hb)
   have hc : ∀ u, u < 3 → ∀ x ∈ ["bit", "leftbit", "bytecount"], S.blk u x ∈ constBlocks S := fun u hu x hx => by
     unfold constBlocks
     exact List.mem_append_left _ (List.mem_flatMap.2 ⟨u, List.mem_range.2 hu, List.mem_map.2 ⟨x, hx, rfl⟩⟩)
   refine ⟨fun u hu => ⟨bitTab_of_blocks (he _ (hc u hu _ (by simp))) (h.1 u hu).1,
     (h.1 u hu).2.1.of_blocks (he _ (hc u hu _ (by simp))),
-    countTab_of_blocks (he _ (hc u hu _ (by simp))) (h.1 u hu).2.2⟩, fun b hb => Nat.lt_of_lt_of_le (h.2 b hb) hn⟩
+    countTab_of_blocks (he _ (hc u hu _ (by simp))) (h.1 u hu).2.2⟩, fun b hb => Nat.lt_of_lt_of_le (h.2.1 b hb) hn,
+    fun b hb => by rw [he b hb]; exact h.2.2.1 b hb, fun u p f hu hf => ?_⟩
+  obtain ⟨blk, h1, h2, h3⟩ := h.2.2.2 u p f hu hf
+  exact ⟨blk, by rw [hbl _ (lt_of_some hfr h1)]; exact h1, h2, h3⟩
 
 theorem SameChoice.choiceOf {m M : Mem} (hA : SameChoice m M) (i : Nat) : M.choiceOf i = m.choiceOf i := by
   unfold Mem.choiceOf; rw [hA.choice, hA.rep]
@@ -161,7 +158,7 @@ theorem dynAt_of_blocks {m M : Mem} (hA : SameChoice m M) {bp bsz : BlockId} {w 
     (hst : ∀ x ∈ (st.map (·.1)).toList, M.blocks x = m.blocks x)
     (h : DynAt m bp bsz w st) : DynAt M bp bsz w st := by
   match st, h with
-  | none, h => exact cellsAt_of_blocks hbs h
+  | none, h => exact ⟨cellsAt_of_blocks hbs h.1, nullAt_of_blocks hbp h.2⟩
   | some (blk, cap), ⟨hc, hs, ⟨q, hq, hpq⟩, hl⟩ =>
     have he : M.blocks blk = m.blocks blk := hst blk (by simp)
     exact ⟨hc, cellsAt_of_blocks hbs hs, ⟨q, by rw [ptrCellAt_of_blocks hbp]; exact hq,
@@ -169,14 +166,16 @@ theorem dynAt_of_blocks {m M : Mem} (hA : SameChoice m M) {bp bsz : BlockId} {w 
 
 theorem dynsAt_of_blocks {L : Linked} {S : NautyLink L} {m M : Mem} (hA : SameChoice m M) {n : Nat} {d : Dyns}
     (hbl : ∀ x ∈ dynBlocks S n d, M.blocks x = m.blocks x) (h : DynsAt S m n d) : DynsAt S M n d := by
-  intro e he
+  refine ⟨fun e he => ?_, h.2⟩
+  obtain ⟨hD, hU, hAp⟩ := h.1 e he
   have hw : 0 < e.2.2.2.1 := by
     simp only [dynTable, List.mem_cons, List.not_mem_nil, or_false] at he
     rcases he with rfl | rfl | rfl | rfl <;> simp
   have hin : ∀ x, x ∈ [S.blk e.1 e.2.1, S.blk e.1 e.2.2.1] ++ (e.2.2.2.2.2.map (·.1)).toList → x ∈ dynBlocks S n d :=
     fun x hx => List.mem_flatMap.2 ⟨e, he, hx⟩
-  exact dynAt_of_blocks hA hw (hbl _ (hin _ (by simp))) (hbl _ (hin _ (by simp)))
-    (fun x hx => hbl _ (hin _ (List.mem_append_right _ hx))) (h e he)
+  exact ⟨dynAt_of_blocks hA hw (hbl _ (hin _ (by simp))) (hbl _ (hin _ (by simp)))
+    (fun x hx => hbl _ (hin _ (List.mem_append_right _ hx))) hD,
+    fun b hb blk hbk => hU b hb blk ((hbl b (hin b (List.mem_append_left _ hb))).symm.trans hbk), hAp⟩
 
 theorem writes_of_blocks {L : Linked} {S : NautyLink L} {m M : Mem} {bs : List BlockId}
     (hbl : ∀ x ∈ bs, M.blocks x = m.blocks x) (h : Writes S m bs) : Writes S M bs := fun b hb =>
@@ -190,7 +189,7 @@ theorem sco_keepsH {m m₀ M : Mem} {bs : List BlockId} (h : ChangesOnly m m₀ 
   obtain ⟨cs, hc⟩ := h
   have h2 := VerifiedCC.Logic.KeepsOn.trans (keepsOn_of_callFrame hc) (VerifiedCC.Logic.KeepsOn.of_keepsH hk)
   rw [List.nil_append, List.append_nil] at h2
-  exact ⟨cs, callFrame_of_keepsOn h2 ((keepsH_ambRep hk).trans hc.ambRep_eq)⟩
+  exact ⟨cs, callFrame_of_keepsOn h2⟩
 
 /-- `KeepsH` from the entry memory with constraints added keeps the blocks below its `next` and the choices. -/
 theorem keepsH_addCons_blocks {m M : Mem} {cs : List PlaceCon} (h : KeepsH (VerifiedCC.Logic.VCG.addCons m cs) M)
@@ -222,14 +221,6 @@ theorem aspecPost_keepsH {L : Linked} {S : NautyLink L} {n : Nat} {d : Dyns} {m 
   exact sco_keepsH h0 hk
 
 /-! ### A callee's new scratch arrays -/
-
-/-- **Each scratch array the callee allocated is fresh** (Spec v17 item 8, as
-ruled): an entry of the next state `d'` not in `d` has its block at or above
-`N`, the call memory's `next`. -/
-def FreshDyns (n : Nat) (d d' : Dyns) (N : Nat) : Prop :=
-  ∀ (i : Nat) (e e' : Nat × String × String × Nat × Nat × Option (BlockId × Nat)),
-    (dynTable n d)[i]? = some e → (dynTable n d')[i]? = some e' →
-    ∀ b cap, e'.2.2.2.2.2 = some (b, cap) → e.2.2.2.2.2 ≠ some (b, cap) → N ≤ b
 
 theorem opt_fresh {o o' : Option (BlockId × Nat)} {x N : Nat} (h : x ∈ (o'.map (·.1)).toList)
     (hF : ∀ b cap, o' = some (b, cap) → o ≠ some (b, cap) → N ≤ b) : x ∈ (o.map (·.1)).toList ∨ N ≤ x := by
