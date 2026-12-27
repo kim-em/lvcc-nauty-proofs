@@ -8,6 +8,7 @@ import LvccNautyProofs.C.DenseBody
 import TrackerTheorems.VCG.CallFrame
 import TrackerTheorems.VCG.CallAsgL
 import TrackerTheorems.Logic.Compat
+import LvccNautyProofs.C.Firstterminal
 
 /-!
 # nauty.c's internal calls in the search (WP4, untrusted)
@@ -1667,6 +1668,206 @@ theorem reach_688 (NL : NautyLink L) (hAu : A.unit = uNauty) (hF : FrB true L m�
 #guard_msgs in #print axioms reach_callUpd
 /-- info: 'LvccNautyProofs.C.SearchCalls.reach_callTcl' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms reach_callTcl
+
+
+/-! ### The heap stores `arr[x] = rhs;` (nauty.c:594, 616, 787) -/
+
+/-- **`arr[x]` as a store's designator**: `arr` a static pointer of type `pt`,
+`x` an `int` local of type `xt`, cells of `w` bytes of type `et`, the
+frontend's `*(arr + x)` at positions `j` to `j + 5`. -/
+noncomputable abbrev elemLhs (p : Nat → SrcPos) (arr x : String) (pt xt et : QualType) (w j : Nat) : Ast.Expr :=
+  .mk (.deref (.mk (.ptrAdd
+      (.mk (.conv .lvalue (.mk (.var (.global arr)) pt .lvalue (p j)) false false []) pt .rvalue (p (j + 1)))
+      (.mk (.conv .lvalue (.mk (.var (.local x)) xt .lvalue (p (j + 2))) false false []) xt .rvalue (p (j + 3)))
+      w false) pt .rvalue (p (j + 4))) true) et .lvalue (p (j + 5))
+
+/-- `arr[x] = rhs;` at positions `j` to `j + 5` (the designator) and `l` (the assignment). -/
+noncomputable abbrev elemStore (p : Nat → SrcPos) (arr x : String) (pt xt et : QualType) (w j : Nat)
+    (rhs : Ast.Expr) (ty : QualType) (l : SrcPos) : Stmt :=
+  .expr (.mk (.assign (elemLhs p arr x pt xt et w j) rhs) ty .rvalue l)
+
+/-- **`arr[x] = rhs;`** (`FT.reach_idxStore`): `arr` a static holding the
+start of a block `bd` below the frame's entry memory's `next`, live for `sz`
+bytes at alignment `w`, writable and not kept, `x` an `int` slot holding `v`
+with cell `v` in range, `rhs` reading `z`: the frame holds at the entry
+memory with cell `v` of `bd` written. -/
+theorem reach_elemStore {heap : Bool} (hF : FrB heap L m₀ A S M)
+    (hIK : VCG.IKeep I K) (hK : ∀ b, K b → b < m₀.next) {P : Ast.Program} (hu : L.units[A.unit]? = some P)
+    {arr x : String} {bs bd : BlockId} (hs : SOK L A P m₀ arr bs) (hp : Spec.PtrAt m₀ bs 0 (.blk bd 0 .whole))
+    {pt xt et : QualType} (htp : ptrTy pt = true) (hap : accessOf L.target (L.enums A.unit) pt = some (.ptr, 8))
+    (hlo : LayOK L A xt (.int 4 true 4)) {w : Nat} (hw : 0 < w) (het : intTy et = true)
+    (hae : accessOf L.target (L.enums A.unit) et = some (.int w true, w))
+    {sx : BlockId} {v : Nat} (hx : look S x = some ⟨x, sx, .int 4 true 4, .int v⟩)
+    (hbd : bd < m₀.next) (hKb : ¬ K bd) {sz : Nat} (hL : Spec.LiveAt m₀ bd sz w) (hWr : Writable m₀ bd sz)
+    (hj : w * v + w ≤ sz) {rhs : Ast.Expr} {z : Int} (hr : pureVal ⟨L, A⟩ M rhs = some z)
+    (p : Nat → SrcPos) (j : Nat) {ty : QualType} {l : SrcPos}
+    (hI : I (.stmt (elemStore p arr x pt xt et w j rhs ty l) k A stk M, log))
+    (h : ∀ M', FrB heap L (setMem m₀ bd (w * v) ((bytesOfInt w z).map AByte.int)) A S M' →
+      (∀ b, K b → b < m₀.next) → I (.stmt .null k A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
+    Reach (openLTS L E) I W Q (.stmt (elemStore p arr x pt xt et w j rhs ty l) k A stk M, log) := by
+  have h1 : ptrVal ⟨L, A⟩ M (.mk (.conv .lvalue (.mk (.var (.global arr)) pt .lvalue (p j)) false false [])
+      pt .rvalue (p (j + 1))) = some (.blk bd 0 .whole) :=
+    pv_staticPtr hF hu hs hp htp hap (.inl rfl)
+  have h2 : pureVal ⟨L, A⟩ M (.mk (.conv .lvalue (.mk (.var (.local x)) xt .lvalue (p (j + 2))) false false [])
+      xt .rvalue (p (j + 3))) = some (v : Int) :=
+    hF.pureVal hx rfl rfl hlo
+  exact FT.reach_idxStore hIK hF h1 hbd hKb hK hw hL hWr hj h2 hr het hae
+    (by simp [volFree, namedObj, ptrObj, pendAcc]) hI h
+
+/-- nauty.c:594, `firstcode[level] = (short)refcode;`. -/
+theorem L594_eq (p : Nat → SrcPos) : fp0.L594 p = elemStore p "firstcode" "level" fp0.ty27 fp0.ty3 fp0.ty28 2 119
+    (.mk (.conv .cast (.mk (.conv .lvalue (.mk (.var (.local "refcode")) fp0.ty3 .lvalue (p 125)) false false [])
+      fp0.ty3 .rvalue (p 126)) true false []) fp0.ty28 .rvalue (p 127)) fp0.ty28 (p 128) := rfl
+
+/-- nauty.c:616, `firsttc[level] = tc;`. -/
+theorem L616_eq (p : Nat → SrcPos) : fp0.L616 p = elemStore p "firsttc" "level" fp0.ty22 fp0.ty3 fp0.ty3 4 213
+    (.mk (.conv .lvalue (.mk (.var (.local "tc")) fp0.ty3 .lvalue (p 219)) false false []) fp0.ty3 .rvalue (p 220))
+    fp0.ty3 (p 221) := rfl
+
+/-- nauty.c:787, `canoncode[level] = code;` (the `if (comp_canon > 0)` body). -/
+theorem L787_eq (p : Nat → SrcPos) : on0.L787 p = elemStore p "canoncode" "level" on0.ty29 on0.ty3 on0.ty28 2 224
+    (.mk (.conv .lvalue (.mk (.var (.local "code")) on0.ty28 .lvalue (p 230)) false false []) on0.ty28 .rvalue (p 231))
+    on0.ty28 (p 232) := rfl
+
+/-- **nauty.c:594, `firstcode[level] = (short)refcode;`**: the static
+`firstcode` holding the start of `bf` (live, writable, not kept, room for cell
+`level`), `level` and `refcode` `int` slots: the frame holds at the entry
+memory with cell `level` of `bf` the `short` conversion of `refcode`. -/
+theorem reach_594 (hT : L.target = Target.x86_64_linux) {heap : Bool} (hF : FrB heap L m₀ A S M)
+    (hIK : VCG.IKeep I K) (hK : ∀ b, K b → b < m₀.next) (hu : L.units[A.unit]? = some nauty)
+    {bs bf : BlockId} (hs : SOK L A nauty m₀ "firstcode" bs) (hp : Spec.PtrAt m₀ bs 0 (.blk bf 0 .whole))
+    {sl sr : BlockId} {level : Nat} {rc : Int}
+    (hlev : look S "level" = some ⟨"level", sl, .int 4 true 4, .int level⟩)
+    (hrc : look S "refcode" = some ⟨"refcode", sr, .int 4 true 4, .int rc⟩)
+    (hbd : bf < m₀.next) (hKb : ¬ K bf) {sz : Nat} (hL : Spec.LiveAt m₀ bf sz 2) (hWr : Writable m₀ bf sz)
+    (hj : 2 * level + 2 ≤ sz) (p : Nat → SrcPos) (hI : I (.stmt (fp0.L594 p) k A stk M, log))
+    (h : ∀ M', FrB heap L (setMem m₀ bf (2 * level) ((bytesOfInt 2 (convInt L.target .short rc)).map AByte.int))
+      A S M' → (∀ b, K b → b < m₀.next) → I (.stmt .null k A stk M', log) →
+      Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
+    Reach (openLTS L E) I W Q (.stmt (fp0.L594 p) k A stk M, log) := by
+  rw [L594_eq] at hI ⊢
+  have hr0 : pureVal ⟨L, A⟩ M (.mk (.conv .lvalue (.mk (.var (.local "refcode")) fp0.ty3 .lvalue (p 125))
+      false false []) fp0.ty3 .rvalue (p 126)) = some rc := hF.pureVal hrc rfl rfl ⟨rfl, by rw [hT]; rfl⟩
+  have hr : pureVal ⟨L, A⟩ M (.mk (.conv .cast (.mk (.conv .lvalue (.mk (.var (.local "refcode")) fp0.ty3 .lvalue
+      (p 125)) false false []) fp0.ty3 .rvalue (p 126)) true false []) fp0.ty28 .rvalue (p 127)) =
+      some (convInt L.target .short rc) := by
+    simp only [pureVal, intConvKind, intTy, Ast.Expr.ty, QualType.ty, QualType.quals] at hr0 ⊢
+    rw [hr0]
+    simp (config := { decide := true }) only [↓reduceIte, Option.map_some]
+  exact reach_elemStore hF hIK hK hu hs hp rfl (by rw [hT]; rfl) ⟨rfl, by rw [hT]; rfl⟩ (by omega) rfl
+    (by rw [hT]; rfl) hlev hbd hKb hL hWr hj hr p 119 hI h
+
+/-- **nauty.c:616, `firsttc[level] = tc;`**: the static `firsttc` holding the
+start of `bt` (live, writable, not kept, room for cell `level`), `level` and
+`tc` `int` slots: the frame holds at the entry memory with cell `level` of `bt`
+the value of `tc`. -/
+theorem reach_616 (hT : L.target = Target.x86_64_linux) {heap : Bool} (hF : FrB heap L m₀ A S M)
+    (hIK : VCG.IKeep I K) (hK : ∀ b, K b → b < m₀.next) (hu : L.units[A.unit]? = some nauty)
+    {bs bt : BlockId} (hs : SOK L A nauty m₀ "firsttc" bs) (hp : Spec.PtrAt m₀ bs 0 (.blk bt 0 .whole))
+    {sl st : BlockId} {level : Nat} {tc : Int}
+    (hlev : look S "level" = some ⟨"level", sl, .int 4 true 4, .int level⟩)
+    (htc : look S "tc" = some ⟨"tc", st, .int 4 true 4, .int tc⟩)
+    (hbd : bt < m₀.next) (hKb : ¬ K bt) {sz : Nat} (hL : Spec.LiveAt m₀ bt sz 4) (hWr : Writable m₀ bt sz)
+    (hj : 4 * level + 4 ≤ sz) (p : Nat → SrcPos) (hI : I (.stmt (fp0.L616 p) k A stk M, log))
+    (h : ∀ M', FrB heap L (setMem m₀ bt (4 * level) ((bytesOfInt 4 tc).map AByte.int)) A S M' →
+      (∀ b, K b → b < m₀.next) → I (.stmt .null k A stk M', log) →
+      Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
+    Reach (openLTS L E) I W Q (.stmt (fp0.L616 p) k A stk M, log) := by
+  rw [L616_eq] at hI ⊢
+  exact reach_elemStore hF hIK hK hu hs hp rfl (by rw [hT]; rfl) ⟨rfl, by rw [hT]; rfl⟩ (by omega) rfl
+    (by rw [hT]; rfl) hlev hbd hKb hL hWr hj (hF.pureVal htc rfl rfl ⟨rfl, by rw [hT]; rfl⟩) p 213 hI h
+
+/-- **nauty.c:787, `canoncode[level] = code;`** (the body of
+`if (comp_canon > 0)`): the static `canoncode` holding the start of `bc`
+(live, writable, not kept, room for cell `level`), `level` an `int` slot and
+`code` a `short` slot: the frame holds at the entry memory with cell `level`
+of `bc` the value of `code`. -/
+theorem reach_787 (hT : L.target = Target.x86_64_linux) {heap : Bool} (hF : FrB heap L m₀ A S M)
+    (hIK : VCG.IKeep I K) (hK : ∀ b, K b → b < m₀.next) (hu : L.units[A.unit]? = some nauty)
+    {bs bc : BlockId} (hs : SOK L A nauty m₀ "canoncode" bs) (hp : Spec.PtrAt m₀ bs 0 (.blk bc 0 .whole))
+    {sl sc : BlockId} {level : Nat} {code : Int}
+    (hlev : look S "level" = some ⟨"level", sl, .int 4 true 4, .int level⟩)
+    (hcode : look S "code" = some ⟨"code", sc, .int 2 true 2, .int code⟩)
+    (hbd : bc < m₀.next) (hKb : ¬ K bc) {sz : Nat} (hL : Spec.LiveAt m₀ bc sz 2) (hWr : Writable m₀ bc sz)
+    (hj : 2 * level + 2 ≤ sz) (p : Nat → SrcPos) (hI : I (.stmt (on0.L787 p) k A stk M, log))
+    (h : ∀ M', FrB heap L (setMem m₀ bc (2 * level) ((bytesOfInt 2 code).map AByte.int)) A S M' →
+      (∀ b, K b → b < m₀.next) → I (.stmt .null k A stk M', log) →
+      Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
+    Reach (openLTS L E) I W Q (.stmt (on0.L787 p) k A stk M, log) := by
+  rw [L787_eq] at hI ⊢
+  exact reach_elemStore hF hIK hK hu hs hp rfl (by rw [hT]; rfl) ⟨rfl, by rw [hT]; rfl⟩ (by omega) rfl
+    (by rw [hT]; rfl) hlev hbd hKb hL hWr hj (hF.pureVal hcode rfl rfl ⟨rfl, by rw [hT]; rfl⟩) p 224 hI h
+
+/-- **`base[idx]` reads the heap**, any base pointer expression: `base`
+reading the start of a block `b` live for `sz` bytes, `idx` reading `v` with
+`4 * v ≤ sz`, the cell at `4 * v` the `int` `z`. -/
+theorem pv_elemG {M : Mem} {base idx : Ast.Expr} {b : BlockId}
+    (hp : ptrVal ⟨L, A⟩ M base = some (.blk b 0 .whole)) {v : Nat} (hi : pureVal ⟨L, A⟩ M idx = some (v : Int))
+    {sz al : Nat} (hL : Spec.LiveAt M b sz al) (hk : 4 * v ≤ sz) {z : Int}
+    (hc : cellValAt M b (4 * v) 4 true 4 = some z) {pt et ty : QualType} (het : intTy et = true)
+    (hae : accessOf L.target (L.enums A.unit) et = some (.int 4 true, 4)) {sb f₁ f₂ : Bool} {rp : List ConvKind}
+    {cat c' : ValueCat} {l₁ l₂ l₃ : SrcPos}
+    (hv : volFree ⟨L, A⟩ (.mk (.deref (.mk (.ptrAdd base idx 4 false) pt cat l₁) sb) et .lvalue l₂) = true) :
+    pureVal ⟨L, A⟩ M (.mk (.conv .lvalue (.mk (.deref (.mk (.ptrAdd base idx 4 false) pt cat l₁) sb) et .lvalue l₂)
+      f₁ f₂ rp) ty c' l₃) = some z := by
+  obtain ⟨blk, hb, ha, ho, hsz, -⟩ := hL
+  have h3 := ptrVal_ptrAdd (sz := 4) (pt := pt) (cat := cat) (l := l₁) hp hi hb ha ho (by omega)
+    (by omega) (by omega)
+  rw [pureVal_derefInt het hv h3 hae]
+  have he : (((0 : Nat) : Int) + (v : Int) * ((4 : Nat) : Int)).toNat = 4 * v := by omega
+  rw [he]; exact hc
+
+/-- **nauty.c:936's body, `workperm[firstlab[i]] = lab[i];`** (the index
+read from the heap): the statics `workperm` and `firstlab` holding the starts
+of `bw` and `bf`, the local `lab` the start of `bl`, `i` an `int` slot;
+`firstlab[i]` reading `j` and `lab[i]` reading `z` in the frame's memory,
+`bw` live, writable and not kept with room for cell `j`: the frame holds at
+the entry memory with cell `j` of `bw` the value `z`. The `for` loop around it
+(`pn.L936_3`) is the caller's. -/
+theorem reach_936 (hT : L.target = Target.x86_64_linux) {heap : Bool} (hF : FrB heap L m₀ A S M)
+    (hIK : VCG.IKeep I K) (hK : ∀ b, K b → b < m₀.next) (hu : L.units[A.unit]? = some nauty)
+    {bws bw bfs bf : BlockId} (hsw : SOK L A nauty m₀ "workperm" bws) (hpw : Spec.PtrAt m₀ bws 0 (.blk bw 0 .whole))
+    (hsf : SOK L A nauty m₀ "firstlab" bfs) (hpf : Spec.PtrAt m₀ bfs 0 (.blk bf 0 .whole))
+    {sl bl si : BlockId} {i : Nat} (hlab : look S "lab" = some ⟨"lab", sl, .ptr, .ptr (.blk bl 0 .whole)⟩)
+    (hi : look S "i" = some ⟨"i", si, .int 4 true 4, .int i⟩)
+    {szf alf : Nat} (hLf : Spec.LiveAt M bf szf alf) (hkf : 4 * i ≤ szf) {j : Nat}
+    (hcf : cellValAt M bf (4 * i) 4 true 4 = some (j : Int))
+    {szl all : Nat} (hLl : Spec.LiveAt M bl szl all) (hkl : 4 * i ≤ szl) {z : Int}
+    (hcl : cellValAt M bl (4 * i) 4 true 4 = some z)
+    (hbd : bw < m₀.next) (hKb : ¬ K bw) {sz : Nat} (hL : Spec.LiveAt m₀ bw sz 4) (hWr : Writable m₀ bw sz)
+    (hj : 4 * j + 4 ≤ sz) (p : Nat → SrcPos) (hI : I (.stmt (pn.L936_2 p) k A stk M, log))
+    (h : ∀ M', FrB heap L (setMem m₀ bw (4 * j) ((bytesOfInt 4 z).map AByte.int)) A S M' →
+      (∀ b, K b → b < m₀.next) → I (.stmt .null k A stk M', log) →
+      Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
+    Reach (openLTS L E) I W Q (.stmt (pn.L936_2 p) k A stk M, log) := by
+  unfold pn.L936_2 at hI ⊢
+  have hlo : LayOK L A pn.ty0 (.int 4 true 4) := ⟨rfl, by rw [hT]; rfl⟩
+  have hiv : pureVal ⟨L, A⟩ M (.mk (.conv .lvalue (.mk (.var (.local "i")) pn.ty0 .lvalue (p 44)) false false [])
+      pn.ty0 .rvalue (p 45)) = some (i : Int) := hF.pureVal hi rfl rfl hlo
+  have hix : pureVal ⟨L, A⟩ M (.mk (.conv .lvalue (.mk (.var (.local "i")) pn.ty0 .lvalue (p 53)) false false [])
+      pn.ty0 .rvalue (p 54)) = some (i : Int) := hF.pureVal hi rfl rfl hlo
+  have hpf' := pv_staticPtr (t := pn.ty2) (t' := pn.ty2) (l := p 42) (l' := p 43) (f₁ := false) (f₂ := false)
+    (rp := []) (cat := .rvalue) hF hu hsf hpf rfl (by rw [hT]; rfl) (.inl rfl)
+  have hpl : ptrVal ⟨L, A⟩ M (.mk (.conv .lvalue (.mk (.var (.local "lab")) pn.ty2 .lvalue (p 51)) false false [])
+      pn.ty2 .rvalue (p 52)) = some (.blk bl 0 .whole) := hF.ptrVal hlab rfl rfl ⟨rfl, by rw [hT]; rfl⟩
+  exact FT.reach_idxStore hIK hF
+    (pv_staticPtr hF hu hsw hpw rfl (by rw [hT]; rfl) (.inl rfl)) hbd hKb hK (by omega) hL hWr hj
+    (pv_elemG hpf' hiv hLf hkf hcf rfl (by rw [hT]; rfl) (by simp [volFree, namedObj, ptrObj, pendAcc]))
+    (pv_elemG hpl hix hLl hkl hcl rfl (by rw [hT]; rfl) (by simp [volFree, namedObj, ptrObj, pendAcc]))
+    rfl (by rw [hT]; rfl) (by simp [volFree, namedObj, ptrObj, pendAcc]) hI h
+
+/-- info: 'LvccNautyProofs.C.SearchCalls.reach_elemStore' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms reach_elemStore
+/-- info: 'LvccNautyProofs.C.SearchCalls.reach_594' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms reach_594
+/-- info: 'LvccNautyProofs.C.SearchCalls.reach_616' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms reach_616
+/-- info: 'LvccNautyProofs.C.SearchCalls.reach_787' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms reach_787
+/-- info: 'LvccNautyProofs.C.SearchCalls.pv_elemG' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms pv_elemG
+/-- info: 'LvccNautyProofs.C.SearchCalls.reach_936' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms reach_936
 
 end
 
