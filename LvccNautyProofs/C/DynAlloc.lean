@@ -28,7 +28,8 @@ and `name_sz` (size), elements of `w` bytes, in a frame with the `m` and `n` slo
 premise of each site, re-pointed to VCG PR B's `DYNALLOC1` composite. From a ready state `o`
 (`need ≤ cap` if allocated, R1: no free), every execution reaches the continuation with the
 state `o'`: `o` itself when it was big enough, else a fresh block of `need` elements of the
-environment's heap (`HeapBlock`); the other arrays' `DynAt` kept when their blocks are apart from these; the statics writable and unshared;
+environment's heap (`HeapBlock`); every ambiguity identifier issued at `M` keeps its
+choice (`M'.choiceOf k = M.choiceOf k` for `k < M.ambNext`, PR B's `DynPost.choice`); the other arrays' `DynAt` kept when their blocks are apart from these; the statics writable and unshared;
 only `Quiet` events. The protected blocks are live and nonempty (R2, `grow_reach`'s `hKl`).
 `alloc_error` is the composite's to discharge. The statics are unshared: callers supply
 this from `DynsAt`'s entries, or for `dnwork` from `StartStatics.unshared`. -/
@@ -49,7 +50,7 @@ def Dynalloc1At (st : Stmt) (u : Nat) (name szname : String) (w n need : Nat) : 
       FrB true L m₁ A Sc M' → (∀ b, K b → b < m₁.next) → m₁.next = m₀.next →
       (∀ b, b ≠ NL.blk u name → b ≠ NL.blk u szname → b ∉ (o.map (·.1)).toList → m₁.blocks b = m₀.blocks b) →
       (∃ cs, LvccNautyProofs.Spec.CallFrame m₀ m₁ ([NL.blk u name, NL.blk u szname] ++ (o.map (·.1)).toList) cs) →
-      M.next ≤ M'.next →
+      M.next ≤ M'.next → (∀ k, k < M.ambNext → M'.choiceOf k = M.choiceOf k) →
       (∀ b, b < M.next → b ≠ NL.blk u name → b ≠ NL.blk u szname → (o' = o ∨ b ∉ (o.map (·.1)).toList) →
         M'.blocks b = M.blocks b) →
       DynAt M' (NL.blk u name) (NL.blk u szname) w o' →
@@ -96,7 +97,7 @@ theorem dynalloc_site {st : Stmt} {u : Nat} {name szname : String} {w n need : N
     (hk : ∀ (m₁ M' : Mem) (log' : List Event) (o' : Option (BlockId × Nat)),
       FrB true L m₁ A Sc M' → (∀ b, K b → b < m₁.next) → m₁.next = m₀.next →
       (∃ cs, LvccNautyProofs.Spec.CallFrame m₀ m₁ ([NL.blk u name, NL.blk u szname] ++ (o.map (·.1)).toList) cs) →
-      M.next ≤ M'.next →
+      M.next ≤ M'.next → (∀ k, k < M.ambNext → M'.choiceOf k = M.choiceOf k) →
       (∀ b, b < M.next → b ≠ NL.blk u name → b ≠ NL.blk u szname → M'.blocks b = M.blocks b) →
       Ent M' (NL.blk u name) (NL.blk u szname) w o' → o'.isSome →
       (∀ b cap, o' = some (b, cap) → need ≤ cap) →
@@ -114,12 +115,12 @@ theorem dynalloc_site {st : Stmt} {u : Nat} {name szname : String} {w n need : N
     rcases hb with rfl | rfl
     · exact ⟨hlt.1, hE.wp, hnK.1, hE.up⟩
     · exact ⟨hlt.2, hE.ws, hnK.2, hE.us⟩
-  intro m₁ M' log' o' hF' hK' hm hmb hcf hn' hMb hdyn hsurv ha hb hs hst hq hI'
+  intro m₁ M' log' o' hF' hK' hm hmb hcf hn' hch hMb hdyn hsurv ha hb hs hst hq hI'
   have hko := keep_or hR ha
   have hMb' : ∀ b, b < M.next → b ≠ NL.blk u name → b ≠ NL.blk u szname → M'.blocks b = M.blocks b :=
     fun b h1 h2 h3 => hMb b h1 h2 h3 (hko b)
   have h1 := hst (NL.blk u name) (by simp); have h2 := hst (NL.blk u szname) (by simp)
-  refine hk m₁ M' log' o' hF' hK' hm hcf hn' hMb' ⟨hdyn, h1.1, h2.1, h1.2, h2.2, ?_⟩ hs
+  refine hk m₁ M' log' o' hF' hK' hm hcf hn' hch hMb' ⟨hdyn, h1.1, h2.1, h1.2, h2.2, ?_⟩ hs
     ?_ ?_ ?_ hq hI'
   · intro x hx
     by_cases e : o' = o
