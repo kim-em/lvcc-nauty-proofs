@@ -99,7 +99,8 @@ theorem dynalloc_site {st : Stmt} {u : Nat} {name szname : String} {w n need : N
       M.next ≤ M'.next →
       (∀ b, b < M.next → b ≠ NL.blk u name → b ≠ NL.blk u szname → M'.blocks b = M.blocks b) →
       Ent M' (NL.blk u name) (NL.blk u szname) w o' → o'.isSome →
-      (∀ b cap, o' = some (b, cap) → need ≤ cap) → (∀ b cap, o' = some (b, cap) → o' ≠ o → M.next ≤ b) →
+      (∀ b cap, o' = some (b, cap) → need ≤ cap) →
+      (∀ b cap, o' = some (b, cap) → o' ≠ o → M.next ≤ b ∧ VCG.HeapBlock M' b) →
       (∀ bp' bsz' w' o'', bp' ∉ [NL.blk u name, NL.blk u szname] → bsz' ∉ [NL.blk u name, NL.blk u szname] →
         bp' < M.next → bsz' < M.next → 0 < w' →
         (∀ x ∈ (o''.map (·.1)).toList, x < M.next ∧ x ∉ [NL.blk u name, NL.blk u szname]) →
@@ -136,7 +137,7 @@ theorem dynalloc_site {st : Stmt} {u : Nat} {name szname : String} {w n need : N
     by_cases e : o' = o
     · subst e; exact hR b cap h
     · exact ((hb b cap h e).1).symm ▸ Nat.le_refl _
-  · intro b cap h e; exact (hb b cap h e).2.1
+  · intro b cap h e; exact ⟨(hb b cap h e).2.1, (hb b cap h e).2.2.1⟩
   · intro bp' bsz' w' o'' hp hs' hp' hs'' hw hx he
     simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hp hs'
     have ep := hMb' bp' hp' hp.1 hp.2
