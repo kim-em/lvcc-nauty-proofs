@@ -2720,4 +2720,207 @@ end
 #guard_msgs in #print axioms reach_837
 end
 
+/-! ### nauty.c:424-428 -/
+
+section
+open LvccNautyProofs.C.FT
+
+section
+variable {L : Linked} {E : EnvSpec} {I W Q : State × List Event → Prop} {K : BlockId → Prop} {log : List Event}
+  {stk : List Frame}
+
+/-- **The 423 loop's invariant** at pass `j`: the frame's entry memory `m₂`
+is `m₁` but for `lab`'s block `bl` and `ptn`'s `bp`, whose cells `t < j` hold
+`t` and `2000000002`, the cells from `j` on as `m₁`'s. -/
+def LpInv (L : Linked) (K : BlockId → Prop) (heap : Bool) (m₁ : Mem) (A : Act) (S : List Scope) (bl bp : BlockId)
+    (szl szp N : Nat) (j : Nat) (A' : Act) (M : Mem) : Prop :=
+  A' = A ∧ j ≤ N ∧ ∃ m₂, FrB heap L m₂ A (upd S "i" (.int (j : Int))) M ∧ (∀ b, K b → b < m₂.next) ∧
+    m₂.next = m₁.next ∧ (∀ b, b ≠ bl → b ≠ bp → m₂.blocks b = m₁.blocks b) ∧ AttrsFrame m₁ m₂ ∧
+    Spec.LiveAt m₂ bl szl 4 ∧ Spec.LiveAt m₂ bp szp 4 ∧
+    (∀ t, t < j → cellValAt m₂ bl (4 * t) 4 true 4 = some (t : Int)) ∧
+    (∀ t, t < j → cellValAt m₂ bp (4 * t) 4 true 4 = some 2000000002) ∧
+    (∀ o, j ≤ o → cellValAt m₂ bl (4 * o) 4 true 4 = cellValAt m₁ bl (4 * o) 4 true 4) ∧
+    (∀ o, j ≤ o → cellValAt m₂ bp (4 * o) 4 true 4 = cellValAt m₁ bp (4 * o) 4 true 4)
+
+set_option maxHeartbeats 4000000 in
+/-- **nauty.c:424-427, `for (i = 0; i < n; ++i) { lab[i] = i; ptn[i] = NAUTY_INFINITY; }`**
+from pass `j` (`reach_vcg_loop`, `reach_vcg_block`, `reach_425`, `reach_426`): the parameters
+`lab`, `ptn` holding the starts of the distinct blocks `bl`, `bp`, room for `N` cells each: at the
+exit cell `t` of `bl` holds `t` and of `bp` 2000000002 (`t < N`), the cells from `N` on as on entry. -/
+theorem reach_423loop (hT : L.target = Target.x86_64_linux) (hIK : VCG.IKeep I K) (p : Nat → SrcPos)
+    {heap : Bool} {m₁ : Mem} {A : Act} {S : List Scope} {kl : Cont} (hu : L.units[A.unit]? = some nauty)
+    {bn : BlockId} {N : Nat} (hsn : SOK L A nauty m₁ "n" bn) (hnv : IntAt m₁ bn 0 N) (hN : N < 2 ^ 31)
+    {sl bl sp bp : BlockId} (hlab : look S "lab" = some ⟨"lab", sl, .ptr, .ptr (.blk bl 0 .whole)⟩)
+    (hptn : look S "ptn" = some ⟨"ptn", sp, .ptr, .ptr (.blk bp 0 .whole)⟩) (hlp : bl ≠ bp)
+    (hbnl : bn ≠ bl) (hbnp : bn ≠ bp) {si : BlockId} {v₀ : SV}
+    (hi : look S "i" = some ⟨"i", si, .int 4 true 4, v₀⟩)
+    (hbl : bl < m₁.next) (hbp : bp < m₁.next) (hKl : ¬ K bl) (hKp : ¬ K bp) {szl szp : Nat}
+    (hWl : Writable m₁ bl szl) (hWp : Writable m₁ bp szp) (hszl : 4 * N ≤ szl) (hszp : 4 * N ≤ szp)
+    (hk : ∀ m₂ M, FrB heap L m₂ A (upd S "i" (.int (N : Int))) M → (∀ b, K b → b < m₂.next) →
+      m₂.next = m₁.next → (∀ b, b ≠ bl → b ≠ bp → m₂.blocks b = m₁.blocks b) → AttrsFrame m₁ m₂ →
+      Spec.LiveAt m₂ bl szl 4 → Spec.LiveAt m₂ bp szp 4 →
+      (∀ t, t < N → cellValAt m₂ bl (4 * t) 4 true 4 = some (t : Int)) →
+      (∀ t, t < N → cellValAt m₂ bp (4 * t) 4 true 4 = some 2000000002) →
+      (∀ o, N ≤ o → cellValAt m₂ bl (4 * o) 4 true 4 = cellValAt m₁ bl (4 * o) 4 true 4) →
+      (∀ o, N ≤ o → cellValAt m₂ bp (4 * o) 4 true 4 = cellValAt m₁ bp (4 * o) 4 true 4) →
+      I (.stmt .null kl A stk M, log) → Reach (openLTS L E) I W Q (.stmt .null kl A stk M, log))
+    (j : Nat) (M : Mem) (hInv : LpInv L K heap m₁ A S bl bp szl szp N j A M)
+    (hI : I (.stmt (nau.L423_2 p) kl A stk M, log)) :
+    Reach (openLTS L E) I W Q (.stmt (nau.L423_2 p) kl A stk M, log) := by
+  have hlo : LayOK L A nau.ty3 (.int 4 true 4) := ⟨rfl, by rw [hT]; rfl⟩
+  refine reach_vcg_loop (LpInv L K heap m₁ A S bl bp szl szp N) (fun j => N - j) ?_ j A M hInv hI
+  rintro j A' M' ⟨hA', hjN, m₂, hF₂, hK₂, hn₂, he₂, hA₂, hLl₂, hLp₂, hCl₂, hCp₂, hOl₂, hOp₂⟩ hI₂ ih
+  subst A'
+  have look_i : look (upd S "i" (.int (j : Int))) "i" = some ⟨"i", si, .int 4 true 4, .int (j : Int)⟩ :=
+    look_upd_self hi
+  have look_lab : look (upd S "i" (.int (j : Int))) "lab" = some ⟨"lab", sl, .ptr, .ptr (.blk bl 0 .whole)⟩ :=
+    look_upd_ne (by decide) hlab
+  have look_ptn : look (upd S "i" (.int (j : Int))) "ptn" = some ⟨"ptn", sp, .ptr, .ptr (.blk bp 0 .whole)⟩ :=
+    look_upd_ne (by decide) hptn
+  unfold nau.L423_2 at hI₂ ⊢
+  refine reach_forCB hIK hF₂ (cv_cmpStatic hT hF₂ hu (hsn.of hA₂ hn₂) (intAt_blocks (he₂ bn hbnl hbnp) hnv) look_i
+    rfl rfl rfl hlo .lt) hK₂ hI₂ ?_ ?_
+  · intro cs₁ M₃ hF₃ hK₃ hx hI₃
+    have hj : j < N := by
+      by_cases h : (j : Int) < N
+      · omega
+      · simp [cmpNum, h] at hx
+    have hA₃ : AttrsFrame m₁ (addCons m₂ cs₁) := AttrsFrame.trans hA₂ (attrsFrame_addCons m₂ cs₁)
+    have hLl₃ : Spec.LiveAt (addCons m₂ cs₁) bl szl 4 := hLl₂
+    have hLp₃ : Spec.LiveAt (addCons m₂ cs₁) bp szp 4 := hLp₂
+    have hWl₃ : Writable (addCons m₂ cs₁) bl szl := writable_attrs hA₃ hWl
+    have hWp₃ : Writable (addCons m₂ cs₁) bp szp := writable_attrs hA₃ hWp
+    have hbl₃ : bl < (addCons m₂ cs₁).next := by rw [addCons_next, hn₂]; exact hbl
+    have hbp₃ : bp < (addCons m₂ cs₁).next := by rw [addCons_next, hn₂]; exact hbp
+    unfold nau.L425_2 at hI₃ ⊢
+    refine reach_vcg_block (xs := #[]) (ds := []) hIK hF₃ trivial List.nodup_nil (by simp) hK₃ hI₃ ?_
+    intro M₄ hF₄ _ hI₄
+    refine reach_nullSeq hIK hI₄ fun hI₅ => ?_
+    refine reach_425 hT hF₄ hIK hK₃ look_lab look_i hbl₃ hKl hLl₃ hWl₃ (by omega) p hI₅ ?_
+    intro M₅ hF₅ hK₅ hI₅'
+    refine reach_nullSeq hIK hI₅' fun hI₆ => ?_
+    refine reach_426 hT hF₅ hIK (by simpa using hK₅) look_ptn look_i (by simpa using hbp₃) hKp (VCG.LiveAt.setMem hLp₃)
+      (hWp₃.setMem _ _) (by omega) p hI₆ ?_
+    intro M₆ hF₆ hK₆ hI₆'
+    refine reach_nullSeqEnd hIK hI₆' fun hI₇ => ?_
+    refine reach_vcg_end hIK hF₆ hI₇ ?_
+    intro M₇ hF₇ _ hI₈
+    have hl : ∀ x : Int, ((bytesOfInt 4 x).map AByte.int).length = 4 := fun x => by simp [bytesOfInt]
+    have hsl : SlotAt (addCons m₂ cs₁) bl (4 * j) 4 4 :=
+      slotAt_of_live (by decide) hLl₃ hWl₃ (by omega) (Nat.dvd_mul_right 4 _)
+    have hsp : SlotAt (setMem (addCons m₂ cs₁) bl (4 * j) ((bytesOfInt 4 (j : Int)).map AByte.int)) bp (4 * j) 4 4 :=
+      slotAt_of_live (by decide) (VCG.LiveAt.setMem hLp₃) (hWp₃.setMem _ _) (by omega) (Nat.dvd_mul_right 4 _)
+    refine VCG.reach_vcg_nullForInc (pre := true) (inc := true) hIK hF₇ look_i rfl rfl hlo (kl := .int) rfl
+      (kc := .int) rfl (sg' := true) (w := 32) rfl
+      (Cheap.cv_int hT (by omega) (by omega)) (intArith_add_signed ⟨by simp; omega, by simp; omega⟩)
+      (Cheap.cv_int hT (by omega) (by omega)) (v' := ((j + 1 : Nat) : Int))
+      (by rw [wrapInt_signed (by simp; omega) (by simp; omega) (by decide)]; push_cast; rfl)
+      (fun b hb => by simpa using hK₆ b hb) hI₈ ?_
+    intro M₈ hF₈ _ hI₉
+    rw [upd_upd] at hF₈
+    have hpl : bp ≠ bl := fun h => hlp h.symm
+    refine ih (j + 1) A M₈ ⟨rfl, by omega, _, hF₈, fun b hb => by simpa using hK₆ b hb,
+      by simp only [setMem_next]; exact hn₂,
+      fun b hb1 hb2 => by rw [setMem_blocks_ne hb2, setMem_blocks_ne hb1]; exact he₂ b hb1 hb2,
+      AttrsFrame.trans (AttrsFrame.trans hA₃ (attrsFrame_setMem _ _ _ _)) (attrsFrame_setMem _ _ _ _),
+      VCG.LiveAt.setMem (VCG.LiveAt.setMem hLl₃), VCG.LiveAt.setMem (VCG.LiveAt.setMem hLp₃), ?_, ?_, ?_, ?_⟩
+      (by omega) hI₉
+    · intro t ht
+      rw [cellValAt_setMem_ne hlp]
+      by_cases htj : t = j
+      · subst htj
+        rw [cellValAt_setMem_self hsl.readAt, wrapInt_signed (by simp) (by simp; omega) (by decide)]
+      · rw [cellValAt_setMem_disjoint (by rw [hl]; omega)]
+        exact hCl₂ t (by omega)
+    · intro t ht
+      by_cases htj : t = j
+      · subst htj
+        rw [cellValAt_setMem_self hsp.readAt]; rfl
+      · rw [cellValAt_setMem_disjoint (by rw [hl]; omega), cellValAt_setMem_ne hpl]
+        exact hCp₂ t (by omega)
+    · intro o ho
+      rw [cellValAt_setMem_ne hlp, cellValAt_setMem_disjoint (by rw [hl]; omega)]
+      exact hOl₂ o (by omega)
+    · intro o ho
+      rw [cellValAt_setMem_disjoint (by rw [hl]; omega), cellValAt_setMem_ne hpl]
+      exact hOp₂ o (by omega)
+  · intro cs₁ M₃ hF₃ hK₃ hx hI₃
+    have hj : j = N := by
+      by_cases h : (j : Int) < N
+      · simp [cmpNum, h] at hx
+      · omega
+    subst hj
+    exact hk _ M₃ hF₃ hK₃ hn₂ (fun b h1 h2 => he₂ b h1 h2) (AttrsFrame.trans hA₂ (attrsFrame_addCons m₂ cs₁))
+      hLl₂ hLp₂ hCl₂ hCp₂ hOl₂ hOp₂ hI₃
+
+set_option maxHeartbeats 4000000 in
+/-- **nauty.c:424-428**, `{ i = 0; for (…) { lab[i] = i; ptn[i] = NAUTY_INFINITY; } } ptn[n-1] = 0;`
+as the head of the block `nau.L423_4` (`reach_vcg_block`, `reach_vcg_assign`, `reach_423loop`,
+`reach_vcg_end`, `reach_428`): with `1 ≤ N`, at the end cell `t` of `lab`'s block holds `t`
+(`t < N`), of `ptn`'s 2000000002 (`t < N - 1`) and 0 (`N - 1`), the cells from `N` on and every
+other block as on entry. -/
+theorem reach_423seg (hT : L.target = Target.x86_64_linux) (hIK : VCG.IKeep I K) (p : Nat → SrcPos)
+    {heap : Bool} {m₀ M : Mem} {A : Act} {S : List Scope} {rest : List Stmt} {k : Cont}
+    (hF : FrB heap L m₀ A S M) (hK : ∀ b, K b → b < m₀.next) (hu : L.units[A.unit]? = some nauty)
+    {bn : BlockId} {N : Nat} (hsn : SOK L A nauty m₀ "n" bn) (hnv : IntAt m₀ bn 0 N) (hN1 : 1 ≤ N)
+    (hN : N < 2 ^ 31)
+    {sl bl sp bp : BlockId} (hlab : look S "lab" = some ⟨"lab", sl, .ptr, .ptr (.blk bl 0 .whole)⟩)
+    (hptn : look S "ptn" = some ⟨"ptn", sp, .ptr, .ptr (.blk bp 0 .whole)⟩) (hlp : bl ≠ bp)
+    (hbnl : bn ≠ bl) (hbnp : bn ≠ bp) {si : BlockId} {v₀ : SV}
+    (hi : look S "i" = some ⟨"i", si, .int 4 true 4, v₀⟩)
+    (hbl : bl < m₀.next) (hbp : bp < m₀.next) (hKl : ¬ K bl) (hKp : ¬ K bp) {szl szp : Nat}
+    (hLl : Spec.LiveAt m₀ bl szl 4) (hLp : Spec.LiveAt m₀ bp szp 4)
+    (hWl : Writable m₀ bl szl) (hWp : Writable m₀ bp szp) (hszl : 4 * N ≤ szl) (hszp : 4 * N ≤ szp)
+    (hI : I (.stmt (nau.L423_3 p) (.seq (nau.L428 p :: rest) k) A stk M, log))
+    (h : ∀ m₂ M', FrB heap L m₂ A (upd S "i" (.int (N : Int))) M' → (∀ b, K b → b < m₂.next) →
+      m₂.next = m₀.next → (∀ b, b ≠ bl → b ≠ bp → m₂.blocks b = m₀.blocks b) → AttrsFrame m₀ m₂ →
+      Spec.LiveAt m₂ bl szl 4 → Spec.LiveAt m₂ bp szp 4 →
+      (∀ t, t < N → cellValAt m₂ bl (4 * t) 4 true 4 = some (t : Int)) →
+      (∀ t, t + 1 < N → cellValAt m₂ bp (4 * t) 4 true 4 = some 2000000002) →
+      cellValAt m₂ bp (4 * (N - 1)) 4 true 4 = some 0 →
+      (∀ o, N ≤ o → cellValAt m₂ bl (4 * o) 4 true 4 = cellValAt m₀ bl (4 * o) 4 true 4) →
+      (∀ o, N ≤ o → cellValAt m₂ bp (4 * o) 4 true 4 = cellValAt m₀ bp (4 * o) 4 true 4) →
+      I (.stmt .null (.seq rest k) A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null (.seq rest k) A stk M', log)) :
+    Reach (openLTS L E) I W Q (.stmt (nau.L423_3 p) (.seq (nau.L428 p :: rest) k) A stk M, log) := by
+  have hlo : LayOK L A nau.ty3 (.int 4 true 4) := ⟨rfl, by rw [hT]; rfl⟩
+  unfold nau.L423_3 at hI ⊢
+  refine reach_vcg_block (xs := #[]) (ds := []) hIK hF trivial List.nodup_nil (by simp) hK hI ?_
+  intro M₁ hF₁ _ hI₁
+  refine reach_nullSeq hIK hI₁ fun hI₂ => ?_
+  unfold nau.L423 at hI₂ ⊢
+  refine reach_vcg_assign hIK hF₁ hi rfl hlo (v := 0) rfl (v' := 0) (by decide) hK hI₂ ?_
+  intro M₂ hF₂ _ hI₃
+  refine reach_nullSeq hIK hI₃ fun hI₄ => ?_
+  refine reach_423loop (S := ⟨M.next, 0, newSlots [] [] M.next⟩ :: S) (A := A) hT hIK p hu hsn hnv hN hlab hptn hlp hbnl hbnp hi hbl hbp hKl hKp hWl hWp hszl hszp ?_ 0 M₂
+    ⟨rfl, by omega, m₀, hF₂, hK, rfl, fun _ _ _ => rfl, attrsFrame_addCons m₀ [], hLl, hLp,
+      fun t ht => absurd ht (by omega), fun t ht => absurd ht (by omega), fun _ _ => rfl, fun _ _ => rfl⟩ hI₄
+  intro m₂ M₃ hF₃ hK₃ hn₃ he₃ hA₃ hLl₃ hLp₃ hCl₃ hCp₃ hOl₃ hOp₃ hI₅
+  refine reach_nullSeqEnd hIK hI₅ fun hI₆ => ?_
+  refine reach_vcg_end hIK hF₃ hI₆ ?_
+  intro M₄ hF₄ _ hI₇
+  refine reach_nullSeq hIK hI₇ fun hI₈ => ?_
+  have hsn₃ : SOK L A nauty m₂ "n" bn := hsn.of hA₃ hn₃
+  have hnv₃ : IntAt m₂ bn 0 N := intAt_blocks (he₃ bn hbnl hbnp) hnv
+  refine reach_428 hT hF₄ hIK hK₃ hu hsn₃ hnv₃ hN1 hN (look_upd_ne (by decide) hptn) (hn₃ ▸ hbp) hKp hLp₃
+    (writable_attrs hA₃ hWp) (by omega) p hI₈ ?_
+  intro M₅ hF₅ hK₅ hI₉
+  have hl : ((bytesOfInt 4 0).map AByte.int).length = 4 := by simp [bytesOfInt]
+  have hsp : SlotAt m₂ bp (4 * (N - 1)) 4 4 :=
+    slotAt_of_live (by decide) hLp₃ (writable_attrs hA₃ hWp) (by omega) (Nat.dvd_mul_right 4 _)
+  have hpl : bp ≠ bl := fun h => hlp h.symm
+  refine h _ M₅ hF₅ (by simpa using hK₅) (by simp only [setMem_next]; exact hn₃)
+    (fun b h1 h2 => by rw [setMem_blocks_ne h2]; exact he₃ b h1 h2)
+    (AttrsFrame.trans hA₃ (attrsFrame_setMem _ _ _ _)) (VCG.LiveAt.setMem hLl₃) (VCG.LiveAt.setMem hLp₃)
+    (fun t ht => by rw [cellValAt_setMem_ne hlp]; exact hCl₃ t ht)
+    (fun t ht => by rw [cellValAt_setMem_disjoint (by rw [hl]; omega)]; exact hCp₃ t (by omega))
+    (by rw [cellValAt_setMem_self hsp.readAt]; rfl)
+    (fun o ho => by rw [cellValAt_setMem_ne hlp]; exact hOl₃ o ho)
+    (fun o ho => by rw [cellValAt_setMem_disjoint (by rw [hl]; omega)]; exact hOp₃ o ho) hI₉
+end
+/-- info: 'LvccNautyProofs.C.SearchCalls.reach_423loop' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms reach_423loop
+/-- info: 'LvccNautyProofs.C.SearchCalls.reach_423seg' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms reach_423seg
+end
+
 end LvccNautyProofs.C.SearchCalls
