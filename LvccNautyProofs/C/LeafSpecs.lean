@@ -78,7 +78,7 @@ theorem shortpruneOSpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : 
   obtain ⟨p, hp⟩ := C.Shortprune.spB.eq
   rw [hp] at hI' ⊢
   have hnK : ¬ Kp b1 := fun h => (hWr b1 (by simp)).2 (hKc b1 h)
-  refine C.Shortprune.shortpruneBody S.target hIK m M' log stk (fun b hb => hAT.2 b (hKc b hb)) hF hC1 hC2 hr1 hr2
+  refine C.Shortprune.shortpruneBody S.target hIK m M' log stk (fun b hb => hAT.2.1 b (hKc b hb)) hF hC1 hC2 hr1 hr2
     rfl hw3 (hWr b1 (by simp)).1 (Nat.le_refl _) (hlt hbk1) (hlt hbk2) (Ne.symm h12) hnK hfr ?_ p hI'
   intro a' M₂ hfn hu hc hSet hok₂ hI₂
   refine Only.reachSame hIK only_nullStop rfl rfl hI₂ fun hI₃ => ?_
@@ -129,7 +129,7 @@ theorem longpruneOSpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : S
   rw [hp] at hI' ⊢
   rw [← hpl] at hF
   have hnK : ¬ Kp bt := fun h => (hWr bt (by simp)).2 (hKc bt h)
-  refine C.Longprune.longpruneBody S.target hIK m M' log stk (fun b hb => hAT.2 b (hKc b hb)) hF hCt hCf hrt hrf hpr
+  refine C.Longprune.longpruneBody S.target hIK m M' log stk (fun b hb => hAT.2.1 b (hKc b hb)) hF hCt hCf hrt hrf hpr
     (fun j hj => hpw j hj) hlv rfl hw3 (hWr bt (by simp)).1 (Nat.le_refl _) (hlt hbkt) (hlt hbkf)
     (hlt hbkw) (Ne.symm htf) (Ne.symm htw) hnK hfr ?_ p hI'
   intro a' M₂ hfn hu hc hSet hok₂ hI₂
@@ -219,7 +219,7 @@ theorem breakoutOSpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : St
     have := hF.base.slot_lt (s := ⟨"m", m.next + 6, .int 4 true 4, .int (mw n)⟩) (by simp [flat, namedSlots, svOf])
     exact this
   have hnK : ∀ b ∈ [bl, bpt, ba], ¬ Kp b := fun b hb h => (hWr b hb).2 (hKc b h)
-  refine C.Breakout.breakoutBody S.target hIK m M' log stk (fun b hb => hAT.2 b (hKc b hb)) (S.units 1 nautil rfl)
+  refine C.Breakout.breakoutBody S.target hIK m M' log stk (fun b hb => hAT.2.1 b (hKc b hb)) (S.units 1 nautil rfl)
     (S.resolves 1 nautil "bit" rfl (.inr (.inl (by decide)))) hbA hbAl hlC hpC (hWr bl (by simp)).1
     (hWr bpt (by simp)).1 (hlt hbkl) (hlt hbkp) (hlt hbka) (hnK bl (by simp)) (hnK bpt (by simp)) (hnK ba (by simp))
     hbna hlp hal hap hfr hperm.1 hperm.2.1 (by rw [hpa.1, hps]) htc htv hj (by omega) (by omega) rfl hw3 hF hL
@@ -281,7 +281,7 @@ theorem cheapautomOSpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : 
   have hMn : m.next + 4 ≤ M'.next := by
     have := hF.base.slot_lt (s := ⟨"n", m.next + 3, .int 4 true 4, .int (n : Int)⟩) (by simp [flat, namedSlots, svOf])
     exact this
-  refine C.Cheap.cheapBody S.target hIK m M' log stk (fun b hb => hAT.2 b (hKc b hb)) hF ?_ hAr
+  refine C.Cheap.cheapBody S.target hIK m M' log stk (fun b hb => hAT.2.1 b (hKc b hb)) hF ?_ hAr
     (fun j hj => PtnArr.cmp hpa hlev (by simp only [nautyInfinity]; omega) (by rw [hPC.1]; exact hj))
     (by omega) hPC hMn p hI'
   intro k m₂ a' r hfn hu hc hok₂ hr hI₂
@@ -332,7 +332,7 @@ theorem orbjoinOSpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : Sta
   have hMn : m.next + 3 ≤ M'.next := by
     have := hF.base.slot_lt (s := ⟨"n", m.next + 2, .int 4 true 4, .int (n : Int)⟩) (by simp [flat, namedSlots, svOf])
     exact this
-  refine C.Orbjoin.orbjoinBody S.target hIK m M' log stk (fun b hb => hAT.2 b (hKc b hb)) hF hCo (hlt hbko)
+  refine C.Orbjoin.orbjoinBody S.target hIK m M' log stk (fun b hb => hAT.2.1 b (hKc b hb)) hF hCo (hlt hbko)
     (hWr bo (by simp)).1 hnK hmA (Ne.symm hbm) hfr ⟨hos, fun v hv => (hom v hv).1⟩ (fun i hi => (hom i hi).2)
     (by omega) ?_ hAsg hMn p hI'
   intro k m₂ a' r hfn hu hc hok₂ hr hC hI₂
@@ -408,7 +408,7 @@ theorem fmptnOSpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : State
   have hMn : m.next + 7 ≤ M'.next := by
     have := hF.base.slot_lt (s := ⟨"n", m.next + 6, .int 4 true 4, .int (n : Int)⟩) (by simp [flat, namedSlots, svOf])
     exact this
-  refine C.Fmptn.fmptnBody S.target hIK m M' log stk (fun b hb => hAT.2 b (hKc b hb)) (S.units 1 nautil rfl)
+  refine C.Fmptn.fmptnBody S.target hIK m M' log stk (fun b hb => hAT.2.1 b (hKc b hb)) (S.units 1 nautil rfl)
     (S.resolves 1 nautil "bit" rfl (.inr (.inl (by decide)))) hbA hbAl hlA hpA
     (fun j hj => PtnArr.cmp hpa hlev (by simp only [nautyInfinity]; omega) (by rw [hPC.1]; exact hj))
     hbnw (Ne.symm hwl) (Ne.symm hwp) hfr hperm.2.1 hPC rfl hF hL (hWr bw (by simp)).1 (by omega) (by omega) ha1 ha2
