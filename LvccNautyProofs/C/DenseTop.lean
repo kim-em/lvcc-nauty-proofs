@@ -344,7 +344,7 @@ theorem callPre {n : Nat} {G : TrackerTheorems.Graphs.Graph n} {bg bl bpt bo bop
       hnext⟩
   · have hpt : ∀ x : BlockId, PtrTo M₂ (.blk x 0 .whole) x 0 := fun x => .inl rfl
     refine ⟨⟨⟨_, rfl, hpt _⟩, ⟨_, rfl, hpt _⟩, ⟨_, rfl, hpt _⟩, rfl, ⟨_, rfl, hpt _⟩, ⟨_, rfl, hpt _⟩,
-      ⟨_, rfl, hpt _⟩, ⟨q, rfl, hq⟩, rfl, rfl, rfl, ⟨_, rfl, hpt _⟩, trivial⟩, hD.n1, hD.nMax,
+      ⟨_, rfl, hpt _⟩, ⟨q, rfl, hq⟩, rfl, rfl, rfl, ⟨_, rfl, hpt _⟩, trivial⟩, rfl, rfl, hD.n1, hD.nMax,
       fun i => cellsAt_of_blocks (harg bg (by simp)) (hD.rows i), ⟨m₀, hD.statics, fun x hx h1 h2 => ?_⟩,
       hDA, fun x hx => (hdw x hx).2, fun x hx => (hdw x hx).1, ?_, canonOpts_of_blocks (harg bopt (by simp)) hD.opts,
       liveAt_of_blocks (harg bl (by simp)) hD.lab, liveAt_of_blocks (harg bpt (by simp)) hD.ptn,
