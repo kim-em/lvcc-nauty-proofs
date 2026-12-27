@@ -8,7 +8,8 @@ import LvccNautyProofs.C.MaketargetcellBody
 # nautil.c's and naugraph.c's `freedyn` meet `FreedynSpec`, modulo `DynfreeAt`
 
 `nautilFreedyn_blk` (nautil.c:742-748) and `naugraphFreedyn_blk` (naugraph.c:722-730):
-the entry by `reach_vcg_entryH`, then each `DYNFREE(name, name_sz)` by its named
+the entry by `reach_vcg_entryH` (the Posts add `r = .void`, which a caller's
+`reach_vcg_callGStmt` asks), then each `DYNFREE(name, name_sz)` by its named
 premise `DynfreeAt` (one per site; it re-points to VCG PR B's `DYNFREE` composite),
 through `dynfree_site`. Each site takes its array to `none`; every other array's
 state (`Ent`) is carried across it by the premise's survival clause (`ent_carry`),
@@ -224,10 +225,10 @@ theorem naugraphFreedyn_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : 
         AllTables S m ∧ ArgsAre m args [] ∧ DynsAt S m n d ∧
         (uNaugraph = uNaugraph → DynAt m (S.blk uNaugraph "dnwork") (S.blk uNaugraph "dnwork_sz") 8 dw) ∧
         Writes S m (dynBlocks S n d ++ if uNaugraph = uNaugraph then dnworkBlocks S dw else []))
-      (fun log _ m _ log' M => (∃ evs, log' = log ++ evs ∧ Quiet evs) ∧ DynsAt S M n (d.clear uNaugraph) ∧
+      (fun log _ m r log' M => (∃ evs, log' = log ++ evs ∧ Quiet evs) ∧ DynsAt S M n (d.clear uNaugraph) ∧
         Writes S M (dynBlocks S n (d.clear uNaugraph)) ∧
         (uNaugraph = uNaugraph → DynAt M (S.blk uNaugraph "dnwork") (S.blk uNaugraph "dnwork_sz") 8 none) ∧
-        ChangesOnly m M (dynBlocks S n d ++ if uNaugraph = uNaugraph then dnworkBlocks S dw else [])) := by
+        ChangesOnly m M (dynBlocks S n d ++ if uNaugraph = uNaugraph then dnworkBlocks S dw else []) ∧ r = .void) := by
   obtain ⟨Kp, hIK, hKc, -⟩ := hI
   rintro log Q m stk args hstk hIe hok ⟨hlt, hUns, hNul, hNulD, hnd, hAT, hArgs, hDA, hDw, hWr⟩ hk
   have hargs : args = [] := by cases args <;> simp_all [ArgsAre]
@@ -335,7 +336,7 @@ theorem naugraphFreedyn_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : 
   simp only [Cont.scopes, Mem.freeAll] at hKH hok'
   obtain ⟨e1, rfl, q1⟩ := hq₁; obtain ⟨e2, rfl, q2⟩ := hq₂; obtain ⟨e3, rfl, q3⟩ := hq₃; obtain ⟨e4, rfl, q4⟩ := hq₄
   refine hk .stop _ _ .void _ hI₅ rfl rfl (by simpa [Cont.scopes, Mem.freeAll] using hok')
-    ⟨⟨e1 ++ e2 ++ e3 ++ e4, by simp, ((q1.append q2).append q3).append q4⟩, ?dA, ?dW, fun _ => ?dn, ?chg⟩
+    ⟨⟨e1 ++ e2 ++ e3 ++ e4, by simp, ((q1.append q2).append q3).append q4⟩, ?dA, ?dW, fun _ => ?dn, ?chg, rfl⟩
   case dA =>
     simp only [Cont.scopes, Mem.freeAll]
     intro e he
@@ -405,10 +406,10 @@ theorem nautilFreedyn_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : St
         AllTables S m ∧ ArgsAre m args [] ∧ DynsAt S m n d ∧
         (uNautil = uNaugraph → DynAt m (S.blk uNaugraph "dnwork") (S.blk uNaugraph "dnwork_sz") 8 dw) ∧
         Writes S m (dynBlocks S n d ++ if uNautil = uNaugraph then dnworkBlocks S dw else []))
-      (fun log _ m _ log' M => (∃ evs, log' = log ++ evs ∧ Quiet evs) ∧ DynsAt S M n (d.clear uNautil) ∧
+      (fun log _ m r log' M => (∃ evs, log' = log ++ evs ∧ Quiet evs) ∧ DynsAt S M n (d.clear uNautil) ∧
         Writes S M (dynBlocks S n (d.clear uNautil)) ∧
         (uNautil = uNaugraph → DynAt M (S.blk uNaugraph "dnwork") (S.blk uNaugraph "dnwork_sz") 8 none) ∧
-        ChangesOnly m M (dynBlocks S n d ++ if uNautil = uNaugraph then dnworkBlocks S dw else [])) := by
+        ChangesOnly m M (dynBlocks S n d ++ if uNautil = uNaugraph then dnworkBlocks S dw else []) ∧ r = .void) := by
   obtain ⟨Kp, hIK, hKc, -⟩ := hI
   rintro log Q m stk args hstk hIe hok ⟨hlt, hUns, hNul, hnd, hAT, hArgs, hDA, -, hWr⟩ hk
   have hargs : args = [] := by cases args <;> simp_all [ArgsAre]
@@ -474,7 +475,7 @@ theorem nautilFreedyn_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : St
   simp only [Cont.scopes, Mem.freeAll] at hKH hok'
   obtain ⟨e1, rfl, q1⟩ := hq₁
   refine hk .stop _ _ .void _ hI₅ rfl rfl (by simpa [Cont.scopes, Mem.freeAll] using hok')
-    ⟨⟨e1, rfl, q1⟩, ?dA, ?dW, fun h => absurd h h12, ?chg⟩
+    ⟨⟨e1, rfl, q1⟩, ?dA, ?dW, fun h => absurd h h12, ?chg, rfl⟩
   case dA =>
     simp only [Cont.scopes, Mem.freeAll]
     intro e he
