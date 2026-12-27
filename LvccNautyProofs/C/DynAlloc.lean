@@ -27,8 +27,9 @@ variable {L : Linked} (NL : NautyLink L) (E : EnvSpec) (I W : State × List Even
 and `name_sz` (size), elements of `w` bytes, in a frame with the `m` and `n` slots: the named
 premise of each site, re-pointed to VCG PR B's `DYNALLOC1` composite. From a ready state `o`
 (`need ≤ cap` if allocated, R1: no free), every execution reaches the continuation with the
-state `o'`: `o` itself when it was big enough, else a fresh block of `need` elements; the other
-arrays' `DynAt` kept when their blocks are apart from these; the statics writable and unshared;
+state `o'`: `o` itself when it was big enough, else a fresh block of `need` elements of the
+environment's heap (`HeapBlock`); every ambiguity identifier issued at `M` keeps its
+choice (`M'.choiceOf k = M.choiceOf k` for `k < M.ambNext`, PR B's `DynPost.choice`); the other arrays' `DynAt` kept when their blocks are apart from these; the statics writable and unshared;
 only `Quiet` events. The protected blocks are live and nonempty (R2, `grow_reach`'s `hKl`).
 `alloc_error` is the composite's to discharge. The statics are unshared: callers supply
 this from `DynsAt`'s entries, or for `dnwork` from `StartStatics.unshared`. -/
@@ -49,7 +50,7 @@ def Dynalloc1At (st : Stmt) (u : Nat) (name szname : String) (w n need : Nat) : 
       FrB true L m₁ A Sc M' → (∀ b, K b → b < m₁.next) → m₁.next = m₀.next →
       (∀ b, b ≠ NL.blk u name → b ≠ NL.blk u szname → b ∉ (o.map (·.1)).toList → m₁.blocks b = m₀.blocks b) →
       (∃ cs, LvccNautyProofs.Spec.CallFrame m₀ m₁ ([NL.blk u name, NL.blk u szname] ++ (o.map (·.1)).toList) cs) →
-      M.next ≤ M'.next →
+      M.next ≤ M'.next → (∀ k, k < M.ambNext → M'.choiceOf k = M.choiceOf k) →
       (∀ b, b < M.next → b ≠ NL.blk u name → b ≠ NL.blk u szname → (o' = o ∨ b ∉ (o.map (·.1)).toList) →
         M'.blocks b = M.blocks b) →
       DynAt M' (NL.blk u name) (NL.blk u szname) w o' →
@@ -58,7 +59,7 @@ def Dynalloc1At (st : Stmt) (u : Nat) (name szname : String) (w n need : Nat) : 
         (∀ x ∈ (o''.map (·.1)).toList, x < M.next ∧ (o' = o ∨ x ∉ (o.map (·.1)).toList)) →
         DynAt M bp' bsz' w' o'' → DynAt M' bp' bsz' w' o'') →
       (∀ bo cap, o = some (bo, cap) → need ≤ cap → o' = o) →
-      (∀ bw cap, o' = some (bw, cap) → o' ≠ o → cap = need ∧ M.next ≤ bw ∧ WritableAt M' bw) →
+      (∀ bw cap, o' = some (bw, cap) → o' ≠ o → cap = need ∧ M.next ≤ bw ∧ VCG.HeapBlock M' bw ∧ WritableAt M' bw) →
       o'.isSome →
       (∀ b ∈ [NL.blk u name, NL.blk u szname], WritableAt M' b ∧ ∀ blk, M'.blocks b = some blk → blk.shared = false) →
       (∃ evs, log' = log ++ evs ∧ Quiet evs) →
@@ -96,10 +97,11 @@ theorem dynalloc_site {st : Stmt} {u : Nat} {name szname : String} {w n need : N
     (hk : ∀ (m₁ M' : Mem) (log' : List Event) (o' : Option (BlockId × Nat)),
       FrB true L m₁ A Sc M' → (∀ b, K b → b < m₁.next) → m₁.next = m₀.next →
       (∃ cs, LvccNautyProofs.Spec.CallFrame m₀ m₁ ([NL.blk u name, NL.blk u szname] ++ (o.map (·.1)).toList) cs) →
-      M.next ≤ M'.next →
+      M.next ≤ M'.next → (∀ k, k < M.ambNext → M'.choiceOf k = M.choiceOf k) →
       (∀ b, b < M.next → b ≠ NL.blk u name → b ≠ NL.blk u szname → M'.blocks b = M.blocks b) →
       Ent M' (NL.blk u name) (NL.blk u szname) w o' → o'.isSome →
-      (∀ b cap, o' = some (b, cap) → need ≤ cap) → (∀ b cap, o' = some (b, cap) → o' ≠ o → M.next ≤ b) →
+      (∀ b cap, o' = some (b, cap) → need ≤ cap) →
+      (∀ b cap, o' = some (b, cap) → o' ≠ o → M.next ≤ b ∧ VCG.HeapBlock M' b) →
       (∀ bp' bsz' w' o'', bp' ∉ [NL.blk u name, NL.blk u szname] → bsz' ∉ [NL.blk u name, NL.blk u szname] →
         bp' < M.next → bsz' < M.next → 0 < w' →
         (∀ x ∈ (o''.map (·.1)).toList, x < M.next ∧ x ∉ [NL.blk u name, NL.blk u szname]) →
@@ -113,12 +115,12 @@ theorem dynalloc_site {st : Stmt} {u : Nat} {name szname : String} {w n need : N
     rcases hb with rfl | rfl
     · exact ⟨hlt.1, hE.wp, hnK.1, hE.up⟩
     · exact ⟨hlt.2, hE.ws, hnK.2, hE.us⟩
-  intro m₁ M' log' o' hF' hK' hm hmb hcf hn' hMb hdyn hsurv ha hb hs hst hq hI'
+  intro m₁ M' log' o' hF' hK' hm hmb hcf hn' hch hMb hdyn hsurv ha hb hs hst hq hI'
   have hko := keep_or hR ha
   have hMb' : ∀ b, b < M.next → b ≠ NL.blk u name → b ≠ NL.blk u szname → M'.blocks b = M.blocks b :=
     fun b h1 h2 h3 => hMb b h1 h2 h3 (hko b)
   have h1 := hst (NL.blk u name) (by simp); have h2 := hst (NL.blk u szname) (by simp)
-  refine hk m₁ M' log' o' hF' hK' hm hcf hn' hMb' ⟨hdyn, h1.1, h2.1, h1.2, h2.2, ?_⟩ hs
+  refine hk m₁ M' log' o' hF' hK' hm hcf hn' hch hMb' ⟨hdyn, h1.1, h2.1, h1.2, h2.2, ?_⟩ hs
     ?_ ?_ ?_ hq hI'
   · intro x hx
     by_cases e : o' = o
@@ -131,12 +133,12 @@ theorem dynalloc_site {st : Stmt} {u : Nat} {name szname : String} {w n need : N
       | some v =>
         simp only [Option.map_some, Option.toList_some, List.mem_singleton] at hx
         subst hx
-        exact (hb v.1 v.2 rfl e).2.2
+        exact (hb v.1 v.2 rfl e).2.2.2
   · intro b cap h
     by_cases e : o' = o
     · subst e; exact hR b cap h
     · exact ((hb b cap h e).1).symm ▸ Nat.le_refl _
-  · intro b cap h e; exact (hb b cap h e).2.1
+  · intro b cap h e; exact ⟨(hb b cap h e).2.1, (hb b cap h e).2.2.1⟩
   · intro bp' bsz' w' o'' hp hs' hp' hs'' hw hx he
     simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hp hs'
     have ep := hMb' bp' hp' hp.1 hp.2
@@ -154,7 +156,8 @@ section
 open VerifiedCC.C.Mem
 
 /-- **A `PtrTo` at offset 0 of a live block survives** a change keeping the
-choice of the pointer's ambiguity class (if it is ambiguous), by the block. -/
+choice of the pointer's ambiguity class (if it is ambiguous), by the block.
+Upstream candidate (lvcc, with `ptrTo_heapFrameFrom`; assigned at the pin bump). -/
 theorem ptrTo_of_choice {m M : Mem} {q : Ptr} {b : BlockId} {sz al : Nat} (hsz : 0 < sz)
     (hl : LiveAt m b sz al) (hco : ∀ b₁ b₂ i s, q = .amb b₁ b₂ i s → M.choiceOf i = m.choiceOf i)
     (h : PtrTo m q b 0) : PtrTo M q b 0 := by

@@ -265,7 +265,7 @@ macro "tc_best" : tactic => `(tactic| (
       have hdb : ∀ x ∈ dynBlocks S n d, M_2.blocks x = m.blocks x := fun x hx => hbl x (hDynLt x hx)
       exact ⟨hAT2, ⟨hAT2, ⟨⟨_, rfl, .inl rfl⟩, ⟨_, rfl, .inl rfl⟩, ⟨_, rfl, .inl rfl⟩, rfl, rfl, rfl, rfl, trivial⟩,
         by unfold nMax; exact hn, rowsAt_of_blocks (hbl _ hbg) hRows, natsAt_of_blocks (hbl _ hblb) hLab,
-        ⟨cp, cellsAt_of_blocks (hbl _ hbpt) hpC, hpa⟩, hlev, hinf, hPerm, hPC⟩,
+        ⟨cp, cellsAt_of_blocks (hbl _ hbpt) hpC, hpa⟩, hlev, hinf, hPerm, hPC, hOut⟩,
         dynsAt_of_blocks hch hdb hDA, hDR, writes_of_blocks hdb hWr,
         fun b hb => Nat.lt_of_lt_of_le (hDynLt b hb) hnx⟩
     case cnext =>
@@ -307,7 +307,8 @@ set_option maxHeartbeats 2000000 in
 arguments, `bestcell`'s specification a hypothesis (`hFresh`). The scratch
 blocks below `next` (`hDynLt`, v17 item 7) and `FreshDyns` (item 8) are
 `ASpecD`'s; the extra premises are the Pre conjunct `FnBlock` of `bestcell`
-(item 1) and `hnr` (item 9). -/
+(item 1) and `hnr` (item 9). The Pre's last conjunct, the pointer arguments
+apart from the dyn blocks, is item (f) (pending batch); it passes to `bestcell`. -/
 theorem targetcellASpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : State × List Event → Prop}
     (hI : IFits S I) (n inf : Nat) (ctx : Ctx n) (lab ptn : Array Nat) (level : Nat) (hint : Int)
     (bg bl bpt : BlockId) (d : Dyns)
@@ -315,17 +316,18 @@ theorem targetcellASpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : 
     (hFresh : ASpecD S E I W uNaugraph (fd uNaugraph "bestcell") (fb uNaugraph "bestcell") n d
       (fun args m => AllTables S m ∧ ArgsAre m args [pb bg, pb bl, pb bpt, iv level, iv 100, iv (mw n), iv n] ∧
         n ≤ nMax ∧ RowsAt m n bg 0 ctx.g ∧ NatsAt m bl 0 lab ∧ PtnAt m inf bpt 0 ptn ∧ level < inf ∧ inf ≤ n + 2 ∧
-        IsPerm n lab ∧ PtnClosed n ptn level)
+        IsPerm n lab ∧ PtnClosed n ptn level ∧ ∀ b ∈ [bg, bl, bpt], b ∉ dynBlocks S n d)
       (fun d' _ m r M => r = iv (bestcell ctx lab ptn level) ∧ ChangesOnly m M (dynBlocks S n d ++ []))) :
     ASpecD S E I W uNaugraph (fd uNaugraph "targetcell") (fb uNaugraph "targetcell") n d
       (fun args m => args = [pb bg, pb bl, pb bpt, iv level, iv 100, iv 0, iv hint, iv (mw n), iv n] ∧
         FnBlock m (S.blk uNaugraph "bestcell") uNaugraph "bestcell" ∧
         AllTables S m ∧ ArgsAre m args [pb bg, pb bl, pb bpt, iv level, iv 100, iv 0, iv hint, iv (mw n), iv n] ∧ n ≤ nMax ∧
         RowsAt m n bg 0 ctx.g ∧ NatsAt m bl 0 lab ∧ PtnAt m inf bpt 0 ptn ∧ level < inf ∧ inf ≤ n + 2 ∧ -1 ≤ hint ∧ hint < n ∧
-        IsPerm n lab ∧ PtnClosed n ptn level ∧ (∃ i, i < n ∧ ptn[i]! > level))
+        IsPerm n lab ∧ PtnClosed n ptn level ∧ (∃ i, i < n ∧ ptn[i]! > level) ∧
+        ∀ b ∈ [bg, bl, bpt], b ∉ dynBlocks S n d)
       (fun d' _ m r M => r = iv (targetcell ctx lab ptn level 100 hint) ∧ ChangesOnly m M (dynBlocks S n d ++ [])) := by
   obtain ⟨Kp, hIK, hKc, -⟩ := hI
-  rintro log Q m stk args hstk hIe hok ⟨hAT, ⟨rfl, hfnB, -, -, hn, hRows, hLab, ⟨cp, hpC, hpa⟩, hlev, hinf, hh1, hh2, hPerm, hPC, hex⟩,
+  rintro log Q m stk args hstk hIe hok ⟨hAT, ⟨rfl, hfnB, -, -, hn, hRows, hLab, ⟨cp, hpC, hpa⟩, hlev, hinf, hh1, hh2, hPerm, hPC, hex, hOut⟩,
     hDA, hDR, hWr, hDynLt⟩ hk
   have hfr : Mem.Fresh m := hok.fresh
   unfold nMax at hn
