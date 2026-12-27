@@ -266,4 +266,42 @@ theorem freeTail (hIK : VCG.IKeep I K) (hEf : E.contract "free" = Libc.free)
 
 end
 
+/-! ### The frees as `Plan.says` reads them -/
+
+section
+open TrackerTheorems.Common TrackerTheorems.Top TrackerTheorems.Text
+
+/-- A `free` writes nothing, whatever calls are pending. -/
+theorem scan_freeEvs (pend : List String) (a : BitVec 64) (sp : Nat) : scan pend (freeEvs a sp) = ([], false) := by
+  have h : isOutName "free" = false := by decide
+  simp [freeEvs, scan, h]
+
+theorem stk_freeEvs (pend : List String) (a : BitVec 64) (sp : Nat) : stk pend (freeEvs a sp) = pend := by
+  simp [freeEvs, stk]
+
+theorem FreesEvs.scan {fs : List FreeItem} {evs : List Event} (h : FreesEvs fs evs) :
+    ∀ pend, scan pend evs = ([], false) := by
+  induction h with
+  | nil => intro pend; rfl
+  | cons sp _ ih => intro pend; rw [scan_append, scan_freeEvs, stk_freeEvs, ih]; rfl
+
+/-- `free` is the only function `FreesEvs`'s events call. -/
+theorem FreesEvs.libCalls {W : World} (hfree : ∃ fn ∈ W.libc, fn.name = "free") {fs : List FreeItem}
+    {evs : List Event} (h : FreesEvs fs evs) : LibCalls W evs := by
+  induction h with
+  | nil => exact fun _ _ _ he => by cases he
+  | cons sp _ ih =>
+    refine libCalls_append (fun f args sp' he => ?_) ih
+    simp [freeEvs] at he
+    obtain ⟨rfl, -, -⟩ := he
+    exact hfree
+
+end
+
+/-- info: 'LvccNautyProofs.Top.MainOut.FreesEvs.scan' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms FreesEvs.scan
+
+/-- info: 'LvccNautyProofs.Top.MainOut.FreesEvs.libCalls' depends on axioms: [propext] -/
+#guard_msgs in #print axioms FreesEvs.libCalls
+
 end LvccNautyProofs.Top.MainOut
