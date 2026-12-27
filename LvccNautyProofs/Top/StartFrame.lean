@@ -5,6 +5,7 @@ Released under the Apache License 2.0.
 import LvccNautyProofs.C.StateFrame
 import LvccNautyProofs.Top.StaticApart
 import LvccNautyProofs.Top.Unshared
+import LvccNautyProofs.Top.Dispatch
 
 /-!
 # `main`'s prefix keeps `StartStatics` (WP5)
@@ -42,10 +43,6 @@ open VerifiedCC VerifiedCC.C VerifiedCC.C.Mem VerifiedCC.Logic LeanCFrontend Lea
 
 variable {L : Linked} (S : NautyLink L)
 
-/-- The blocks `StartStatics` reads: the statics, the constant blocks
-(`nauty_kill_request` among them) and `dispatch_graph`. -/
-def keptBlocks : List BlockId := staticBlocks S ++ constBlocks S ++ [S.blk uNaugraph "dispatch_graph"]
-
 /-! ## The frame -/
 
 section
@@ -80,10 +77,16 @@ theorem StartStatics.frame (hap : ∀ b ∈ Bs, b ∉ keptBlocks S) {n : Nat} (h
   have hdg : S.blk uNaugraph "dispatch_graph" ∉ Bs := hk _ (by simp [keptBlocks])
   exact
     { nautySz := fun a ha => CellsAt.frame hF (hs (0, a ++ "_sz") (by revert a; decide)) (h.nautySz a ha)
-      dyns := fun e he => by
-        have hd := h.dyns e he
+      dyns := ⟨fun e he => by
+        have hd := h.dyns.1 e he
         simp only [dynTable, Dyns.none, List.mem_cons, List.not_mem_nil, or_false] at he
-        rcases he with rfl | rfl | rfl | rfl <;> exact CellsAt.frame hF (hs (_, _) (by decide)) hd
+        rcases he with rfl | rfl | rfl | rfl <;>
+          exact ⟨⟨CellsAt.frame hF (hs (_, _) (by decide)) hd.1.1, NullAt.frame hF (hs (_, _) (by decide)) hd.1.2⟩,
+            fun b hb blk hg => hd.2.1 b hb blk (by
+              rw [← hF b (by
+                simp only [List.mem_cons, List.not_mem_nil, or_false] at hb
+                rcases hb with rfl | rfl <;> exact hs (_, _) (by decide))]
+              exact hg), hd.2.2⟩, h.dyns.2⟩
       dnwork := CellsAt.frame hF (hs (2, "dnwork_sz") (by decide)) h.dnwork
       kill := VolIntAt.frame hF hkill h.kill
       killAddr := fun blk hb => h.killAddr blk (by rw [← hF _ hkill]; exact hb)
@@ -268,8 +271,9 @@ theorem CountTab.frame {b : BlockId} (hb : b ∉ Bs) (h : CountTab m b) : CountT
 
 /-- **The tables across a frame** apart from the kept blocks, with `next`
 not lowered. -/
-theorem AllTables.frame (hap : ∀ b ∈ Bs, b ∉ keptBlocks S) (hn : m.next ≤ M.next) (h : AllTables S m) :
-    AllTables S M := by
+theorem AllTables.frame (hap : ∀ b ∈ Bs, b ∉ keptBlocks S)
+    (hfn : ∀ b ∈ Bs, ∀ blk, m.blocks b = some blk → ∀ u f, blk.kind ≠ .function (some u) f)
+    (hn : m.next ≤ M.next) (h : AllTables S m) : AllTables S M := by
   have hc : ∀ b ∈ constBlocks S, b ∉ Bs := fun b hb h' =>
     hap b h' (List.mem_append_left _ (List.mem_append_right _ hb))
   have hu : ∀ u, u < 3 → ∀ x ∈ ["bit", "leftbit", "bytecount"], S.blk u x ∈ constBlocks S := fun u hu x hx => by
@@ -277,17 +281,33 @@ theorem AllTables.frame (hap : ∀ b ∈ Bs, b ∉ keptBlocks S) (hn : m.next �
     exact List.mem_append_left _ (List.mem_flatMap.2 ⟨u, List.mem_range.2 hu, List.mem_map.2 ⟨x, hx, rfl⟩⟩)
   refine ⟨fun u hu' => ⟨BitTab.frame hF (hc _ (hu u hu' _ (by simp))) (h.1 u hu').1,
     (h.1 u hu').2.1.of_blocks (hF _ (hc _ (hu u hu' _ (by simp)))),
-    CountTab.frame hF (hc _ (hu u hu' _ (by simp))) (h.1 u hu').2.2⟩, fun b hb => ?_⟩
-  exact Nat.lt_of_lt_of_le (h.2 b hb) hn
+    CountTab.frame hF (hc _ (hu u hu' _ (by simp))) (h.1 u hu').2.2⟩, fun b hb => ?_, fun b hb => ?_,
+    fun u p f hp hb => ?_⟩
+  · exact Nat.lt_of_lt_of_le (h.2.1 b hb) hn
+  · rw [hF b (hc b hb)]; exact h.2.2.1 b hb
+  · obtain ⟨blk, hg, ha, hk⟩ := h.2.2.2 u p f hp hb
+    have hnb : S.blk u f ∉ Bs := fun h' => hfn _ h' blk hg u f hk
+    exact ⟨blk, by rw [hF _ hnb]; exact hg, ha, hk⟩
 
 end
+
+omit S in
+theorem optionsWritable_ok : writableB optionsPairs = true := by decide +kernel
+
+/-- canonio's `options` is writable at startup (`writable_pairs`). -/
+theorem opts_writable_start (hU : L.units = General.units) {m : Mem} (hm : InitMem L m) :
+    WritableAt m (S.blk uCanonio optsSym) :=
+  writable_pairs S hU hm optionsDef_ok optionsWritable_ok _ (List.mem_singleton_self _)
 
 /-- **`AllTables` at `densenauty`'s call**: from the startup memory, across
 `main`'s prefix (`startStatics_kept`'s write set), `next` not lowered. -/
 theorem allTables_kept (hU : L.units = General.units) {m₀ M : Mem} (hm : InitMem L m₀) {Bs : List BlockId}
     (hF : BlocksFrame m₀ M Bs) (hfr : ∀ b ∈ Bs, b = S.blk uCanonio optsSym ∨ m₀.next ≤ b)
     (hn : m₀.next ≤ M.next) : AllTables S M :=
-  AllTables.frame hF (fresh_apart S hm hfr) hn (allTables S hU hm)
+  AllTables.frame hF (fresh_apart S hm hfr) (fun b hb blk hg u f hk => by
+    rcases hfr b hb with rfl | hle
+    · have := (opts_writable_start S hU hm blk hg).1; rw [hk] at this; cases this
+    · rw [hm.noOther b hle] at hg; cases hg) hn (allTables S hU hm)
 
 /-- info: 'LvccNautyProofs.Top.StartStatics.frame' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms StartStatics.frame

@@ -162,11 +162,6 @@ theorem dispatchAt_small {m : Mem} {n : Nat} (hn : n ≤ 64) (h : DispatchGraphA
 
 /-! ### The dispatch functions' blocks at startup -/
 
-/-- **Block `b` is unit `u`'s function `f`**, live (the callee of a call
-through a pointer to the block's start). -/
-def FnBlockAt (m : Mem) (b : BlockId) (u : Nat) (f : String) : Prop :=
-  ∃ blk, m.blocks b = some blk ∧ blk.alive = true ∧ blk.kind = .function (some u) f
-
 /-- The object declarations of a symbol, from the units. -/
 def objDeclsU (us : List Ast.Program) (s : Sym) : List (Nat × GlobalVar) :=
   (unitsOfU us s).flatMap fun (u, P) =>
@@ -179,7 +174,7 @@ symbol, which no object shares (checked on the units). -/
 def fnStartB (u : Nat) (f : String) : Bool :=
   match unitProg u with
   | some p => match declLinkage p f with
-    | some l => resolvesB p f && (symOf u f l).name == f && (objDeclsU General.units (symOf u f l)).isEmpty &&
+    | some l => resolvesFB p f && (symOf u f l).name == f && (objDeclsU General.units (symOf u f l)).isEmpty &&
         ((funDeclsU General.units (symOf u f l)).filterMap fun (x : Nat × FunctionDecl) => x.2.body.map fun _ => x.1) == [u]
     | none => false
   | none => false
@@ -190,6 +185,27 @@ def dispatchFns : List String :=
     "naugraph_check"]
 
 theorem dispatchFns_ok : dispatchFns.all (fnStartB uNaugraph) = true := by decide +kernel
+
+/-- **Every function each unit defines passes `fnStartB`** (v17 item 1). -/
+def allFnsB : Bool :=
+  (List.range 6).all fun u => match unitProg u with
+    | some p => p.functions.toList.all fun d => d.body.isNone || fnStartB u d.symbol
+    | none => true
+
+theorem allFns_ok : allFnsB = true := by decide +kernel
+
+theorem unitProg_lt {u : Nat} {p : Ast.Program} (h : unitProg u = some p) : u < 6 := by
+  match u, h with
+  | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ => decide
+
+theorem declIn_mem' {p : Ast.Program} {f : String} (hb : (declIn p f).body.isSome) :
+    declIn p f ∈ p.functions.toList ∧ (declIn p f).symbol = f := by
+  unfold declIn at hb ⊢
+  cases hf : p.functions.toList.find? (·.symbol == f) with
+  | none => rw [hf] at hb; exact absurd hb (by decide)
+  | some d =>
+    simp only [Option.get!_some]
+    exact ⟨List.mem_of_find?_eq_some hf, by simpa using List.find?_some hf⟩
 
 section
 variable {L : Linked} (S : NautyLink L) (hU : L.units = General.units) {m : Mem} (hm : InitMem L m)
@@ -208,7 +224,7 @@ theorem fn_start {u : Nat} {f : String} (h : fnStartB u f = true) : FnBlockAt m 
     | some l =>
       simp only [hl, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at h
       obtain ⟨⟨⟨hr, hn⟩, ho⟩, hd⟩ := h
-      have hres := S.resolves u p f hp (resolves_of hr)
+      have hres := S.resolves u p f hp (resolvesF_of hr)
       have hsym := syms_of_resolve (S.units u p hp) hl hres
       obtain ⟨blk, hget, hib, halive, -, -⟩ := hm.blocks _ _ hsym
       have ho' : L.objDecls (symOf u f l) = [] := by rw [objDecls_eq, hU]; exact ho
@@ -229,6 +245,42 @@ theorem fn_start {u : Nat} {f : String} (h : fnStartB u f = true) : FnBlockAt m 
 /-- **Each of `dispatch_graph`'s functions has its block at startup.** -/
 theorem dispatchFns_start : ∀ f ∈ dispatchFns, FnBlockAt m (S.blk uNaugraph f) uNaugraph f := fun f hf =>
   fn_start S hU hm (List.all_eq_true.1 dispatchFns_ok f hf)
+
+/-- **Every function a unit defines has its block at startup** (v17 item 1). -/
+theorem fnBlocks_start : ∀ u p f, unitProg u = some p → (declIn p f).body.isSome →
+    FnBlockAt m (S.blk u f) u f := by
+  intro u p f hp hb
+  obtain ⟨hm', hs⟩ := declIn_mem' hb
+  have h0 := allFns_ok
+  unfold allFnsB at h0
+  have h := List.all_eq_true.1 h0 u (List.mem_range.2 (unitProg_lt hp))
+  simp only [hp, List.all_eq_true, Bool.or_eq_true, Option.isNone_iff_eq_none] at h
+  rcases h _ hm' with h | h
+  · rw [h] at hb; cases hb
+  · rw [hs] at h; exact fn_start S hU hm h
+
+/-- **The tables**, every constant block below the startup memory's `next`,
+alive and non-empty (v17 item 23), and every defined function's block (v17
+item 1). -/
+theorem allTables : AllTables S m := by
+  have hc := List.all_eq_true.1 consts_ok
+  have hcb : ∀ b ∈ constBlocks S, ∃ u x, b = S.blk u x ∧ symB u x = true := by
+    intro b hb
+    simp only [constBlocks, List.mem_append, List.mem_flatMap, List.mem_range, List.mem_map, List.mem_cons,
+      List.not_mem_nil, or_false] at hb
+    rcases hb with ⟨u, hu, x, hx, rfl⟩ | rfl | rfl
+    · refine ⟨u, x, rfl, hc (u, x) ?_⟩
+      rw [List.mem_append, List.mem_flatMap]
+      exact .inl ⟨u, List.mem_range.2 hu, List.mem_map.2 ⟨x, by simpa using hx, rfl⟩⟩
+    · exact ⟨0, "nauty_kill_request", rfl, hc (0, "nauty_kill_request") (by simp)⟩
+    · exact ⟨0, "stdout", rfl, hc (0, "stdout") (by simp)⟩
+  refine ⟨fun u hu => ⟨bitTab S hU hm hu, lbTab S hU hm hu, countTab S hU hm hu⟩, fun b hb => ?_, fun b hb => ?_,
+    fnBlocks_start S hU hm⟩
+  · obtain ⟨u, x, rfl, h⟩ := hcb b hb
+    exact lt_next_of S hm h
+  · obtain ⟨u, x, rfl, h⟩ := hcb b hb
+    obtain ⟨blk, hg, ha⟩ := blk_of_symB S hm h
+    exact ⟨blk, hg, ha, startBlocks_pos S hU hm _ _ hg⟩
 end
 
 end LvccNautyProofs.Top

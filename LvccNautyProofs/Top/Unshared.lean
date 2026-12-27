@@ -388,6 +388,7 @@ include hU hm in
 /-- **`StartStatics` from the startup memory** (v15), for a link listing no
 loader data object (`linkOf`'s). -/
 theorem startStatics_start (hL : L.loaderObjs = []) (n : Nat) : StartStatics S m n :=
-  startStatics S hU hm n (unshared_start S hU hm) (writable_start S hU hm) (killAddr_start S hm hL)
+  startStatics S hU hm n (unshared_start S hU hm) (dynBlocks_none_nodup S n) (writable_start S hU hm)
+    (killAddr_start S hm hL)
 
 end LvccNautyProofs.Top
