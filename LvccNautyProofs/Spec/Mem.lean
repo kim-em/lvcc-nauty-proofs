@@ -124,14 +124,33 @@ def PtnAt (m : Mem) (inf : Nat) (b : BlockId) (off : Nat) (a : Array Nat) : Prop
 def CodesAt (m : Mem) (b : BlockId) (off : Nat) (a : Array Nat) : Prop :=
   ∃ cs, ShortsAt m b off cs ∧ IntArr cs a
 
+/-- **A block of the environment's heap** (v16): as `EnvOps.alloc` makes it
+(owner `.envHeap`, shared, exposed), alive or freed (v17: moved here from
+`Specs.lean`, for `NautyState.ambHeap`). -/
+def EnvHeapBlk (blk : Block) : Prop := blk.owner = .envHeap ∧ blk.shared = true ∧ blk.exposed = true
+
+/-- An 8-byte pointer cell holding `NULL`: either stored as a pointer value,
+or zero bytes from a static initialiser (v17: moved here from `State.lean`,
+for `DynAt`). -/
+def NullAt (m : Mem) (b : BlockId) (off : Nat) : Prop :=
+  PtrAt m b off (.addr 0) ∨ CellsAt m b off 8 false [0]
+
+/-- **Block `b` is unit `u`'s function `f`**, live (v17 item 1: the callee of
+a call, direct or through a pointer to the block's start, `CallOK.fn`;
+moved here from `Top/Dispatch.lean`). -/
+def FnBlockAt (m : Mem) (b : BlockId) (u : Nat) (f : String) : Prop :=
+  ∃ blk, m.blocks b = some blk ∧ blk.alive = true ∧ blk.kind = .function (some u) f
+
 /-- **A `DYNALLSTAT` array** (nauty.h:1291-1296): the static pointer at `bp`
-and the static size at `bsz`. Either nothing is allocated yet (size 0), or
+and the static size at `bsz`. Either nothing is allocated yet (size 0 and
+the pointer `NULL`, v17 item 20: `DYNFREE`'s `if (name)` and `DYNALLOC1`'s
+first test read it; `name_sz = 0 ↔ name = NULL` is kept by both), or
 the pointer is to the start of the live block `blk` of room for `cap`
 elements of `w` bytes, and the size is `cap`. `DYNALLOC1(…, need)` makes no
 call when `need ≤ cap`. -/
 def DynAt (m : Mem) (bp bsz : BlockId) (w : Nat) (st : Option (BlockId × Nat)) : Prop :=
   match st with
-  | none => ULongAt m bsz 0 0
+  | none => ULongAt m bsz 0 0 ∧ NullAt m bp 0
   | some (blk, cap) => 0 < cap ∧ ULongAt m bsz 0 cap ∧ PtrToAt m bp 0 blk 0 ∧ LiveAt m blk (w * cap) w
 
 end LvccNautyProofs.Spec
