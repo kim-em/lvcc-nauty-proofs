@@ -4,7 +4,6 @@ Released under the Apache License 2.0.
 -/
 import LvccNautyProofs.C.TargetcellBody
 import LvccNautyProofs.C.BreakoutBody
-import LvccNautyProofs.C.VcgInterim
 import LvccNautyProofs.C.CallFrameSteps
 import LvccNautyProofs.C.LeafSpecs
 
@@ -24,7 +23,7 @@ carried to the return by `TnKept` (the theorem's documentation).
 namespace LvccNautyProofs.Spec
 open VerifiedCC VerifiedCC.C VerifiedCC.Sem VerifiedCC.Logic VerifiedCC.Logic.VCG LeanCFrontend LeanCFrontend.Ast
   TrackerTheorems.Run LvccNautyProofs Hex.GraphIso.Nauty TrackerTheorems.NautyCanonIO
-open LvccNautyProofs.C.VcgInterim LvccNautyProofs.C.CallFrameSteps LvccNautyProofs.C.Fmptn
+open LvccNautyProofs.C.CallFrameSteps LvccNautyProofs.C.Fmptn
 open VerifiedCC.Logic.VCG.Examples (sMem bitN wBit ints_in al_in wrapS4_nat)
 
 c_body mtB := (fb uNautil "maketargetcell").body
@@ -152,7 +151,7 @@ theorem empty_mt {L : Linked} {E : EnvSpec} {I W Q : State × List Event → Pro
         (hF₂.notK (x := "es_") (s := ⟨"es_", Me, .ptr, .ptr (.blk bt (8 * (e' + 1)) .whole)⟩)
           (fun b hb => by simpa using hK₁ b hb) rfl) hnK hI₂ ?cont
       case ok =>
-        exact ⟨FrB.pincH hF₂ (x := "es_") (s := ⟨"es_", Me, .ptr, .ptr (.blk bt (8 * (e' + 1)) .whole)⟩)
+        exact ⟨Fr.pinc hF₂ (x := "es_") (s := ⟨"es_", Me, .ptr, .ptr (.blk bt (8 * (e' + 1)) .whole)⟩)
             (l := p 68) (q := .blk bt (8 * (e' + 1)) .whole) rfl rfl rfl hlo0 rfl
             (by rw [show 8 * (e' + 1) = 8 * e' + 8 by omega]; exact addPtr_dec hblk hal' hobj (by omega)),
           rfl, Nat.ne_of_lt (Nat.lt_of_lt_of_le hb2' hge), by c_side, by c_side,
@@ -488,7 +487,7 @@ theorem maketargetcellASpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I 
       dynsAt_of_blocks hch hdb hDA, hDR, writes_of_blocks hdb hWr,
       fun b hb => Nat.lt_of_lt_of_le (hDynLt b hb) hnx⟩
   case cnext =>
-    intro z log' Mc cs hpo hC hF' hI'
+    intro z log' Mc cs hpo hC _hMc hF' hI'
     obtain ⟨⟨evs, hlog, hq⟩, d', hD', hN', hW', hFr', hr, hCO1⟩ := hpo
     have hz : z = (targetcell ctx lab ptn level 100 hint : Nat) := by simpa [iv] using hr
     subst hz
