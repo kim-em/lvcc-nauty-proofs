@@ -40,6 +40,18 @@ def AttrsFrame (m M : Mem) : Prop :=
   ∀ b blk', M.blocks b = some blk' →
     ∃ blk, m.blocks b = some blk ∧ blk'.shared = blk.shared ∧ blk'.kind = blk.kind ∧ blk'.ty = blk.ty
 
+/-- **Every whole pointer cell of `M` was one of `m`'s**: what stores of
+integer bytes keep, since a pointer cell's eight bytes are all fragments of
+it (v17 `ambHeap`). -/
+def CellsKept (m M : Mem) : Prop :=
+  ∀ b off q, ptrCellAt M b off 8 = some q → ptrCellAt m b off 8 = some q
+
+/-- **Every block of `m` is a block of `M` with the same owner, sharing,
+exposure, liveness and size**: what a store and a commit keep. -/
+def ShapeKept (m M : Mem) : Prop :=
+  ∀ b blk, m.blocks b = some blk → ∃ blk', M.blocks b = some blk' ∧ blk'.owner = blk.owner ∧
+    blk'.shared = blk.shared ∧ blk'.exposed = blk.exposed ∧ blk'.alive = blk.alive ∧ blk'.size = blk.size
+
 section
 variable {m M : Mem} {X : List BlockId} (hF : BlocksFrame m M X)
 include hF
@@ -242,11 +254,14 @@ variable {L : Linked} {S : NautyLink L}
 
 /-- **The search state after `recover`'s stores**: `ptn` and the five
 level statics hold new values, every other block is as it was, and every
-pointer cell outside them still points where it did (`hP`). -/
+pointer cell outside them still points where it did (`hP`). The stores
+write integer bytes (`hQ`), keep every block's shape (`hK`) and allocate
+nothing (`hn`), which keep v17's `lt` and `ambHeap`. -/
 theorem NautyState.frameRecover {m M : Mem} {H : Heap} {inf n : Nat} {ctx : Hex.GraphIso.Nauty.Ctx n}
     {st : Hex.GraphIso.Nauty.Search n} (hs : NautyState S m H inf ctx st) (hap : HeapApart S H)
     (hF : BlocksFrame m M (H.ptn :: recNames.map (S.blk 0)))
-    (hP : PtrsFrame m M (H.ptn :: recNames.map (S.blk 0))) (hA : AttrsFrame m M) {p : Array Nat} {nc ef gc : Nat} {ec cc : Int}
+    (hP : PtrsFrame m M (H.ptn :: recNames.map (S.blk 0))) (hA : AttrsFrame m M)
+    (hQ : CellsKept m M) (hK : ShapeKept m M) (hn : m.next ≤ M.next) {p : Array Nat} {nc ef gc : Nat} {ec cc : Int}
     (hp : PtnAt M inf H.ptn 0 p) (hnc : IntAt M (S.blk 0 "noncheaplevel") 0 nc)
     (hef : IntAt M (S.blk 0 "eqlev_first") 0 ef) (hgc : IntAt M (S.blk 0 "gca_canon") 0 gc)
     (hec : IntAt M (S.blk 0 "eqlev_canon") 0 ec) (hcc : IntAt M (S.blk 0 "comp_canon") 0 cc) :
@@ -301,7 +316,8 @@ theorem NautyState.frameRecover {m M : Mem} {H : Heap} {inf n : Nat} {ctx : Hex.
       store := ⟨hP _ _ _ _ (hS "workspace" (by decide) (by decide)) hs.store.1,
         hP _ _ _ _ (hS "worktop" (by decide) (by decide)) hs.store.2.1,
         hP _ _ _ _ (hS "fmptr" (by decide) (by decide)) hs.store.2.2.1, hs.store.2.2.2.1,
-        hs.store.2.2.2.2.1, StoreAt.frame hF (hX _ (by simp) n14) hs.store.2.2.2.2.2⟩
+        hs.store.2.2.2.2.1, StoreAt.frame hF (hX _ (by simp) n14) hs.store.2.2.2.2.2.1,
+        LiveAt.frame hF (hX _ (by simp) n14) hs.store.2.2.2.2.2.2⟩
       samerows := CellsAt.frame hF (hS "samerows" (by decide) (by decide)) hs.samerows
       comp_canon := hcc
       eqlev_first := hef
@@ -337,7 +353,15 @@ theorem NautyState.frameRecover {m M : Mem} {H : Heap} {inf n : Nat} {ctx : Hex.
         obtain ⟨blk, h1, -, h3, h4⟩ := hA b blk' h
         have := hs.writable b hb blk h1
         simp only [blockConstFree, blockVolFree] at this ⊢
-        rw [h3, h4]; exact this }
+        rw [h3, h4]; exact this
+      lt := fun b hb => Nat.lt_of_lt_of_le (hs.lt b hb) hn
+      statsLive := LiveAt.frame hF (hX _ (by simp) n5) hs.statsLive
+      ambHeap := fun b hb off q hq b₁ b₂ i h e => by
+        obtain ⟨⟨blk, h1, h2, h3⟩, blk₁, h4, h5, h6⟩ := hs.ambHeap b hb off q (hQ b off q hq) b₁ b₂ i h e
+        obtain ⟨blk', e1, o1, s1, x1, a1, -⟩ := hK _ _ h1
+        obtain ⟨blk₁', e2, -, -, x2, a2, z2⟩ := hK _ _ h4
+        refine ⟨⟨blk', e1, ?_, by rw [a1]; exact h3⟩, blk₁', e2, by rw [x2]; exact h5, by rw [a2, z2]; exact h6⟩
+        unfold EnvHeapBlk at h2 ⊢; rw [o1, s1, x1]; exact h2 }
 end
 
 end LvccNautyProofs.C

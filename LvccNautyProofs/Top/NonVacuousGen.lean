@@ -531,7 +531,7 @@ theorem allTablesG : AllTables S (memG T c S) := by
       fun j hj => ?_⟩
     rw [hx.cell (by decide) (by decide) ⟨j, rfl⟩ (by rw [len_count]; omega) (slice_intTab hj) true]
     exact congrArg some (wrap4 (popc8_le j))
-  · exact Nat.lt_of_lt_of_le (lt_sum_succ (List.mem_append_right _ hb)) (Nat.le_add_right _ _)
+  · exact Nat.lt_of_lt_of_le (const_lt S hb) (Nat.le_add_right _ _)
 
 /-! ## The heap apart, the scratch arrays unallocated -/
 
@@ -580,7 +580,7 @@ theorem heapApartG (d : Defined) : HeapApart S (HG c S d) := by
     have := (chainIdx_mem c hb).1
     omega
   · exact absurd (static_lt S hs) (Nat.not_lt.2 (heapG_mem c S hb).1)
-  · exact absurd (lt_sum_succ (List.mem_append_right _ hc) : b < base S) (Nat.not_lt.2 (heapG_mem c S hb).1)
+  · exact absurd (const_lt S hc) (Nat.not_lt.2 (heapG_mem c S hb).1)
 
 /-- **`DynApart` holds**, the scratch arrays unallocated. -/
 theorem dynApartG (d : Defined) : DynApart S nV Dyns.none (HG c S d) := fun b hb hd =>

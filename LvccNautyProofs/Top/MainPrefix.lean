@@ -112,14 +112,6 @@ structure PrefixOK (m₀ M : Mem) (Bs : List BlockId) : Prop where
   ok : MemOK M
   opts : WritableAt M (optsBlk S)
 
-omit S in
-theorem optionsWritable_ok : writableB optionsPairs = true := by decide +kernel
-
-/-- canonio's `options` is writable at startup (`writable_pairs`). -/
-theorem opts_writable_start (hU : L.units = General.units) {m : Mem} (hm : InitMem L m) :
-    WritableAt m (optsBlk S) :=
-  writable_pairs S hU hm optionsDef_ok optionsWritable_ok _ (List.mem_singleton_self _)
-
 section
 variable {S} {m₀ : Mem}
 
@@ -263,12 +255,13 @@ invariant, `options` writable and no constant block, and `options` apart
 from every static, constant block and `dispatch_graph`. -/
 theorem densenauty_startPre (hU : L.units = General.units) {m₀ M : Mem} (hm : InitMem L m₀)
     (hL : L.loaderObjs = []) {Bs : List BlockId} (h : PrefixOK S m₀ M Bs) (n : Nat) :
-    AllTables S M ∧ StartStatics S M n ∧ MemOK M ∧ Writes S M [optsBlk S] ∧ optsBlk S ∉ keptBlocks S :=
+    AllTables S M ∧ StartStatics S M n ∧ MemOK M ∧ Writes S M [optsBlk S] ∧ optsBlk S ∉ keptBlocks S ∧
+      (∀ b ∈ keptBlocks S, b < M.next) :=
   ⟨allTables_kept S hU hm h.frame h.fresh h.next, startStatics_kept S hU hm hL h.frame h.fresh n, h.ok,
     fun b hb => by
       simp only [List.mem_singleton] at hb; subst hb
       exact ⟨h.opts, fun hc => opts_apart S (List.mem_append_left _ (List.mem_append_right _ hc))⟩,
-    opts_apart S⟩
+    opts_apart S, fun b hb => Nat.lt_of_lt_of_le (kept_lt_next S hm b (List.mem_cons_of_mem _ hb)) h.next⟩
 
 /-- info: 'LvccNautyProofs.Top.densenauty_startPre' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms densenauty_startPre

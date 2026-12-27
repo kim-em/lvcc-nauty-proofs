@@ -1,0 +1,643 @@
+/-
+Copyright (c) 2026 Lean FRO, LLC.
+Released under the Apache License 2.0.
+-/
+import LvccNautyProofs.C.PtrTests
+import LvccNautyProofs.C.TargetcellBody
+import LvccNautyProofs.C.DenseBody
+import TrackerTheorems.VCG.CallFrame
+import TrackerTheorems.Logic.Compat
+
+/-!
+# nauty.c's internal calls in the search (WP4, untrusted)
+
+The statement calls `f(…);` of `firstpathnode0`, `othernode0` and
+`processnode` to another function of nauty.c (unit 0), each a Reach lemma
+over the caller's heap-mode frame (`reach_vcg_callGStmt`): the callee's
+specification is a premise (`hS`, any `OpenSpec` of it), and the lemma gives
+the checks of the call (`CallOK`: the callee's definition, its parameters,
+the arguments' types), the designator (`FnG`, the function's decay) and the
+arguments' values from the frame's slots (`FrB.ptrVal`, `FrB.pureVal`). The
+continuation gets the callee's postcondition and the caller's frame again,
+the slots of the blocks the call may write (`bs`) forgotten.
+-/
+
+namespace LvccNautyProofs.C.SearchCalls
+open VerifiedCC VerifiedCC.C VerifiedCC.Logic VerifiedCC.Logic.VCG LeanCFrontend LeanCFrontend.Ast
+  TrackerTheorems.Run TrackerTheorems.NautyCanonIO LvccNautyProofs LvccNautyProofs.Spec LvccNautyProofs.C.PtrTests
+  LvccNautyProofs.C.Statics
+
+set_option maxRecDepth 100000
+
+section
+variable {L : Linked} (NL : NautyLink L)
+
+/-- A function of nauty.c resolves, from nauty.c, to its own block. -/
+theorem resolve_nauty_fn {f : String} (hf : f ∈ ["firstterminal", "recover", "firstpathnode0", "othernode0"]) :
+    L.resolve uNauty f = some (NL.blk uNauty f) := by
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
+  rcases hf with rfl | rfl | rfl | rfl
+  all_goals first
+    | exact NL.resolves _ _ _ rfl (.inl (by decide +kernel))
+    | exact NL.resolves _ _ _ rfl (.inr (.inl (by decide +kernel)))
+    | exact NL.resolves _ _ _ rfl (.inr (.inr (by decide +kernel)))
+
+/-- nauty.c resolves a function of nautil.c to its block there. -/
+theorem resolve_nautil_fn {f : String} (hf : f ∈ ["breakout", "maketargetcell"]) :
+    L.resolve uNauty f = some (NL.blk uNautil f) := by
+  have hg : ∀ g : String, g ∈ usedSyms nauty → (∃ x ∈ nautil.functions.toList, x.symbol = g ∧ x.body.isSome) →
+      (∀ x ∈ nauty.globals.toList, x.symbol = g → x.linkage ≠ .internal) →
+      (∀ x ∈ nautil.globals.toList, x.symbol = g → x.linkage ≠ .internal) →
+      L.resolve uNauty g = some (NL.blk uNautil g) := fun g h0' h1' e0 e1 => by
+    have h0 : L.resolve uNauty g = some (NL.blk uNauty g) := NL.resolves _ _ _ rfl (.inl h0')
+    have h1 : L.resolve uNautil g = some (NL.blk uNautil g) := NL.resolves _ _ _ rfl (.inr (.inr h1'))
+    rw [h0, NL.ext _ _ _ _ _ rfl rfl h0 h1 e0 e1]
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
+  rcases hf with rfl | rfl <;> exact hg _ (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+
+
+/-- `tcnode` (entry 50 of nauty.c's composite table) matches itself. -/
+theorem tcnode_match (NL : NautyLink L) : ∀ a ∈ [50], ∃ c, (L.comps 0)[a]? = some c ∧
+    CompMatch (selfRel [50]) (L.enumRel 0 0) c c := by
+  intro a ha
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
+  subst ha
+  have h0n : L.units[0]? = some nauty := NL.units _ _ rfl
+  have e0 : L.enumInt 0 = enumKind nauty.enums := funext fun e => by simp [Linked.enumInt, Linked.enums, h0n]
+  simp only [Linked.comps, Linked.enumRel, e0, h0n]
+  refine ⟨_, rfl, rfl, rfl, fun _ => ⟨rfl, rfl, ?_⟩⟩
+  refine ⟨rfl, ?_⟩
+  simp only [ite_true]
+  decide +kernel
+
+theorem argsOK_self {L : Linked} {T : Target} {exc var : Bool} {u : Nat} {S : List Nat}
+    (hS : ∀ a ∈ S, ∃ c, (L.comps u)[a]? = some c ∧ CompMatch (selfRel S) (L.enumRel u u) c c) :
+    ∀ {as ps : List LeanCFrontend.Ast.CType} {vs : List Val},
+      (as.length == ps.length && (as.zip ps).all fun x => tyCompatIn (selfRel S) (L.enumRel u u) x.1 x.2) = true →
+      ps.length = vs.length → ArgsOK T (L.CompatTy u u) exc var as ps vs
+  | [], [], [], _, _ => .nil
+  | a :: as, p :: ps, v :: vs, h, hl => by
+    simp only [List.length_cons, List.zip_cons_cons, List.all_cons, Bool.and_eq_true, beq_iff_eq] at h hl
+    exact .cons (.inl (Linked.compatTy_self S hS h.2.1))
+      (argsOK_self hS (by simp only [Bool.and_eq_true, beq_iff_eq]; exact ⟨by omega, h.2.2⟩) (by omega))
+  | [], _ :: _, _, h, _ => by simp at h
+  | _ :: _, [], _, h, _ => by simp at h
+  | _, [], _ :: _, _, hl => by simp at hl
+  | _, _ :: _, [], _, hl => by simp at hl
+
+end
+
+section
+variable {L : Linked} {E : EnvSpec} {I W Q : State × List Event → Prop} {K : BlockId → Prop} {log : List Event}
+  {m₀ : Mem} {A : Act} {S : List Scope} {M : Mem} {k : Cont} {stk : List Frame}
+
+/-- **A call `f(x, level);`** of nauty.c's `firstterminal` or `recover`
+(`void f(int *, int)`), `x` a pointer slot and `level` an integer slot, at
+`firstpathnode0`'s types. -/
+noncomputable abbrev callPI (f x : String) (p : Nat → SrcPos) (i : Nat) : Stmt :=
+  .expr (.mk (.call (.mk (.conv .functionDecay (.mk (.var (.global f)) fp0.ty34 .lvalue (p i)) false false [])
+      fp0.ty35 .rvalue (p (i + 1)))
+    #[.mk (.conv .lvalue (.mk (.var (.local x)) fp0.ty22 .lvalue (p (i + 2))) false false []) fp0.ty22 .rvalue (p (i + 3)),
+      .mk (.conv .lvalue (.mk (.var (.local "level")) fp0.ty3 .lvalue (p (i + 4))) false false []) fp0.ty3 .rvalue
+        (p (i + 5))]
+    (.mk fp0.ty16 [fp0.ty22, fp0.ty3] false true) false) fp0.ty16 .rvalue (p (i + 6)))
+
+theorem L624_eq (p : Nat → SrcPos) : fp0.L624 p = callPI "firstterminal" "lab" p 262 := rfl
+theorem L688_eq (p : Nat → SrcPos) : fp0.L688 p = callPI "recover" "ptn" p 581 := rfl
+theorem L852_eq (p : Nat → SrcPos) : on0.L852 p = callPI "recover" "ptn" p 607 := rfl
+
+/-- **`f(x, level);`** (`callPI`), `f` one of `firstterminal`, `recover`,
+over the caller's heap-mode frame (`reach_vcg_callGStmt`). -/
+theorem reach_callPI (NL : NautyLink L) (hAu : A.unit = uNauty) (hF : FrB true L m₀ A S M)
+    {f : String} (hf : f ∈ ["firstterminal", "recover"])
+    {Pre : List Event → List Val → Mem → Prop} {Post : List Event → List Val → Mem → Val → List Event → Mem → Prop}
+    (hS : VCG.OpenSpec L E I W uNauty (fd uNauty f) (fb uNauty f) Pre Post)
+    (hstk : Internal stk) (hIK : VCG.IKeep I K) (hK : ∀ b, K b → b < m₀.next)
+    (hfn : FnBlock M (NL.blk uNauty f) uNauty f) (hnr : ¬ L.NoreturnFn (fd uNauty f))
+    {x : String} {sb bx sv : BlockId} {level : Nat} (hx : look S x = some ⟨x, sb, .ptr, .ptr (.blk bx 0 .whole)⟩)
+    (hbx : M.isAlive bx) (hlev : look S "level" = some ⟨"level", sv, .int 4 true 4, .int level⟩)
+    (hlv : level < 2 ^ 31)
+    (hpre : Pre log [pb bx, iv level] M) (hsc : ∀ w log' M', Post log [pb bx, iv level] M w log' M' → ScalarVal w)
+    (bs : List BlockId) (hPK : ∀ w log' M', Post log [pb bx, iv level] M w log' M' → ∃ cs, KeepsOn M M' bs cs)
+    (p : Nat → SrcPos) (i : Nat) (hI : I (.stmt (callPI f x p i) k A stk M, log))
+    (h : ∀ w log' M' cs, Post log [pb bx, iv level] M w log' M' → KeepsOn M M' bs cs →
+      FrB true L (overlay m₀ M' bs cs) A (forget S bs) M' → I (.stmt .null k A stk M', log') →
+      Reach (openLTS L E) I W Q (.stmt .null k A stk M', log')) :
+    Reach (openLTS L E) I W Q (.stmt (callPI f x p i) k A stk M, log) := by
+  have hT := NL.target
+  have h0n : L.units[0]? = some nauty := NL.units _ _ rfl
+  have e0 : L.enumInt 0 = enumKind nauty.enums := funext fun e => by simp [Linked.enumInt, Linked.enums, h0n]
+  have hr : L.resolve A.unit f = some (NL.blk uNauty f) := by
+    rw [hAu]; refine resolve_nauty_fn NL ?_
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hf ⊢
+    rcases hf with rfl | rfl <;> simp
+  have hdef : L.funDefIn uNauty f = some (fd uNauty f, fb uNauty f) := by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
+    rcases hf with rfl | rfl <;> exact NL.defn _ _ _ rfl (by decide +kernel)
+  have hvar : (fd uNauty f).type.variadic = false := by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
+    rcases hf with rfl | rfl <;> decide +kernel
+  have hvol : hasVolParam (fb uNauty f) = false := by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
+    rcases hf with rfl | rfl <;> decide +kernel
+  refine reach_vcg_callGStmt (sym := f) (bg := NL.blk uNauty f)
+    (vs := [pb bx, iv level]) hF hS hstk ?cok hIK hK hI hpre hsc ?cfn ?cargs bs hPK h
+  case cargs =>
+    show argVals _ _ [_, _] = _
+    exact argVals_cons' (argVal_of_ptrVal (hF.ptrVal hx rfl rfl ⟨rfl, by rw [hT]; rfl⟩))
+      (argVals_cons' (argVal_of_pureVal (hF.pureVal hlev rfl rfl ⟨rfl, by rw [hT]; rfl⟩)) rfl)
+  case cfn =>
+    have hloc : VerifiedCC.Logic.locVal ⟨L, A⟩ M (.mk (.var (.global f)) fp0.ty34 .lvalue (p i)) =
+        some (.blk (NL.blk uNauty f) 0 .whole) := by
+      simp only [VerifiedCC.Logic.locVal, refBlock, hr, Option.map_some]
+    exact .dsrc (.inl ⟨_, _, _, rfl⟩) hloc (.src (good_of_locVal hloc))
+  case cok =>
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
+    refine ⟨⟨hdef, hvar, ?_, hvol, ?_, hnr⟩, ?_, ?_, hF.base.ok, hfn, ?_⟩
+    · rw [hAu]
+      refine Linked.compatTy_none ?_
+      show tyCompatIn _ (L.enumRel 0 0) _ _ = true
+      simp only [Linked.enumRel, e0, ↓reduceIte]
+      rcases hf with rfl | rfl <;> decide +kernel
+    · simp only [Linked.comps, Linked.enums, hT, show uNauty = 0 from rfl, h0n]
+      rcases hf with rfl | rfl <;> decide +kernel
+    · rw [hT]
+      rcases hf with rfl | rfl <;>
+      · refine .ptr (PtrParam.x86 rfl rfl rfl) (.int (IntParam.x86 (n := 4) (sg := true) rfl rfl rfl (by decide)) ?_ .nil)
+        simp only [Fits, ↓reduceIte]; omega
+    · rw [hAu]
+      refine argsOK_none (u₁ := 0) (u₂ := 0) ?_ ?_
+      · simp only [Linked.enumRel, e0, ↓reduceIte, List.map_cons, List.map_nil, Ast.Expr.ty]
+        rcases hf with rfl | rfl <;> decide +kernel
+      · rcases hf with rfl | rfl <;>
+        · simp only [List.length_map, Array.length_toList, List.length_cons, List.length_nil]; decide +kernel
+    · intro v hv
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hv
+      rcases hv with rfl | rfl
+      · exact hbx
+      · simp [Passable, Val.Indet]
+
+/-- `x + 1` of an `int` below `2^31 - 1`. -/
+theorem add1 {x : Nat} (hx : x + 1 < 2 ^ 31) : intArith .add true 32 (x : Int) 1 = some ((x + 1 : Nat) : Int) := by
+  unfold intArith; simp only [ite_true]; unfold checkS
+  have h31 : (2 : Int) ^ (32 - 1) = 2147483648 := rfl
+  have hf : FitsSigned 32 ((x : Int) + 1) := by unfold FitsSigned; rw [h31]; omega
+  rw [ite_eq_left_iff.mpr (fun h => absurd hf h)]; push_cast; rfl
+
+/-- **`breakout(lab,ptn,level+1,tc,tv,active,M);`** at `firstpathnode0`'s
+types (nauty.c:655; othernode0's 830). -/
+noncomputable abbrev callBreakout (p : Nat → SrcPos) (i : Nat) : Stmt :=
+  .expr (.mk (.call (.mk (.conv .functionDecay (.mk (.var (.global "breakout")) fp0.ty48 .lvalue (p i)) false false [])
+      fp0.ty49 .rvalue (p (i + 1)))
+    #[.mk (.conv .lvalue (.mk (.var (.local "lab")) fp0.ty22 .lvalue (p (i + 2))) false false []) fp0.ty22 .rvalue
+        (p (i + 3)),
+      .mk (.conv .lvalue (.mk (.var (.local "ptn")) fp0.ty22 .lvalue (p (i + 4))) false false []) fp0.ty22 .rvalue
+        (p (i + 5)),
+      .mk (.arith .add (.signed 32)
+          (.mk (.conv .lvalue (.mk (.var (.local "level")) fp0.ty3 .lvalue (p (i + 6))) false false []) fp0.ty3 .rvalue
+            (p (i + 7)))
+          (.mk (.intConst 1) fp0.ty3 .rvalue (p (i + 8))) false) fp0.ty3 .rvalue (p (i + 9)),
+      .mk (.conv .lvalue (.mk (.var (.local "tc")) fp0.ty3 .lvalue (p (i + 10))) false false []) fp0.ty3 .rvalue
+        (p (i + 11)),
+      .mk (.conv .lvalue (.mk (.var (.local "tv")) fp0.ty3 .lvalue (p (i + 12))) false false []) fp0.ty3 .rvalue
+        (p (i + 13)),
+      .mk (.conv .lvalue (.mk (.var (.global "active")) fp0.ty9 .lvalue (p (i + 14))) false false []) fp0.ty9 .rvalue
+        (p (i + 15)),
+      .mk (.conv .lvalue (.mk (.var (.global "m")) fp0.ty3 .lvalue (p (i + 16))) false false []) fp0.ty3 .rvalue
+        (p (i + 17))]
+    (.mk fp0.ty16 [fp0.ty22, fp0.ty22, fp0.ty3, fp0.ty3, fp0.ty3, fp0.ty9, fp0.ty3] false true) false)
+    fp0.ty16 .rvalue (p (i + 18)))
+
+theorem L655_eq (p : Nat → SrcPos) : fp0.L655 p = callBreakout p 440 := rfl
+theorem L830_eq (p : Nat → SrcPos) : on0.L830 p = callBreakout p 472 := rfl
+
+/-- **`breakout(lab,ptn,level+1,tc,tv,active,M);`** (`callBreakout`) over the
+caller's heap-mode frame: `lab`, `ptn` pointer slots, `level`, `tc`, `tv`
+integer slots, and the statics `active` (a pointer) and `m` read from the
+frame's entry memory (`pv_staticPtr`, `pv_sok`). -/
+theorem reach_callBreakout (NL : NautyLink L) (hAu : A.unit = uNauty) (hF : FrB true L m₀ A S M)
+    {Pre : List Event → List Val → Mem → Prop} {Post : List Event → List Val → Mem → Val → List Event → Mem → Prop}
+    (hS : VCG.OpenSpec L E I W uNautil (fd uNautil "breakout") (fb uNautil "breakout") Pre Post)
+    (hstk : Internal stk) (hIK : VCG.IKeep I K) (hK : ∀ b, K b → b < m₀.next)
+    (hfn : FnBlock M (NL.blk uNautil "breakout") uNautil "breakout")
+    (hnr : ¬ L.NoreturnFn (fd uNautil "breakout"))
+    {sl sp s1 s2 s3 bl bp : BlockId} {level tc tv : Nat}
+    (hlab : look S "lab" = some ⟨"lab", sl, .ptr, .ptr (.blk bl 0 .whole)⟩)
+    (hptn : look S "ptn" = some ⟨"ptn", sp, .ptr, .ptr (.blk bp 0 .whole)⟩)
+    (hlev : look S "level" = some ⟨"level", s1, .int 4 true 4, .int level⟩)
+    (htc : look S "tc" = some ⟨"tc", s2, .int 4 true 4, .int tc⟩)
+    (htv : look S "tv" = some ⟨"tv", s3, .int 4 true 4, .int tv⟩)
+    (hlv : level + 1 < 2 ^ 31) (htc' : tc < 2 ^ 31) (htv' : tv < 2 ^ 31)
+    {ba bas bm : BlockId} {zm : Int} (hsa : SOK L A nauty m₀ "active" bas) (hpa : Spec.PtrAt m₀ bas 0 (.blk ba 0 .whole))
+    (hsm : SOK L A nauty m₀ "m" bm) (hm : IntAt m₀ bm 0 zm) (hzm : Fits true 4 zm)
+    (hbl : M.isAlive bl) (hbp : M.isAlive bp) (hba : M.isAlive ba)
+    (hpre : Pre log [pb bl, pb bp, iv (level + 1 : Nat), iv tc, iv tv, pb ba, iv zm] M)
+    (hsc : ∀ w log' M', Post log [pb bl, pb bp, iv (level + 1 : Nat), iv tc, iv tv, pb ba, iv zm] M w log' M' →
+      ScalarVal w)
+    (bs : List BlockId) (hPK : ∀ w log' M', Post log [pb bl, pb bp, iv (level + 1 : Nat), iv tc, iv tv, pb ba, iv zm]
+      M w log' M' → ∃ cs, KeepsOn M M' bs cs)
+    (p : Nat → SrcPos) (i : Nat) (hI : I (.stmt (callBreakout p i) k A stk M, log))
+    (h : ∀ w log' M' cs, Post log [pb bl, pb bp, iv (level + 1 : Nat), iv tc, iv tv, pb ba, iv zm] M w log' M' →
+      KeepsOn M M' bs cs → FrB true L (overlay m₀ M' bs cs) A (forget S bs) M' → I (.stmt .null k A stk M', log') →
+      Reach (openLTS L E) I W Q (.stmt .null k A stk M', log')) :
+    Reach (openLTS L E) I W Q (.stmt (callBreakout p i) k A stk M, log) := by
+  have hT := NL.target
+  have h0n : L.units[0]? = some nauty := NL.units _ _ rfl
+  have h1n : L.units[1]? = some nautil := NL.units _ _ rfl
+  have hu : L.units[A.unit]? = some nauty := by rw [hAu]; exact h0n
+  have e0 : L.enumInt 0 = enumKind nauty.enums := funext fun e => by simp [Linked.enumInt, Linked.enums, h0n]
+  have e1 : L.enumInt 1 = enumKind nautil.enums := funext fun e => by simp [Linked.enumInt, Linked.enums, h1n]
+  have hr : L.resolve A.unit "breakout" = some (NL.blk uNautil "breakout") := by
+    rw [hAu]; exact resolve_nautil_fn NL (by simp)
+  refine reach_vcg_callGStmt (sym := "breakout") (bg := NL.blk uNautil "breakout")
+    (vs := [pb bl, pb bp, iv (level + 1 : Nat), iv tc, iv tv, pb ba, iv zm]) hF hS hstk ?cok hIK hK hI hpre hsc
+    ?cfn ?cargs bs hPK h
+  case cargs =>
+    show argVals _ _ [_, _, _, _, _, _, _] = _
+    have hl1 := hF.pureVal hlev rfl rfl (t := fp0.ty3) (t' := fp0.ty3) (l₁ := p (i + 6)) (l₂ := p (i + 7))
+      (f₁ := false) (f₂ := false) (rp := []) (c := .rvalue) ⟨rfl, by rw [hT]; rfl⟩
+    have hadd := LvccNautyProofs.C.DenseBody.pv_arith (o := .add) (kd := .signed 32) (t := fp0.ty3) (c := .rvalue)
+      (l := p (i + 9)) (f := false) hl1 (b' := .mk (.intConst 1) fp0.ty3 .rvalue (p (i + 8))) (y := 1)
+      (by simp [pureVal]) rfl rfl rfl
+    rw [add1 hlv] at hadd
+    exact argVals_cons' (argVal_of_ptrVal (hF.ptrVal hlab rfl rfl ⟨rfl, by rw [hT]; rfl⟩))
+      (argVals_cons' (argVal_of_ptrVal (hF.ptrVal hptn rfl rfl ⟨rfl, by rw [hT]; rfl⟩))
+      (argVals_cons' (argVal_of_pureVal hadd)
+      (argVals_cons' (argVal_of_pureVal (hF.pureVal htc rfl rfl ⟨rfl, by rw [hT]; rfl⟩))
+      (argVals_cons' (argVal_of_pureVal (hF.pureVal htv rfl rfl ⟨rfl, by rw [hT]; rfl⟩))
+      (argVals_cons' (argVal_of_ptrVal (pv_staticPtr hF hu hsa hpa rfl (by rw [hT]; rfl) (.inl rfl)))
+      (argVals_cons' (argVal_of_pureVal (pv_sok hT hF hu hsm hm rfl)) rfl))))))
+  case cfn =>
+    have hloc : VerifiedCC.Logic.locVal ⟨L, A⟩ M (.mk (.var (.global "breakout")) fp0.ty48 .lvalue (p i)) =
+        some (.blk (NL.blk uNautil "breakout") 0 .whole) := by
+      simp only [VerifiedCC.Logic.locVal, refBlock, hr, Option.map_some]
+    exact .dsrc (.inl ⟨_, _, _, rfl⟩) hloc (.src (good_of_locVal hloc))
+  case cok =>
+    refine ⟨⟨NL.defn _ _ _ rfl (by decide +kernel), by decide +kernel, ?_, by decide +kernel, ?_, hnr⟩,
+      ?_, ?_, hF.base.ok, hfn, ?_⟩
+    · rw [hAu]
+      refine Linked.compatTy_none ?_
+      show tyCompatIn _ (L.enumRel 1 0) _ _ = true
+      simp only [Linked.enumRel, Linked.enums, h0n, h1n, e0, e1]
+      decide +kernel
+    · simp only [Linked.comps, Linked.enums, hT, show uNautil = 1 from rfl, h1n]
+      decide +kernel
+    · rw [hT]
+      refine .ptr (PtrParam.x86 rfl rfl rfl) (.ptr (PtrParam.x86 rfl rfl rfl)
+        (.int (IntParam.x86 (n := 4) (sg := true) rfl rfl rfl (by decide)) ?_
+        (.int (IntParam.x86 (n := 4) (sg := true) rfl rfl rfl (by decide)) ?_
+        (.int (IntParam.x86 (n := 4) (sg := true) rfl rfl rfl (by decide)) ?_
+        (.ptr (PtrParam.x86 rfl rfl rfl)
+        (.int (IntParam.x86 (n := 4) (sg := true) rfl rfl rfl (by decide)) hzm .nil))))))
+      all_goals simp only [Fits, ↓reduceIte]; omega
+    · rw [hAu]
+      first
+        | refine argsOK_none (u₁ := 0) (u₂ := 1) ?_ ?_
+        | refine argsOK_none (u₁ := 1) (u₂ := 0) ?_ ?_
+      · simp only [Linked.enumRel, Linked.enums, h0n, h1n, e0, e1, List.map_cons,
+          List.map_nil, Ast.Expr.ty]
+        decide +kernel
+      · simp only [List.length_map, Array.length_toList, List.length_cons, List.length_nil]
+        decide +kernel
+    · intro v hv
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hv
+      rcases hv with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+      all_goals first | exact hbl | exact hbp | exact hba | simp [Passable, Val.Indet]
+
+/-- **`rtnlevel = f(lab,ptn,level+1,numcells+1,tcnode_this);`** of
+`firstpathnode0` or `othernode0` (`int f(int *, int *, int, int, tcnode *)`),
+at `firstpathnode0`'s types (nauty.c:661, 673; othernode0's 833). -/
+noncomputable abbrev callNode (f : String) (p : Nat → SrcPos) (i : Nat) : Stmt :=
+  .expr (.mk (.assign (.mk (.var (.local "rtnlevel")) fp0.ty3 .lvalue (p i))
+    (.mk (.call (.mk (.conv .functionDecay (.mk (.var (.global f)) fp0.ty54 .lvalue (p (i + 1))) false false [])
+        fp0.ty55 .rvalue (p (i + 2)))
+      #[.mk (.conv .lvalue (.mk (.var (.local "lab")) fp0.ty22 .lvalue (p (i + 3))) false false []) fp0.ty22 .rvalue
+          (p (i + 4)),
+        .mk (.conv .lvalue (.mk (.var (.local "ptn")) fp0.ty22 .lvalue (p (i + 5))) false false []) fp0.ty22 .rvalue
+          (p (i + 6)),
+        .mk (.arith .add (.signed 32)
+            (.mk (.conv .lvalue (.mk (.var (.local "level")) fp0.ty3 .lvalue (p (i + 7))) false false []) fp0.ty3
+              .rvalue (p (i + 8)))
+            (.mk (.intConst 1) fp0.ty3 .rvalue (p (i + 9))) false) fp0.ty3 .rvalue (p (i + 10)),
+        .mk (.arith .add (.signed 32)
+            (.mk (.conv .lvalue (.mk (.var (.local "numcells")) fp0.ty3 .lvalue (p (i + 11))) false false []) fp0.ty3
+              .rvalue (p (i + 12)))
+            (.mk (.intConst 1) fp0.ty3 .rvalue (p (i + 13))) false) fp0.ty3 .rvalue (p (i + 14)),
+        .mk (.conv .lvalue (.mk (.var (.local "tcnode_this")) fp0.ty0 .lvalue (p (i + 15))) false false []) fp0.ty0
+          .rvalue (p (i + 16))]
+      (.mk fp0.ty3 [fp0.ty22, fp0.ty22, fp0.ty3, fp0.ty3, fp0.ty0] false true) false) fp0.ty3 .rvalue (p (i + 17))))
+    fp0.ty3 .rvalue (p (i + 18)))
+
+theorem L661_eq (p : Nat → SrcPos) : fp0.L661 p = callNode "firstpathnode0" p 486 := rfl
+theorem L673_eq (p : Nat → SrcPos) : fp0.L673 p = callNode "othernode0" p 516 := rfl
+theorem L833_eq (p : Nat → SrcPos) : on0.L833 p = callNode "othernode0" p 509 := rfl
+
+/-- **`rtnlevel = f(lab,ptn,level+1,numcells+1,tcnode_this);`** (`callNode`),
+`f` one of `firstpathnode0`, `othernode0`, over the caller's heap-mode frame
+(`reach_vcg_asgCallGStmt`): the continuation gets `rtnlevel` holding the
+callee's result, wrapped to its cell. -/
+theorem reach_callNode (NL : NautyLink L) (hAu : A.unit = uNauty) (hF : FrB true L m₀ A S M)
+    {f : String} (hf : f ∈ ["firstpathnode0", "othernode0"])
+    {Pre : List Event → List Val → Mem → Prop} {Post : List Event → List Val → Mem → Val → List Event → Mem → Prop}
+    (hS : VCG.OpenSpec L E I W uNauty (fd uNauty f) (fb uNauty f) Pre Post)
+    (hstk : Internal stk) (hIK : VCG.IKeep I K) (hK : ∀ b, K b → b < m₀.next)
+    (hfn : FnBlock M (NL.blk uNauty f) uNauty f) (hnr : ¬ L.NoreturnFn (fd uNauty f))
+    {sr sl sp s1 s2 st bl bp bt : BlockId} {vr : SV} {level numcells : Nat}
+    (hrl : look S "rtnlevel" = some ⟨"rtnlevel", sr, .int 4 true 4, vr⟩)
+    (hlab : look S "lab" = some ⟨"lab", sl, .ptr, .ptr (.blk bl 0 .whole)⟩)
+    (hptn : look S "ptn" = some ⟨"ptn", sp, .ptr, .ptr (.blk bp 0 .whole)⟩)
+    (hlev : look S "level" = some ⟨"level", s1, .int 4 true 4, .int level⟩)
+    (hnc : look S "numcells" = some ⟨"numcells", s2, .int 4 true 4, .int numcells⟩)
+    (htn : look S "tcnode_this" = some ⟨"tcnode_this", st, .ptr, .ptr (.blk bt 0 .whole)⟩)
+    (hlv : level + 1 < 2 ^ 31) (hnv : numcells + 1 < 2 ^ 31)
+    (hbl : M.isAlive bl) (hbp : M.isAlive bp) (hbt : M.isAlive bt)
+    (hpre : Pre log [pb bl, pb bp, iv (level + 1 : Nat), iv (numcells + 1 : Nat), pb bt] M)
+    (hint : ∀ w log' M', Post log [pb bl, pb bp, iv (level + 1 : Nat), iv (numcells + 1 : Nat), pb bt] M w log' M' →
+      ∃ z : Int, w = .int z)
+    (bs : List BlockId) (hPK : ∀ w log' M', Post log [pb bl, pb bp, iv (level + 1 : Nat), iv (numcells + 1 : Nat),
+      pb bt] M w log' M' → ∃ cs, KeepsOn M M' bs cs)
+    (p : Nat → SrcPos) (i : Nat) (hI : I (.stmt (callNode f p i) k A stk M, log))
+    (h : ∀ (z : Int) log' M' cs, Post log [pb bl, pb bp, iv (level + 1 : Nat), iv (numcells + 1 : Nat), pb bt] M
+      (.int z) log' M' → KeepsOn M M' bs cs →
+      FrB true L (overlay m₀ M' bs cs) A (upd (forget S bs) "rtnlevel" (.int (wrapInt true 4 z)))
+        (storeMem M' sr 4 z) →
+      I (.stmt .null k A stk (storeMem M' sr 4 z), log') →
+      Reach (openLTS L E) I W Q (.stmt .null k A stk (storeMem M' sr 4 z), log')) :
+    Reach (openLTS L E) I W Q (.stmt (callNode f p i) k A stk M, log) := by
+  have hT := NL.target
+  have h0n : L.units[0]? = some nauty := NL.units _ _ rfl
+  have e0 : L.enumInt 0 = enumKind nauty.enums := funext fun e => by simp [Linked.enumInt, Linked.enums, h0n]
+  have hr : L.resolve A.unit f = some (NL.blk uNauty f) := by
+    rw [hAu]; refine resolve_nauty_fn NL ?_
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hf ⊢
+    rcases hf with rfl | rfl <;> simp
+  have hdef : L.funDefIn uNauty f = some (fd uNauty f, fb uNauty f) := by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
+    rcases hf with rfl | rfl <;> exact NL.defn _ _ _ rfl (by decide +kernel)
+  have hvar : (fd uNauty f).type.variadic = false := by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
+    rcases hf with rfl | rfl <;> decide +kernel
+  have hvol : hasVolParam (fb uNauty f) = false := by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
+    rcases hf with rfl | rfl <;> decide +kernel
+  have hadd : ∀ (x : String) (sx : BlockId) (v : Nat), look S x = some ⟨x, sx, .int 4 true 4, .int v⟩ →
+      v + 1 < 2 ^ 31 → ∀ j, pureVal ⟨L, A⟩ M (.mk (.arith .add (.signed 32)
+        (.mk (.conv .lvalue (.mk (.var (.local x)) fp0.ty3 .lvalue (p j)) false false []) fp0.ty3 .rvalue (p (j + 1)))
+        (.mk (.intConst 1) fp0.ty3 .rvalue (p (j + 2))) false) fp0.ty3 .rvalue (p (j + 3))) =
+        some ((v + 1 : Nat) : Int) := fun x sx v hx hv j => by
+    have h1 := hF.pureVal hx rfl rfl (t := fp0.ty3) (t' := fp0.ty3) (l₁ := p j) (l₂ := p (j + 1))
+      (f₁ := false) (f₂ := false) (rp := []) (c := .rvalue) ⟨rfl, by rw [hT]; rfl⟩
+    have h2 := LvccNautyProofs.C.DenseBody.pv_arith (o := .add) (kd := .signed 32) (t := fp0.ty3) (c := .rvalue)
+      (l := p (j + 3)) (f := false) h1 (b' := .mk (.intConst 1) fp0.ty3 .rvalue (p (j + 2))) (y := 1)
+      (by simp [pureVal]) rfl rfl rfl
+    rw [add1 hv] at h2; exact h2
+  refine reach_vcg_asgCallGStmt (hF := hF) (x := "rtnlevel") (hl := hrl) (hlay := rfl)
+    (hlo := ⟨rfl, by rw [hT]; rfl⟩) (sym := f) (bg := NL.blk uNauty f)
+    (vs := [pb bl, pb bp, iv (level + 1 : Nat), iv (numcells + 1 : Nat), pb bt])
+    (hS := hS) (hstk := hstk) (hk := ?cok) (hIK := hIK) (hK := hK) (hI := hI) (hpre := hpre) (hint := hint)
+    (hfs := ?cfn) (hv := ?cargs) (bs := bs) (hPK := hPK) (h := h)
+  case cargs =>
+    show argVals _ _ [_, _, _, _, _] = _
+    exact argVals_cons' (argVal_of_ptrVal (hF.ptrVal hlab rfl rfl ⟨rfl, by rw [hT]; rfl⟩))
+      (argVals_cons' (argVal_of_ptrVal (hF.ptrVal hptn rfl rfl ⟨rfl, by rw [hT]; rfl⟩))
+      (argVals_cons' (argVal_of_pureVal (hadd _ _ _ hlev hlv (i + 7)))
+      (argVals_cons' (argVal_of_pureVal (hadd _ _ _ hnc hnv (i + 11)))
+      (argVals_cons' (argVal_of_ptrVal (hF.ptrVal htn rfl rfl ⟨rfl, by rw [hT]; rfl⟩)) rfl))))
+  case cfn =>
+    have hloc : VerifiedCC.Logic.locVal ⟨L, A⟩ M (.mk (.var (.global f)) fp0.ty54 .lvalue (p (i + 1))) =
+        some (.blk (NL.blk uNauty f) 0 .whole) := by
+      simp only [VerifiedCC.Logic.locVal, refBlock, hr, Option.map_some]
+    exact .dsrc (.inl ⟨_, _, _, rfl⟩) hloc (.src (good_of_locVal hloc))
+  case cok =>
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
+    refine ⟨⟨hdef, hvar, ?_, hvol, ?_, hnr⟩, ?_, ?_, hF.base.ok, hfn, ?_⟩
+    · rw [hAu]
+      refine Linked.compatTy_self [50] (tcnode_match NL) ?_
+      simp only [Linked.enumRel, show uNauty = 0 from rfl, e0, ite_true]
+      rcases hf with rfl | rfl <;> decide +kernel
+    · simp only [Linked.comps, Linked.enums, hT, show uNauty = 0 from rfl, h0n]
+      rcases hf with rfl | rfl <;> decide +kernel
+    · rw [hT]
+      rcases hf with rfl | rfl <;>
+      · refine .ptr (PtrParam.x86 rfl rfl rfl) (.ptr (PtrParam.x86 rfl rfl rfl)
+          (.int (IntParam.x86 (n := 4) (sg := true) rfl rfl rfl (by decide)) ?_
+          (.int (IntParam.x86 (n := 4) (sg := true) rfl rfl rfl (by decide)) ?_
+          (.ptr (PtrParam.x86 rfl rfl rfl) .nil))))
+        all_goals simp only [Fits, ↓reduceIte]; omega
+    · rw [hAu]
+      refine argsOK_self (u := 0) (tcnode_match NL) ?_ ?_
+      · simp only [Linked.enumRel, e0, ite_true, List.map_cons, List.map_nil, Ast.Expr.ty]
+        rcases hf with rfl | rfl <;> decide +kernel
+      · rcases hf with rfl | rfl <;>
+        · simp only [List.length_map, Array.length_toList, List.length_cons, List.length_nil]; decide +kernel
+    · intro v hv
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hv
+      rcases hv with rfl | rfl | rfl | rfl | rfl
+      all_goals first | exact hbl | exact hbp | exact hbt | simp [Passable, Val.Indet]
+
+/-- The local `x`'s block is its slot's (`SlotOK.loc`). -/
+theorem locals_of_look {heap : Bool} (hF : FrB heap L m₀ A S M) {x : String} {s : Slot} (hl : look S x = some s) :
+    A.locals x = some s.b := by
+  obtain ⟨hs, hx⟩ := lookL_mem hl
+  have := (hF.base.slots s hs).loc
+  rwa [hx] at this
+
+theorem fitsI {x : Int} (h1 : -2147483648 ≤ x) (h2 : x < 2147483648) : Fits true 4 x := by
+  simp only [Fits, ite_true]
+  have h31 : (2 : Int) ^ (8 * 4 - 1) = 2147483648 := rfl
+  rw [h31]; exact ⟨h1, h2⟩
+
+/-- `-1`, the frontend's `- 1`. -/
+theorem pv_negOne {X : Ctx} {m : Mem} {t : QualType} {l l' : SrcPos} (ht : t = fp0.ty3) :
+    pureVal X m (.mk (.unary .neg (.signed 32) (.mk (.intConst 1) t .rvalue l)) t .rvalue l') = some (-1) := by
+  subst ht; simp only [pureVal]; first | rfl | decide | exact ⟨rfl, by decide⟩
+
+/-- **`maketargetcell(g,lab,ptn,level,tcell,&tcellsize,&tc,tc_level,digraph,-1,dispatch.targetcell,M,n);`**
+at `firstpathnode0`'s types (nauty.c:612; othernode0's 804). -/
+noncomputable abbrev callMtc (p : Nat → SrcPos) (i : Nat) : Stmt :=
+  let rd (x : String) (t : QualType) (j : Nat) : Ast.Expr :=
+    .mk (.conv .lvalue (.mk (.var (.local x)) t .lvalue (p j)) false false []) t .rvalue (p (j + 1))
+  let rg (x : String) (t : QualType) (j : Nat) : Ast.Expr :=
+    .mk (.conv .lvalue (.mk (.var (.global x)) t .lvalue (p j)) false false []) t .rvalue (p (j + 1))
+  .expr (.mk (.call (.mk (.conv .functionDecay (.mk (.var (.global "maketargetcell")) fp0.ty29 .lvalue (p i))
+      false false []) fp0.ty30 .rvalue (p (i + 1)))
+    #[rg "g" fp0.ty21 (i + 2), rd "lab" fp0.ty22 (i + 4), rd "ptn" fp0.ty22 (i + 6), rd "level" fp0.ty3 (i + 8),
+      rd "tcell" fp0.ty9 (i + 10),
+      .mk (.addrOf (.mk (.var (.local "tcellsize")) fp0.ty3 .lvalue (p (i + 12)))) fp0.ty22 .rvalue (p (i + 13)),
+      .mk (.addrOf (.mk (.var (.local "tc")) fp0.ty3 .lvalue (p (i + 14)))) fp0.ty22 .rvalue (p (i + 15)),
+      rg "tc_level" fp0.ty3 (i + 16), rg "digraph" fp0.ty26 (i + 18),
+      .mk (.unary .neg (.signed 32) (.mk (.intConst 1) fp0.ty3 .rvalue (p (i + 20)))) fp0.ty3 .rvalue (p (i + 21)),
+      .mk (.conv .lvalue (.mk (.member (.mk (.var (.global "dispatch")) fp0.ty23 .lvalue (p (i + 22))) 41 6) fp0.ty31
+        .lvalue (p (i + 23))) false false []) fp0.ty31 .rvalue (p (i + 24)),
+      rg "m" fp0.ty3 (i + 25), rg "n" fp0.ty3 (i + 27)]
+    (.mk fp0.ty16 [fp0.ty21, fp0.ty22, fp0.ty22, fp0.ty3, fp0.ty9, fp0.ty22, fp0.ty22, fp0.ty3, fp0.ty26, fp0.ty3,
+      fp0.ty31, fp0.ty3, fp0.ty3] false true) false) fp0.ty16 .rvalue (p (i + 29)))
+
+theorem L612_eq (p : Nat → SrcPos) : fp0.L612 p = callMtc p 175 := rfl
+
+/-- **`maketargetcell(…);`** (`callMtc`) over the caller's heap-mode frame:
+the statics `g`, `tc_level`, `digraph`, `m`, `n` and `dispatch.targetcell`
+(offset 48 of the 88-byte `dispatch`) read from the frame's entry memory,
+`lab`, `ptn`, `tcell` pointer slots, `level` an integer slot, and the
+addresses of the slots `tcellsize` and `tc`. -/
+theorem reach_callMtc (NL : NautyLink L) (hAu : A.unit = uNauty) (hF : FrB true L m₀ A S M)
+    {Pre : List Event → List Val → Mem → Prop} {Post : List Event → List Val → Mem → Val → List Event → Mem → Prop}
+    (hS : VCG.OpenSpec L E I W uNautil (fd uNautil "maketargetcell") (fb uNautil "maketargetcell") Pre Post)
+    (hstk : Internal stk) (hIK : VCG.IKeep I K) (hK : ∀ b, K b → b < m₀.next)
+    (hfn : FnBlock M (NL.blk uNautil "maketargetcell") uNautil "maketargetcell")
+    (hnr : ¬ L.NoreturnFn (fd uNautil "maketargetcell"))
+    {sl sp s1 st bl bp bt : BlockId} {ssz stc : Slot} {level : Nat}
+    (hlab : look S "lab" = some ⟨"lab", sl, .ptr, .ptr (.blk bl 0 .whole)⟩)
+    (hptn : look S "ptn" = some ⟨"ptn", sp, .ptr, .ptr (.blk bp 0 .whole)⟩)
+    (hlev : look S "level" = some ⟨"level", s1, .int 4 true 4, .int level⟩) (hlv : level < 2 ^ 31)
+    (htcell : look S "tcell" = some ⟨"tcell", st, .ptr, .ptr (.blk bt 0 .whole)⟩)
+    (hsz : look S "tcellsize" = some ssz) (htc : look S "tc" = some stc)
+    {bgs bg btl bdg bm bn bd btc : BlockId} {ztl zdg zm zn : Int}
+    (hsg : SOK L A nauty m₀ "g" bgs) (hpg : Spec.PtrAt m₀ bgs 0 (.blk bg 0 .whole))
+    (hstl : SOK L A nauty m₀ "tc_level" btl) (htl : IntAt m₀ btl 0 ztl) (hztl : Fits true 4 ztl)
+    (hsdg : SOK L A nauty m₀ "digraph" bdg) (hdg : IntAt m₀ bdg 0 zdg) (hzdg : Fits true 4 zdg)
+    (hsm : SOK L A nauty m₀ "m" bm) (hm : IntAt m₀ bm 0 zm) (hzm : Fits true 4 zm)
+    (hsn : SOK L A nauty m₀ "n" bn) (hn : IntAt m₀ bn 0 zn) (hzn : Fits true 4 zn)
+    (hsd : SOK L A nauty m₀ "dispatch" bd) (hLd : Spec.LiveObj m₀ bd 88) (hpd : Spec.PtrAt m₀ bd 48 (.blk btc 0 .whole))
+    (hbg : M.isAlive bg) (hbl : M.isAlive bl) (hbp : M.isAlive bp) (hbt : M.isAlive bt) (hbsz : M.isAlive ssz.b)
+    (hbtc' : M.isAlive stc.b) (hbtc : M.isAlive btc)
+    (hpre : Pre log [pb bg, pb bl, pb bp, iv level, pb bt, pb ssz.b, pb stc.b, iv ztl, iv zdg, iv (-1), pb btc, iv zm,
+      iv zn] M)
+    (hsc : ∀ w log' M', Post log [pb bg, pb bl, pb bp, iv level, pb bt, pb ssz.b, pb stc.b, iv ztl, iv zdg, iv (-1),
+      pb btc, iv zm, iv zn] M w log' M' → ScalarVal w)
+    (bs : List BlockId) (hPK : ∀ w log' M', Post log [pb bg, pb bl, pb bp, iv level, pb bt, pb ssz.b, pb stc.b, iv ztl,
+      iv zdg, iv (-1), pb btc, iv zm, iv zn] M w log' M' → ∃ cs, KeepsOn M M' bs cs)
+    (p : Nat → SrcPos) (i : Nat) (hI : I (.stmt (callMtc p i) k A stk M, log))
+    (h : ∀ w log' M' cs, Post log [pb bg, pb bl, pb bp, iv level, pb bt, pb ssz.b, pb stc.b, iv ztl, iv zdg, iv (-1),
+      pb btc, iv zm, iv zn] M w log' M' →
+      KeepsOn M M' bs cs → FrB true L (overlay m₀ M' bs cs) A (forget S bs) M' → I (.stmt .null k A stk M', log') →
+      Reach (openLTS L E) I W Q (.stmt .null k A stk M', log')) :
+    Reach (openLTS L E) I W Q (.stmt (callMtc p i) k A stk M, log) := by
+  have hT := NL.target
+  have h0n : L.units[0]? = some nauty := NL.units _ _ rfl
+  have h1n : L.units[1]? = some nautil := NL.units _ _ rfl
+  have hu : L.units[A.unit]? = some nauty := by rw [hAu]; exact h0n
+  have e0 : L.enumInt 0 = enumKind nauty.enums := funext fun e => by simp [Linked.enumInt, Linked.enums, h0n]
+  have e1 : L.enumInt 1 = enumKind nautil.enums := funext fun e => by simp [Linked.enumInt, Linked.enums, h1n]
+  have hr : L.resolve A.unit "maketargetcell" = some (NL.blk uNautil "maketargetcell") := by
+    rw [hAu]; exact resolve_nautil_fn NL (by simp)
+  refine reach_vcg_callGStmt (sym := "maketargetcell") (bg := NL.blk uNautil "maketargetcell")
+    (vs := [pb bg, pb bl, pb bp, iv level, pb bt, pb ssz.b, pb stc.b, iv ztl, iv zdg, iv (-1), pb btc, iv zm, iv zn])
+    hF hS hstk ?cok hIK hK hI hpre hsc ?cfn ?cargs bs hPK h
+  case cargs =>
+    show argVals _ _ [_, _, _, _, _, _, _, _, _, _, _, _, _] = _
+    have hdm : ptrVal ⟨L, A⟩ M (.mk (.conv .lvalue (.mk (.member (.mk (.var (.global "dispatch")) fp0.ty23 .lvalue
+        (p (i + 22))) 41 6) fp0.ty31 .lvalue (p (i + 23))) false false []) fp0.ty31 .rvalue (p (i + 24))) =
+        some (.blk btc 0 .whole) :=
+      pv_staticMember (o := 48) (sz := 88) hF hsd (by unfold Linked.comps; rw [hu]; rfl)
+        (by unfold Linked.comps; rw [hu]; rfl) (by omega) hLd hpd rfl (by rw [hT]; rfl) (.inr rfl) (by simp only [volFree, namedObj, Linked.comps, hu]; rfl)
+    exact argVals_cons' (argVal_of_ptrVal (pv_staticPtr hF hu hsg hpg rfl (by rw [hT]; rfl) (.inl rfl)))
+      (argVals_cons' (argVal_of_ptrVal (hF.ptrVal hlab rfl rfl ⟨rfl, by rw [hT]; rfl⟩))
+      (argVals_cons' (argVal_of_ptrVal (hF.ptrVal hptn rfl rfl ⟨rfl, by rw [hT]; rfl⟩))
+      (argVals_cons' (argVal_of_pureVal (hF.pureVal hlev rfl rfl ⟨rfl, by rw [hT]; rfl⟩))
+      (argVals_cons' (argVal_of_ptrVal (hF.ptrVal htcell rfl rfl ⟨rfl, by rw [hT]; rfl⟩))
+      (argVals_cons' (argVal_addrLocal (locals_of_look hF hsz))
+      (argVals_cons' (argVal_addrLocal (locals_of_look hF htc))
+      (argVals_cons' (argVal_of_pureVal (pv_sok hT hF hu hstl htl rfl))
+      (argVals_cons' (argVal_of_pureVal (pv_sok hT hF hu hsdg hdg rfl))
+      (argVals_cons' (argVal_of_pureVal (pv_negOne rfl))
+      (argVals_cons' (argVal_of_ptrVal hdm)
+      (argVals_cons' (argVal_of_pureVal (pv_sok hT hF hu hsm hm rfl))
+      (argVals_cons' (argVal_of_pureVal (pv_sok hT hF hu hsn hn rfl)) rfl))))))))))))
+  case cfn =>
+    have hloc : VerifiedCC.Logic.locVal ⟨L, A⟩ M (.mk (.var (.global "maketargetcell")) fp0.ty29 .lvalue (p i)) =
+        some (.blk (NL.blk uNautil "maketargetcell") 0 .whole) := by
+      simp only [VerifiedCC.Logic.locVal, refBlock, hr, Option.map_some]
+    exact .dsrc (.inl ⟨_, _, _, rfl⟩) hloc (.src (good_of_locVal hloc))
+  case cok =>
+    refine ⟨⟨NL.defn _ _ _ rfl (by decide +kernel), by decide +kernel, ?_, by decide +kernel, ?_, hnr⟩,
+      ?_, ?_, hF.base.ok, hfn, ?_⟩
+    · rw [hAu]
+      refine Linked.compatTy_none ?_
+      show tyCompatIn _ (L.enumRel 1 0) _ _ = true
+      simp only [Linked.enumRel, Linked.enums, h0n, h1n, e0, e1]
+      decide +kernel
+    · simp only [Linked.comps, Linked.enums, hT, show uNautil = 1 from rfl, h1n]
+      decide +kernel
+    · rw [hT]
+      refine .ptr (PtrParam.x86 rfl rfl rfl) (.ptr (PtrParam.x86 rfl rfl rfl) (.ptr (PtrParam.x86 rfl rfl rfl)
+        (.int (IntParam.x86 (n := 4) (sg := true) rfl rfl rfl (by decide)) ?_
+        (.ptr (PtrParam.x86 rfl rfl rfl) (.ptr (PtrParam.x86 rfl rfl rfl) (.ptr (PtrParam.x86 rfl rfl rfl)
+        (.int (IntParam.x86 (n := 4) (sg := true) rfl rfl rfl (by decide)) hztl
+        (.int (IntParam.x86 (n := 4) (sg := true) rfl rfl rfl (by decide)) hzdg
+        (.int (IntParam.x86 (n := 4) (sg := true) rfl rfl rfl (by decide)) ?_
+        (.ptr (PtrParam.x86 rfl rfl rfl)
+        (.int (IntParam.x86 (n := 4) (sg := true) rfl rfl rfl (by decide)) hzm
+        (.int (IntParam.x86 (n := 4) (sg := true) rfl rfl rfl (by decide)) hzn .nil))))))))))))
+      · exact fitsI (by omega) (by omega)
+      · exact fitsI (by omega) (by omega)
+    · rw [hAu]
+      first
+        | refine argsOK_none (u₁ := 0) (u₂ := 1) ?_ ?_
+        | refine argsOK_none (u₁ := 1) (u₂ := 0) ?_ ?_
+      · simp only [Linked.enumRel, Linked.enums, h0n, h1n, e0, e1, List.map_cons,
+          List.map_nil, Ast.Expr.ty]
+        decide +kernel
+      · simp only [List.length_map, Array.length_toList, List.length_cons, List.length_nil]
+        decide +kernel
+    · intro v hv
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hv
+      rcases hv with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+      all_goals first
+        | exact hbg | exact hbl | exact hbp | exact hbt | exact hbsz | exact hbtc' | exact hbtc
+        | simp [Passable, Val.Indet]
+
+/-- **nauty.c:624, `firstterminal(lab,level);`** (`reach_callPI`). -/
+theorem reach_624 (NL : NautyLink L) (hAu : A.unit = uNauty) (hF : FrB true L m₀ A S M)
+    {Pre : List Event → List Val → Mem → Prop} {Post : List Event → List Val → Mem → Val → List Event → Mem → Prop}
+    (hS : VCG.OpenSpec L E I W uNauty (fd uNauty "firstterminal") (fb uNauty "firstterminal") Pre Post)
+    (hstk : Internal stk) (hIK : VCG.IKeep I K) (hK : ∀ b, K b → b < m₀.next)
+    (hfn : FnBlock M (NL.blk uNauty "firstterminal") uNauty "firstterminal")
+    (hnr : ¬ L.NoreturnFn (fd uNauty "firstterminal"))
+    {sb bl sv : BlockId} {level : Nat} (hlab : look S "lab" = some ⟨"lab", sb, .ptr, .ptr (.blk bl 0 .whole)⟩)
+    (hbl : M.isAlive bl) (hlev : look S "level" = some ⟨"level", sv, .int 4 true 4, .int level⟩)
+    (hlv : level < 2 ^ 31)
+    (hpre : Pre log [pb bl, iv level] M) (hsc : ∀ w log' M', Post log [pb bl, iv level] M w log' M' → ScalarVal w)
+    (bs : List BlockId) (hPK : ∀ w log' M', Post log [pb bl, iv level] M w log' M' → ∃ cs, KeepsOn M M' bs cs)
+    (p : Nat → SrcPos) (hI : I (.stmt (fp0.L624 p) k A stk M, log))
+    (h : ∀ w log' M' cs, Post log [pb bl, iv level] M w log' M' → KeepsOn M M' bs cs →
+      FrB true L (overlay m₀ M' bs cs) A (forget S bs) M' → I (.stmt .null k A stk M', log') →
+      Reach (openLTS L E) I W Q (.stmt .null k A stk M', log')) :
+    Reach (openLTS L E) I W Q (.stmt (fp0.L624 p) k A stk M, log) := by
+  rw [L624_eq] at hI ⊢
+  exact reach_callPI NL hAu hF (by simp) hS hstk hIK hK hfn hnr hlab hbl hlev hlv hpre hsc bs hPK p 262 hI h
+
+/-- **nauty.c:688, `recover(ptn,level);`** (`reach_callPI`). -/
+theorem reach_688 (NL : NautyLink L) (hAu : A.unit = uNauty) (hF : FrB true L m₀ A S M)
+    {Pre : List Event → List Val → Mem → Prop} {Post : List Event → List Val → Mem → Val → List Event → Mem → Prop}
+    (hS : VCG.OpenSpec L E I W uNauty (fd uNauty "recover") (fb uNauty "recover") Pre Post)
+    (hstk : Internal stk) (hIK : VCG.IKeep I K) (hK : ∀ b, K b → b < m₀.next)
+    (hfn : FnBlock M (NL.blk uNauty "recover") uNauty "recover")
+    (hnr : ¬ L.NoreturnFn (fd uNauty "recover"))
+    {sb bp sv : BlockId} {level : Nat} (hptn : look S "ptn" = some ⟨"ptn", sb, .ptr, .ptr (.blk bp 0 .whole)⟩)
+    (hbp : M.isAlive bp) (hlev : look S "level" = some ⟨"level", sv, .int 4 true 4, .int level⟩)
+    (hlv : level < 2 ^ 31)
+    (hpre : Pre log [pb bp, iv level] M) (hsc : ∀ w log' M', Post log [pb bp, iv level] M w log' M' → ScalarVal w)
+    (bs : List BlockId) (hPK : ∀ w log' M', Post log [pb bp, iv level] M w log' M' → ∃ cs, KeepsOn M M' bs cs)
+    (p : Nat → SrcPos) (hI : I (.stmt (fp0.L688 p) k A stk M, log))
+    (h : ∀ w log' M' cs, Post log [pb bp, iv level] M w log' M' → KeepsOn M M' bs cs →
+      FrB true L (overlay m₀ M' bs cs) A (forget S bs) M' → I (.stmt .null k A stk M', log') →
+      Reach (openLTS L E) I W Q (.stmt .null k A stk M', log')) :
+    Reach (openLTS L E) I W Q (.stmt (fp0.L688 p) k A stk M, log) := by
+  rw [L688_eq] at hI ⊢
+  exact reach_callPI NL hAu hF (by simp) hS hstk hIK hK hfn hnr hptn hbp hlev hlv hpre hsc bs hPK p 581 hI h
+
+/-- info: 'LvccNautyProofs.C.SearchCalls.reach_624' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms reach_624
+/-- info: 'LvccNautyProofs.C.SearchCalls.reach_688' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms reach_688
+/-- info: 'LvccNautyProofs.C.SearchCalls.reach_callBreakout' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms reach_callBreakout
+/-- info: 'LvccNautyProofs.C.SearchCalls.reach_callNode' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms reach_callNode
+/-- info: 'LvccNautyProofs.C.SearchCalls.reach_callMtc' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms reach_callMtc
+
+end
+
+end LvccNautyProofs.C.SearchCalls
