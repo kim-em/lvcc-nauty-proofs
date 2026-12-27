@@ -126,7 +126,7 @@ def CodesAt (m : Mem) (b : BlockId) (off : Nat) (a : Array Nat) : Prop :=
 
 /-- **A block of the environment's heap** (v16): as `EnvOps.alloc` makes it
 (owner `.envHeap`, shared, exposed), alive or freed (v17: moved here from
-`Specs.lean`, for `NautyState.ambHeap`). -/
+`Specs.lean`). -/
 def EnvHeapBlk (blk : Block) : Prop := blk.owner = .envHeap ∧ blk.shared = true ∧ blk.exposed = true
 
 /-- An 8-byte pointer cell holding `NULL`: either stored as a pointer value,

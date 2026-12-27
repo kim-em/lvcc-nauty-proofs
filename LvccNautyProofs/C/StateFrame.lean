@@ -42,7 +42,7 @@ def AttrsFrame (m M : Mem) : Prop :=
 
 /-- **Every whole pointer cell of `M` was one of `m`'s**: what stores of
 integer bytes keep, since a pointer cell's eight bytes are all fragments of
-it (v17 `ambHeap`). -/
+it. -/
 def CellsKept (m M : Mem) : Prop :=
   ∀ b off q, ptrCellAt M b off 8 = some q → ptrCellAt m b off 8 = some q
 
@@ -255,13 +255,12 @@ variable {L : Linked} {S : NautyLink L}
 /-- **The search state after `recover`'s stores**: `ptn` and the five
 level statics hold new values, every other block is as it was, and every
 pointer cell outside them still points where it did (`hP`). The stores
-write integer bytes (`hQ`), keep every block's shape (`hK`) and allocate
-nothing (`hn`), which keep v17's `lt` and `ambHeap`. -/
+allocate nothing (`hn`), which keeps v17's `lt`. -/
 theorem NautyState.frameRecover {m M : Mem} {H : Heap} {inf n : Nat} {ctx : Hex.GraphIso.Nauty.Ctx n}
     {st : Hex.GraphIso.Nauty.Search n} (hs : NautyState S m H inf ctx st) (hap : HeapApart S H)
     (hF : BlocksFrame m M (H.ptn :: recNames.map (S.blk 0)))
     (hP : PtrsFrame m M (H.ptn :: recNames.map (S.blk 0))) (hA : AttrsFrame m M)
-    (hQ : CellsKept m M) (hK : ShapeKept m M) (hn : m.next ≤ M.next) {p : Array Nat} {nc ef gc : Nat} {ec cc : Int}
+    (hn : m.next ≤ M.next) {p : Array Nat} {nc ef gc : Nat} {ec cc : Int}
     (hp : PtnAt M inf H.ptn 0 p) (hnc : IntAt M (S.blk 0 "noncheaplevel") 0 nc)
     (hef : IntAt M (S.blk 0 "eqlev_first") 0 ef) (hgc : IntAt M (S.blk 0 "gca_canon") 0 gc)
     (hec : IntAt M (S.blk 0 "eqlev_canon") 0 ec) (hcc : IntAt M (S.blk 0 "comp_canon") 0 cc) :
@@ -356,13 +355,7 @@ theorem NautyState.frameRecover {m M : Mem} {H : Heap} {inf n : Nat} {ctx : Hex.
         simp only [blockConstFree, blockVolFree] at this ⊢
         rw [h3, h4]; exact this
       lt := fun b hb => Nat.lt_of_lt_of_le (hs.lt b hb) hn
-      statsLive := LiveAt.frame hF (hX _ (by simp) n5) hs.statsLive
-      ambHeap := fun b hb off q hq b₁ b₂ i h e => by
-        obtain ⟨⟨blk, h1, h2, h3⟩, blk₁, h4, h5, h6⟩ := hs.ambHeap b hb off q (hQ b off q hq) b₁ b₂ i h e
-        obtain ⟨blk', e1, o1, s1, x1, a1, -⟩ := hK _ _ h1
-        obtain ⟨blk₁', e2, -, -, x2, a2, z2⟩ := hK _ _ h4
-        refine ⟨⟨blk', e1, ?_, by rw [a1]; exact h3⟩, blk₁', e2, by rw [x2]; exact h5, by rw [a2, z2]; exact h6⟩
-        unfold EnvHeapBlk at h2 ⊢; rw [o1, s1, x1]; exact h2 }
+      statsLive := LiveAt.frame hF (hX _ (by simp) n5) hs.statsLive }
 end
 
 end LvccNautyProofs.C

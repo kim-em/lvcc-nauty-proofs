@@ -91,6 +91,7 @@ theorem StartStatics.frame (hap : ∀ b ∈ Bs, b ∉ keptBlocks S) {n : Nat} (h
       kill := VolIntAt.frame hF hkill h.kill
       killAddr := fun blk hb => h.killAddr blk (by rw [← hF _ hkill]; exact hb)
       tcnode0 := NullAt.frame hF (hs (0, "tcnode0") (by decide)) h.tcnode0
+      tcnode0Live := LiveAt.frame hF (hs (0, "tcnode0") (by decide)) h.tcnode0Live
       allocM := CellsAt.frame hF (hs (0, "alloc_m") (by decide)) h.allocM
       dispatch := DispatchGraphAt.frame hF hdg h.dispatch
       searchInts := fun v hv => CellsAt.frame hF (hs (0, v) (by revert v; decide)) (h.searchInts v hv)

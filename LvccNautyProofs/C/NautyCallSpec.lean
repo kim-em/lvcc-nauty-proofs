@@ -112,6 +112,8 @@ structure NautyPre (n : Nat) (G : TrackerTheorems.Graphs.Graph n) (bg bl bpt bo 
   canong : LiveAt m bh (8 * TrackerTheorems.Graphs.words n * n) 8
   work : LiveAt m bw (8 * (1000 * TrackerTheorems.Graphs.words n)) 8
   writes : Writes NL m [bl, bpt, bo, bst, bh, bw]
+  /-- `stats` is not shared (`DensenautySpec`: `main`'s local). -/
+  statsUnshared : ∀ blk, m.blocks bst = some blk → blk.shared = false
 
 /-- **`nauty()`'s postcondition, as densenauty uses it** (module
 documentation): one named conjunct per use. -/

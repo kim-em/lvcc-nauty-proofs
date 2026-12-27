@@ -616,6 +616,8 @@ theorem startStatics (n : Nat) : StartStatics S (mem S) n where
     exact ⟨hx.live (by rw [len_zeros]; decide) (by decide), Nat.dvd_zero 4, _, blocks_kill S, rfl⟩
   killAddr blk hb := by rw [blocks_kill] at hb; cases hb; exact ⟨_, rfl⟩
   tcnode0 := snull S (by decide)
+  tcnode0Live := (xo S (blocks_static S (q := (uNauty, "tcnode0")) (by decide))).live
+    (by rw [len_zeros]; decide) (by decide)
   allocM := sint S (by decide)
   dispatch := dispatchGraph S
   searchInts v hv := sint S (names_search v hv)
@@ -724,6 +726,7 @@ theorem dPre : DPre S 1 G1 (base S) (base S + 1) (base S + 2) (base S + 3) (base
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hb
     rcases hb with rfl | rfl | rfl | rfl | rfl | rfl
     all_goals exact ⟨arg_writable S (by decide), (arg_apart S).2.1⟩
+  statsUnshared blk hb := (blk_flags S hb).1
   keptLt b hb := by
     have : b < base S := by
       simp only [keptB, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hb

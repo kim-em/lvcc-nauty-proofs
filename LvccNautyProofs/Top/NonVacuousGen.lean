@@ -1150,7 +1150,6 @@ theorem nautyStateG {d : Defined} (hF : Fits T d) : NautyState S (memG T c S) (H
       · exact (heapG_mem c S hb).2
     statsLive := show LiveAt _ (base S + 5) _ _ from liveG T c S (k := 5) (by unfold nH; omega)
       (by simp [heapBytesG, statsBytesG, u8s, len_ints4, bytesOfInt]) (by decide)
-    ambHeap := fun b _ off q hq b₁ b₂ i h e => absurd e (ptrCellG_not_amb T c S hq b₁ b₂ i h)
     writable := fun b hb blk hg => writableG_of T c S (by
       rcases List.mem_append.1 hb with h | h
       · exact .inl h

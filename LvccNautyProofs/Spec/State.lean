@@ -378,16 +378,5 @@ structure NautyState {L : Linked} (S : NautyLink L) (m : Mem) (H : Heap) (inf : 
   aligned 8), so `stats->` at every offset is a cell of it (nauty.c:871,
   886). At entry from `DensenautySpec`'s `LiveAt bst 88 8`. -/
   statsLive : LiveAt m H.stats 88 8
-  /-- v17 item 14: every `.amb` pointer the state holds, in a static or a
-  ghost heap block's cell, has its upper block of the environment's heap and
-  alive (nauty's ambiguous pointers are `malloc`'s, and no `DYNFREE` runs
-  during the search: `DYNALLOC1` never frees, `n` and `m` fixed), and its
-  lower block exposed, and alive or of positive size (the lower block may be
-  any exposed block ending at `malloc`'s address, `IntToPtr.two`; the
-  coordinator's pre-approved fallback). -/
-  ambHeap : ∀ b ∈ staticBlocks S ++ heapBlocks H, ∀ off q, ptrCellAt m b off 8 = some q →
-    ∀ b₁ b₂ i h, q = .amb b₁ b₂ i h →
-      (∃ blk, m.blocks b₂ = some blk ∧ EnvHeapBlk blk ∧ blk.alive = true) ∧
-      ∃ blk, m.blocks b₁ = some blk ∧ blk.exposed = true ∧ (blk.alive = true ∨ 0 < blk.size)
 
 end LvccNautyProofs.Spec

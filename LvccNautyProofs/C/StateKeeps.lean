@@ -222,19 +222,7 @@ theorem NautyState.keeps {m M : Mem} {H : Heap} {inf n : Nat} {ctx : Hex.GraphIs
           · exact hlt b (List.mem_cons_of_mem _ h')
         rw [hK.old b hl] at h; exact hs.writable b hb blk' h
       lt := fun b hb => Nat.lt_of_lt_of_le (hs.lt b hb) hK.next_le
-      statsLive := LiveAt.frame hF (hHn _ (hX _ (by simp))) hs.statsLive
-      ambHeap := fun b hb off q hq b₁ b₂ i h e => by
-        have hl : b < m.next := by
-          rcases List.mem_append.mp hb with h' | h'
-          · exact hslt b h'
-          · exact hlt b (List.mem_cons_of_mem _ h')
-        have hq' : ptrCellAt m b off 8 = some q := by
-          unfold ptrCellAt at hq ⊢; rw [hK.old b hl] at hq; exact hq
-        have hold : ∀ {x blk}, m.blocks x = some blk → M.blocks x = some blk := fun {x blk} hx => by
-          have hxl : x < m.next := Nat.lt_of_not_le fun h' => by rw [hfr _ h'] at hx; cases hx
-          rw [hK.old x hxl]; exact hx
-        obtain ⟨⟨blk, h1, h2, h3⟩, blk₁, h4, h5, h6⟩ := hs.ambHeap b hb off q hq' b₁ b₂ i h e
-        exact ⟨⟨blk, hold h1, h2, h3⟩, blk₁, hold h4, h5, h6⟩ }
+      statsLive := LiveAt.frame hF (hHn _ (hX _ (by simp))) hs.statsLive }
 
 end
 

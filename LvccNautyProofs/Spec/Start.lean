@@ -104,6 +104,9 @@ structure StartStatics (m : Mem) (n : Nat) : Prop where
   reads at nauty.c:640 and 751 need it (`reach_iteVol`, `vcellVal`). -/
   killAddr : ∀ blk, m.blocks (S.blk uNauty "nauty_kill_request") = some blk → ∃ ad, blk.addr = some ad
   tcnode0 : NullAt m (S.blk uNauty "tcnode0") 0
+  /-- `tcnode0` is a whole `TCNODE` (16 bytes, aligned 8): nauty.c's
+  `tcnode0.next = NULL` is a store to a member of it. -/
+  tcnode0Live : LiveAt m (S.blk uNauty "tcnode0") 16 8
   allocM : IntAt m (S.blk uNauty "alloc_m") 0 0
   dispatch : DispatchGraphAt S m (S.blk uNaugraph "dispatch_graph")
   /-- nauty.c's search `int` statics that `nauty()` does not set before the
@@ -148,7 +151,8 @@ blocks of the call memory (`keptLt`; at startup `Top.kept_lt_next`), and
 units and `_Noreturn` facts from `NautyLink`. v18: `&options` and `&stats` are
 the addresses of `main`'s static `options` and local `stats` (canonio.c:49-50, 80),
 so their arguments are those literal pointers (`args[4]?`, `args[5]?`), not any
-pointer `PtrTo` them. -/
+pointer `PtrTo` them. `stats` is a local of `main`, so not shared with the
+environment (nauty.c's stores to `stats->` need an unshared block). -/
 def DensenautySpec (I : State × List Event → Prop) (W : State × List Event → Prop)
     (n : Nat) (G : TrackerTheorems.Graphs.Graph n) (bg bl bpt bo bopt bst bh : BlockId) : Prop :=
   OpenSpec L E I W uNaugraph (fd uNaugraph "densenauty") (fb uNaugraph "densenauty")
@@ -158,7 +162,7 @@ def DensenautySpec (I : State × List Event → Prop) (W : State × List Event �
       StartStatics S m n ∧ ArgsApart S [bg, bl, bpt, bo, bopt, bst, bh] ∧ CanonOpts S m bopt ∧
       LiveAt m bl (4 * n) 4 ∧ LiveAt m bpt (4 * n) 4 ∧ LiveAt m bo (4 * n) 4 ∧ LiveAt m bst 88 8 ∧
       LiveAt m bh (8 * TrackerTheorems.Graphs.words n * n) 8 ∧ Writes S m [bl, bpt, bo, bopt, bst, bh] ∧
-      (∀ b ∈ keptBlocks S, b < m.next))
+      (∀ blk, m.blocks bst = some blk → blk.shared = false) ∧ (∀ b ∈ keptBlocks S, b < m.next))
     (fun log _ m _ log' M => (∃ evs, log' = log ++ evs ∧ Quiet evs) ∧ ∃ (h : 0 < n),
       let res := run n (rowsOf ((toHex G).singleColor h)) (List.range n).toArray [n - 1]
       NatsAt M bl 0 res.canonlab ∧ RowsAt M n bh 0 res.canong ∧ IntAt M bst (stOff "errstatus") 0 ∧

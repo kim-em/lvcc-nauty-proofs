@@ -949,7 +949,6 @@ theorem nautyState : NautyState S (mem S) (H S) inf ctx st := by
         rcases hb with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
           simp
     statsLive := hlive S 5 (by decide) (by decide) (by decide)
-    ambHeap := fun b _ off q hq b₁ b₂ i h e => absurd e (ptrCell_not_amb S hq b₁ b₂ i h)
     grpsize := ⟨⟨0, statsCell S (by decide) (by decide) (by decide) (by decide) (v := 0) (by decide) false (by decide)⟩,
       0, by simp, statsCell S (by decide) (by decide) (by decide) (by decide) (v := 0) (by decide) true (by decide)⟩
     kill := by

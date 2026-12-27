@@ -725,7 +725,7 @@ it did (`hP`). -/
 theorem NautyState.frameFT {m M : Mem} {H : Heap} {inf n : Nat} {ctx : Hex.GraphIso.Nauty.Ctx n}
     {st : Hex.GraphIso.Nauty.Search n} (hs : NautyState S m H inf ctx st) (hap : HeapApart S H) {level : Nat}
     (hF : BlocksFrame m M (ftW S H)) (hP : PtrsFrame m M (ftW S H)) (hA : AttrsFrame m M)
-    (hQ : CellsKept m M) (hK : ShapeKept m M) (hn : m.next ≤ M.next) (hsl : Spec.LiveAt M H.stats 88 8)
+    (hn : m.next ≤ M.next) (hsl : Spec.LiveAt M H.stats 88 8)
     {fc cc : Array Nat} {ftc : Array Int}
     (hfc : CellsFrom M H.firstcode 2 (n + 2) (level + 2) (fc.map Int.ofNat))
     (hcc : CellsFrom M H.canoncode 2 (n + 2) (level + 2) (cc.map Int.ofNat))
@@ -821,13 +821,7 @@ theorem NautyState.frameFT {m M : Mem} {H : Heap} {inf n : Nat} {ctx : Hex.Graph
         simp only [blockConstFree, blockVolFree] at this ⊢
         rw [h3, h4]; exact this
       lt := fun b hb => Nat.lt_of_lt_of_le (hs.lt b hb) hn
-      statsLive := hsl
-      ambHeap := fun b hb off q hq b₁ b₂ i h e => by
-        obtain ⟨⟨blk, h1, h2, h3⟩, blk₁, h4, h5, h6⟩ := hs.ambHeap b hb off q (hQ b off q hq) b₁ b₂ i h e
-        obtain ⟨blk', e1, o1, s1, x1, a1, -⟩ := hK _ _ h1
-        obtain ⟨blk₁', e2, -, -, x2, a2, z2⟩ := hK _ _ h4
-        refine ⟨⟨blk', e1, ?_, by rw [a1]; exact h3⟩, blk₁', e2, by rw [x2]; exact h5, by rw [a2, z2]; exact h6⟩
-        unfold EnvHeapBlk at h2 ⊢; rw [o1, s1, x1]; exact h2 }
+      statsLive := hsl }
 end
 
 theorem sframe_ft {L : Linked} {S : NautyLink L} {H : Heap} {m m₁ m₂ : Mem} {X : List BlockId}
@@ -1507,7 +1501,7 @@ theorem ftBody {NS : NautyLink L} (hT : L.target = Target.x86_64_linux) (hIK : V
   have j8 := intAt_blocks ((sapp V9 T12).blocks _ (by ne_tac)) i8
   obtain ⟨k1, k2, k3, k4, k5, k6, k7⟩ := hKF
   have hst := NautyState.frameFT (level := level) hs hap hS012.blocksFrame hS012.ptrsFrame (AttrsFrame.trans hA011
-    (attrsFrame_setMem _ _ _ _)) hS012.cellsKept hS012.shapeKept (Nat.le_of_eq hS012.next.symm)
+    (attrsFrame_setMem _ _ _ _)) (Nat.le_of_eq hS012.next.symm)
     (liveAt_sframe hS012 hs.statsLive) hfcF' hccF htcF' hflF hclF k1 k2 (by simp only [stOff]; exact hcuF) k3 k4 k5
     (by simp only [stOff]; exact hmlF) k6 k7 j1 j2 j3 j4 j5 j6 j7 j8
   have hst' : NautyState NS (setMem (setMem m₁₀ H.canoncode (2 * (level + 1)) ((bytesOfInt 2 32767).map AByte.int))

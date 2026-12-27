@@ -103,7 +103,7 @@ structure SFrame (m M : Mem) (X : List BlockId) : Prop where
   blocks : ∀ b, b ∉ X → M.blocks b = m.blocks b
   shape : ∀ b, (M.blocks b).map eraseC = (m.blocks b).map eraseC
   rest : ∃ cs, M = { m with blocks := M.blocks, constraints := cs ++ m.constraints }
-  /-- Every byte written is an integer's (v17 `ambHeap`, `CellsKept`). -/
+  /-- Every byte written is an integer's (`CellsKept`). -/
   ints : ∀ b blk', M.blocks b = some blk' → ∃ blk, m.blocks b = some blk ∧
     ∀ j, blk'.contents j = blk.contents j ∨ ∃ x, blk'.contents j = .int x
 

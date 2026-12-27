@@ -322,6 +322,10 @@ theorem tcnode0_null : NullAt m (S.blk uNauty "tcnode0") 0 :=
   .inr ((zero_sblk S hU hm (u := 0) (x := "tcnode0") (ud := 0) (n := 16) (al := 8)
     (by simp [zeroList])).zeroCell (w := 8) (by decide) (Nat.dvd_refl _) (by decide) false)
 
+theorem tcnode0_live : LiveAt m (S.blk uNauty "tcnode0") 16 8 :=
+  (zero_sblk S hU hm (u := 0) (x := "tcnode0") (ud := 0) (n := 16) (al := 8) (by simp [zeroList])).live
+    (Nat.le_refl _) (Nat.dvd_refl _)
+
 theorem nautySz : ∀ a ∈ nautyDyns, ULongAt m (S.blk uNauty (a ++ "_sz")) 0 0 := by
   intro a ha
   exact zero_ulong S hU hm (ud := 0) (by simp only [zeroList, List.mem_append, List.mem_map]; exact .inl (.inl (.inl ⟨a, ha, rfl⟩)))
@@ -718,6 +722,7 @@ theorem startStatics (n : Nat) (hun : ∀ b ∈ staticBlocks S, ∀ blk, m.block
   kill := killVol S hU hm
   killAddr := hka
   tcnode0 := tcnode0_null S hU hm
+  tcnode0Live := tcnode0_live S hU hm
   allocM := zero_int S hU hm (ud := 0) (by simp [zeroList, uNauty])
   dispatch := dispatchGraphAt S hU hm
   searchInts := searchInts S hU hm
