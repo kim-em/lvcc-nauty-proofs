@@ -127,9 +127,9 @@ variable {S} {m₀ : Mem}
 theorem PrefixOK.start (hU : L.units = General.units) (hm : InitMem L m₀) (hL : L.loaderObjs = [])
     {cs : List PlaceCon}
     (hcs : ∀ c ∈ cs, PtrBelow (L.syms.length + L.strs.length) c.p ∧ PtrBelow (L.syms.length + L.strs.length) c.q)
-    (hpl : ∃ pl, Consistent { m₀ with constraints := cs } pl) :
+    (hca : ConsNoAmb cs) (hpl : ∃ pl, Consistent { m₀ with constraints := cs } pl) :
     PrefixOK S m₀ { m₀ with constraints := cs } [] :=
-  ⟨fun _ _ => rfl, (fun _ h => by cases h), Nat.le_refl _, memOK_start hU hm hL hcs hpl,
+  ⟨fun _ _ => rfl, (fun _ h => by cases h), Nat.le_refl _, memOK_start hU hm hL hcs hca hpl,
     fun blk hg => opts_writable_start S hU hm blk hg⟩
 
 /-- **A step of the prefix** that keeps every block below `M.next` but
@@ -176,7 +176,8 @@ theorem PrefixOK.observed (hm : InitMem L m₀) {M M' : Mem} {Bs : List BlockId}
 none (`InitMem.constraints`) and it has a placement (`InitMem.placed`), as
 `Top.Full`'s `c_run` gives `memOK_start`. -/
 theorem memOK_init (hU : L.units = General.units) (hm : InitMem L m₀) (hL : L.loaderObjs = []) : MemOK m₀ :=
-  memOK_start hU hm hL (cs := m₀.constraints) (fun c hc => by rw [hm.constraints] at hc; cases hc) hm.placed
+  memOK_start hU hm hL (cs := m₀.constraints) (fun c hc => by rw [hm.constraints] at hc; cases hc)
+    (fun c hc => by rw [hm.constraints] at hc; cases hc) hm.placed
 
 /-- **At the startup memory**, with no placement premise. -/
 theorem PrefixOK.init (hU : L.units = General.units) (hm : InitMem L m₀) (hL : L.loaderObjs = []) :
@@ -195,13 +196,14 @@ theorem PrefixOK.extCall (hm : InitMem L m₀) {M : Mem} {Bs : List BlockId} (h 
     {m₃ m₁ m₂ : Mem} (hrs : M.RevealShared m₃) {sym : String} {hh : Nat} {x : ExtCall}
     {std : Std} {log : List Event} {args : List AbiVal} {hist : List Event} {V₀ V : SharedView}
     {r : Option AbiVal} {ops : List EnvOp} (hal : c.allowed std log args hist V₀ V (.extRet r ops))
+    (hv : AmbJoin m₃ (ValsAmb x.vals))
     {A : Nat → Prop} (he : ((m₃.recordExt sym hh x).pushView).EnvOps A ops m₁)
     {a : Act} {rt : QualType} {v : Val}
     (hrm : retInMem L.target (L.comps a.unit) (L.enums a.unit) rt.ty = false)
     (hof : ExtRetVal L m₁ a rt r m₂ v) :
     PrefixOK S m₀ m₂.popView (Bs ++ [] ++ List.range' M.next (m₂.popView.next - M.next)) := by
   obtain ⟨hn, hk⟩ := extCall_keeps_resolved hc hrs h.ok.sharedResolved hal he hrm hof
-  have hok := memOK_extCall hc h.ok hrs hal he hrm hof
+  have hok := memOK_extCall hc h.ok hrs hal hv he hrm hof
   refine h.step hm hok hn (fun b hb _ => hk b hb) (fun _ h => by cases h) fun blk hg => ?_
   rw [hk _ (optsBlk_lt hm h)] at hg
   exact h.opts blk hg

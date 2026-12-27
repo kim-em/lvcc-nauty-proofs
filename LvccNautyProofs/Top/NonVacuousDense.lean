@@ -37,7 +37,8 @@ namespace LvccNautyProofs.Top.NonVacuousDense
 open VerifiedCC VerifiedCC.C VerifiedCC.C.Mem VerifiedCC.Logic LeanCFrontend LeanCFrontend.Ast
   TrackerTheorems TrackerTheorems.NautyCanonIO LvccNautyProofs LvccNautyProofs.Spec LvccNautyProofs.Top
   LvccNautyProofs.C.DenseTop LvccNautyProofs.C.NautyCall
-open LvccNautyProofs.Top.NonVacuous (mkBlk heapBlk XBlk fr ints4 inj_of_nodup lt_sum_succ length_intTab)
+open LvccNautyProofs.Top.NonVacuous (mkBlk heapBlk XBlk fr ints4 inj_of_nodup lt_sum_succ length_intTab NoAmbByte
+  mkBlk_noAmb noAmb_append noAmb_replicate noAmb_fr blk_ne_amb intTab_noAmb ints4_noAmb flatMap_fr_noAmb amb_of)
 
 /-! ## The names and their blocks -/
 
@@ -374,6 +375,46 @@ theorem consistent : Consistent (mem S) (pl S) := by
       have := Nat.mul_le_mul_left slot (show key S b' + 1 ≤ key S b from h)
       rw [Nat.mul_add] at this; omega
 
+theorem oBlk_noAmb {bs : List AByte} (h : ∀ x ∈ bs, NoAmbByte x) (i : Nat) : NoAmbByte ((oBlk bs).contents i) :=
+  mkBlk_noAmb h i
+
+theorem zeros_noAmb : ∀ x ∈ zeros, NoAmbByte x := noAmb_replicate _ 0
+
+theorem dgBytes_noAmb : ∀ x ∈ dgBytes S, NoAmbByte x :=
+  noAmb_append (flatMap_fr_noAmb fun p hp => by
+    simp only [dgPtrs, List.mem_map] at hp
+    obtain ⟨_, -, rfl⟩ := hp
+    exact blk_ne_amb _ _ _) (noAmb_replicate _ 0)
+
+theorem optsBytes_noAmb : ∀ x ∈ optsBytes S, NoAmbByte x :=
+  noAmb_append (noAmb_append (noAmb_append (noAmb_append (ints4_noAmb _) (noAmb_replicate _ 0)) (ints4_noAmb _))
+    (noAmb_fr (blk_ne_amb _ _ _))) (noAmb_replicate _ 0)
+
+theorem namedBlk_noAmb (q : Nat × String) (i : Nat) : NoAmbByte ((namedBlk S q).contents i) := by
+  unfold namedBlk
+  split
+  · exact fun _ _ _ _ _ h => by cases h
+  · exact oBlk_noAmb (intTab_noAmb _ _ _) i
+  · exact oBlk_noAmb (intTab_noAmb _ _ _) i
+  · exact oBlk_noAmb (intTab_noAmb _ _ _) i
+  · exact oBlk_noAmb (dgBytes_noAmb S) i
+  · exact mkBlk_noAmb zeros_noAmb i
+  · exact oBlk_noAmb zeros_noAmb i
+
+theorem blocks_noAmb {b : BlockId} {blk : Block} (h : (mem S).blocks b = some blk) (i : Nat) :
+    NoAmbByte (blk.contents i) := by
+  change blocks S b = some blk at h
+  unfold blocks at h
+  split at h
+  · rw [← Option.some.inj h]; exact namedBlk_noAmb S _ i
+  · split at h
+    · rw [← Option.some.inj h]
+      unfold argBlk
+      split
+      · exact oBlk_noAmb (optsBytes_noAmb S) i
+      · exact oBlk_noAmb zeros_noAmb i
+    · cases h
+
 theorem memOK : MemOK (mem S) where
   minv := ⟨fun (b : Nat) hb => by
       show blocks S b = none
@@ -386,6 +427,8 @@ theorem memOK : MemOK (mem S) where
   exposed := fun b blk hb he => by rw [(blk_flags S hb).2.1] at he; cases he
   words := fun b blk _ _ hb hs => by rw [(blk_flags S hb).1] at hs; cases hs
   frags := fun b blk _ _ _ hb _ hs => by rw [(blk_flags S hb).1] at hs; cases hs
+  ambFresh := (amb_of rfl (fun _ => rfl) rfl fun _ _ h => blocks_noAmb S h).1
+  ambAdj := (amb_of rfl (fun _ => rfl) rfl fun _ _ h => blocks_noAmb S h).2
 
 /-! ## The cells -/
 
