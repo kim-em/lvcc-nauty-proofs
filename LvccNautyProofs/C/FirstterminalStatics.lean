@@ -30,13 +30,14 @@ variable {L : Linked} {E : EnvSpec} {I W Q : State × List Event → Prop} {K : 
 /-- **`if (s) t else e`** for an `int` static `s` (of any typedef name, as
 `boolean`) holding 1: the then-branch runs, on the entry memory with the
 condition's observations added (same blocks). -/
-theorem reach_ifStatic1 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) (hF : Fr L m₀ A S M)
+theorem reach_ifStatic1 (hIK : VCG.IKeep I K) (hT : L.target = Target.x86_64_linux) {heap : Bool}
+    (hF : FrB heap L m₀ A S M)
     {s : String} {b : BlockId} {P : Ast.Program} (hu : L.units[A.unit]? = some P) (hs : SOK L A P m₀ s b)
     (hi : IntAt m₀ b 0 1) (hK : ∀ b, K b → b < m₀.next) {t : QualType} {nm : Option String}
     (ht : t = .mk (.int .int) {} nm) {l₁ l₂ : SrcPos} {th el : Stmt}
     (hI : I (.stmt (.ite (.mk (.conv .lvalue (.mk (.var (.global s none)) t .lvalue l₁) false false []) t .rvalue l₂)
       th el) k A stk M, log))
-    (h : ∀ m₁ M', Fr L m₁ A S M' → (∀ b', K b' → b' < m₁.next) → m₁.next = m₀.next → m₁.blocks = m₀.blocks →
+    (h : ∀ m₁ M', FrB heap L m₁ A S M' → (∀ b', K b' → b' < m₁.next) → m₁.next = m₀.next → m₁.blocks = m₀.blocks →
       AttrsFrame m₀ m₁ → I (.stmt th k A stk M', log) → Reach (openLTS L E) I W Q (.stmt th k A stk M', log)) :
     Reach (openLTS L E) I W Q (.stmt (.ite (.mk (.conv .lvalue (.mk (.var (.global s none)) t .lvalue l₁) false false [])
       t .rvalue l₂) th el) k A stk M, log) := by
