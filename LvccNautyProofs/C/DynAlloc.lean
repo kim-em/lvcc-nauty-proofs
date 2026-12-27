@@ -156,7 +156,8 @@ section
 open VerifiedCC.C.Mem
 
 /-- **A `PtrTo` at offset 0 of a live block survives** a change keeping the
-choice of the pointer's ambiguity class (if it is ambiguous), by the block. -/
+choice of the pointer's ambiguity class (if it is ambiguous), by the block.
+Upstream candidate (lvcc, with `ptrTo_heapFrameFrom`; assigned at the pin bump). -/
 theorem ptrTo_of_choice {m M : Mem} {q : Ptr} {b : BlockId} {sz al : Nat} (hsz : 0 < sz)
     (hl : LiveAt m b sz al) (hco : ∀ b₁ b₂ i s, q = .amb b₁ b₂ i s → M.choiceOf i = m.choiceOf i)
     (h : PtrTo m q b 0) : PtrTo M q b 0 := by
