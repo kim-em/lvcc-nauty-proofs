@@ -4,6 +4,7 @@ Released under the Apache License 2.0.
 -/
 import LvccNautyProofs.Spec.State
 import LvccNautyProofs.Top.StaticApart
+import LvccNautyProofs.Top.NonVacuousFns
 import LvccNautyProofs.Model.Words
 import LvccNautyProofs.Bridge.Graph
 import LvccNautyProofs.Model.RefineCBasic
@@ -251,7 +252,7 @@ variable {L : Linked} (S : NautyLink L)
 
 /-- The first block past every kept block (the statics, the constant blocks and
 `dispatch_graph`, v17 item 15). -/
-def base : Nat := (keptBlocks S).sum + 1
+def base : Nat := (keptBlocks S ++ fnBlocks S).sum + 1
 
 /-- **The ghost heap**: blocks `base S + k`. -/
 def H : Heap :=
@@ -302,6 +303,7 @@ noncomputable def blocks (b : BlockId) : Option Block :=
   else if h : ∃ q ∈ tabPairs, S.blk q.1 q.2 = b then some (tabBlk (Classical.choose h).2)
   else if h : ∃ q ∈ specials S, S.blk 0 q.1 = b then some (stBlk (Classical.choose h).2)
   else if b ∈ staticBlocks S then some (stBlk (pad 64 []))
+  else if h : ∃ q ∈ fnPairs, S.blk q.1 q.2 = b then some (fnBlock (Classical.choose h).1 (Classical.choose h).2)
   else none
 
 /-- **The memory.** -/
@@ -317,7 +319,10 @@ theorem lt_sum_succ {l : List Nat} {x : Nat} (h : x ∈ l) : x < l.sum + 1 := by
     · simp; omega
     · have := ih h; simp; omega
 
-theorem kept_lt {b : BlockId} (hb : b ∈ keptBlocks S) : b < base S := lt_sum_succ hb
+theorem kept_lt {b : BlockId} (hb : b ∈ keptBlocks S) : b < base S := lt_sum_succ (List.mem_append_left _ hb)
+
+theorem fn_lt {q : Nat × String} (hq : q ∈ fnPairs) : S.blk q.1 q.2 < base S :=
+  lt_sum_succ (List.mem_append_right _ (List.mem_map_of_mem hq))
 
 theorem static_lt {b : BlockId} (hb : b ∈ staticBlocks S) : b < base S :=
   kept_lt S (List.mem_append_left _ (List.mem_append_left _ hb))
@@ -446,8 +451,29 @@ theorem blocks_heap {k : Nat} (hk : k < 15) :
     blocks S (base S + k) = some (heapBlk (heapBytes k).length (heapAddr k) (heapBytes k)) := by
   simp only [blocks, Nat.le_add_right, ↓reduceIte, Nat.add_sub_cancel_left, hk]
 
-theorem blocks_shape {b : BlockId} {blk : Block} (h : blocks S b = some blk) :
-    blk.kind = .object true ∧ blk.ty = .unknown := by
+/-- **A function's block.** -/
+theorem blocks_fn {q : Nat × String} (hq : q ∈ fnPairs) : blocks S (S.blk q.1 q.2) = some (fnBlock q.1 q.2) := by
+  have hnk := fn_not_kept S hq
+  have hs : S.blk q.1 q.2 ∉ staticBlocks S := fun h => hnk (List.mem_append_left _ (List.mem_append_left _ h))
+  have hc : S.blk q.1 q.2 ∉ constBlocks S := fun h => hnk (List.mem_append_left _ (List.mem_append_right _ h))
+  have hk : S.blk q.1 q.2 ≠ S.blk 0 "nauty_kill_request" := fun h => hc (h ▸ kill_mem S)
+  have ht : ¬ ∃ q' ∈ tabPairs, S.blk q'.1 q'.2 = S.blk q.1 q.2 := fun ⟨_, hq', he⟩ => hc (he ▸ tab_const S hq')
+  have hsp : ¬ ∃ q' ∈ specials S, S.blk 0 q'.1 = S.blk q.1 q.2 :=
+    fun ⟨_, hq', he⟩ => hs (he ▸ specials_blk_static S hq')
+  have hex : ∃ q' ∈ fnPairs, S.blk q'.1 q'.2 = S.blk q.1 q.2 := ⟨q, hq, rfl⟩
+  simp only [blocks, Nat.not_le.2 (fn_lt S hq), ↓reduceIte, hk, ht, hsp, hs, hex, ↓reduceDIte]
+  obtain ⟨hm, he⟩ := Classical.choose_spec hex
+  rw [fn_inj S hm hq he]
+
+/-- A static's block or one at or past `base S` is no function's. -/
+theorem not_fn {b : BlockId} (hb : b ∈ staticBlocks S ∨ base S ≤ b) : ¬ ∃ q ∈ fnPairs, S.blk q.1 q.2 = b := by
+  rintro ⟨q, hq, rfl⟩
+  rcases hb with h | h
+  · exact fn_not_kept S hq (List.mem_append_left _ (List.mem_append_left _ h))
+  · exact absurd (fn_lt S hq) (Nat.not_lt.2 h)
+
+theorem blocks_shape {b : BlockId} (hf : ¬ ∃ q ∈ fnPairs, S.blk q.1 q.2 = b) {blk : Block}
+    (h : blocks S b = some blk) : blk.kind = .object true ∧ blk.ty = .unknown := by
   unfold blocks at h
   split at h
   · split at h
@@ -461,7 +487,11 @@ theorem blocks_shape {b : BlockId} {blk : Block} (h : blocks S b = some blk) :
         · rw [← Option.some.inj h]; exact ⟨rfl, rfl⟩
         · split at h
           · rw [← Option.some.inj h]; exact ⟨rfl, rfl⟩
-          · exact absurd h (by simp)
+          · first
+              | exact absurd h (by simp)
+              | (split at h
+                 · exact absurd ‹_› hf
+                 · exact absurd h (by simp))
 
 /-! ## The blocks hold their bytes -/
 
@@ -625,9 +655,10 @@ theorem mem_specials {x : String} {c : List AByte} (h : (x, c) ∈ specials S :=
 theorem zeroAt (k : Nat) {w len : Nat} (he : heapBytes k = intTab w (fun _ => 0) len) :
     (heapBytes k).length = w * len := by rw [he, length_intTab]
 
-theorem writable_of {b : BlockId} {blk : Block} (hg : blocks S b = some blk) :
+theorem writable_of {b : BlockId} (hf : b ∈ staticBlocks S ∨ base S ≤ b) {blk : Block}
+    (hg : blocks S b = some blk) :
     blk.kind = .object true ∧ blockConstFree blk = true ∧ blockVolFree blk = true := by
-  obtain ⟨hk, ht⟩ := blocks_shape S hg
+  obtain ⟨hk, ht⟩ := blocks_shape S (not_fn S hf) hg
   exact ⟨hk, by rw [blockConstFree, ht]; rfl, by rw [blockVolFree, ht]; rfl⟩
 
 theorem slice_frs (ps : List Ptr) (tl : List AByte) {j : Nat} (hj : j < ps.length) :
@@ -776,7 +807,9 @@ theorem blocks_noAmb {b : BlockId} {blk : Block} (h : (mem S).blocks b = some bl
         · rename_i hs; rw [← Option.some.inj h]; exact stBlk_noAmb (specials_noAmb S _ (Classical.choose_spec hs).1) i
         · split at h
           · rw [← Option.some.inj h]; exact stBlk_noAmb (noAmb_pad _ nil_noAmb) i
-          · cases h
+          · split at h
+            · rw [← Option.some.inj h]; exact fun _ _ _ _ _ e => by cases e
+            · cases h
 
 /-- **`mem S` holds no ambiguity.** -/
 theorem mem_amb : AmbFresh (mem S) ∧ AmbAdj (mem S) :=
@@ -900,7 +933,12 @@ theorem nautyState : NautyState S (mem S) (H S) inf ctx st := by
     unshared := fun b hb blk hg => by
       obtain ⟨c, hc⟩ := blocks_low S hb
       rw [mem_blocks, hc] at hg; cases hg; rfl
-    writable := fun b _ blk hg => writable_of S (by rw [mem_blocks] at hg; exact hg) }
+    writable := fun b hb blk hg => writable_of S (by
+      rcases List.mem_append.1 hb with h | h
+      · exact .inl h
+      · right
+        have hh : ∀ x ∈ heapBlocks (H S), base S ≤ x := by simp [heapBlocks, H]
+        exact hh b h) (by rw [mem_blocks] at hg; exact hg) }
 
 /-- **Every heap block is `malloc`'s**: `EnvOps.alloc`'s block (`Mem.alloc`
 with alignment 1, type `unknown`, owner `envHeap`), revealed at a

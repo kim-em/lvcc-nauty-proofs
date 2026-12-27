@@ -4,6 +4,7 @@ Released under the Apache License 2.0.
 -/
 import LvccNautyProofs.C.DenseTop
 import LvccNautyProofs.Top.NonVacuous
+import LvccNautyProofs.Top.NonVacuousFns
 
 /-!
 # densenauty's call of `nauty()` has a satisfiable precondition (non-vacuity)
@@ -15,8 +16,8 @@ A regression guard for `C/DenseTop.lean`: for any link meeting
 
 The graph is the empty graph on one vertex (`words 1 = 1`). The entry
 memory `mem S` holds, over the link's own resolution `S.blk`:
-* every static, constant and `dispatch_graph` block, and `nauty`'s
-  function block, each at the block of its name. The names' blocks are
+* every static, constant and `dispatch_graph` block, and every defined
+  function's block (`fnPairs`, v17 item 1), each at the block of its name. The names' blocks are
   distinct (`named_nodup`: the kernel checks that their symbols are);
 * the statics and `stdout` as 128 zero bytes; the three units' tables
   `bit`, `leftbit`, `bytecount` with their values; `dispatch_graph` with
@@ -43,7 +44,7 @@ open LvccNautyProofs.Top.NonVacuous (mkBlk heapBlk XBlk fr ints4 inj_of_nodup lt
 /-! ## The names and their blocks -/
 
 /-- The names whose blocks the entry memory holds. -/
-def namedPairs : List (Nat × String) := staticPairs ++ constPairs ++ [(2, "dispatch_graph"), (0, "nauty")]
+def namedPairs : List (Nat × String) := keptPairs ++ fnPairs
 
 /-- The kernel's check: every name resolves to a symbol, and the symbols are distinct. -/
 def namedB : Bool :=
@@ -110,10 +111,28 @@ theorem const_named {b : Nat} (hb : b ∈ constBlocks S) : ∃ q ∈ constPairs,
   rw [constBlocks_eq] at hb; exact List.mem_map.1 hb
 
 theorem static_mem {q : Nat × String} (hq : q ∈ staticPairs) : q ∈ namedPairs :=
-  List.mem_append_left _ (List.mem_append_left _ hq)
+  List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ hq))
 
 theorem const_mem {q : Nat × String} (hq : q ∈ constPairs) : q ∈ namedPairs :=
-  List.mem_append_left _ (List.mem_append_right _ hq)
+  List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hq))
+
+theorem dg_mem : (2, "dispatch_graph") ∈ namedPairs :=
+  List.mem_append_left _ (List.mem_append_right _ (List.mem_singleton_self _))
+
+theorem fn_mem {q : Nat × String} (hq : q ∈ fnPairs) : q ∈ namedPairs := List.mem_append_right _ hq
+
+/-- A function's pair is no kept name. -/
+theorem fn_not_keptPair {L : Linked} (S : NautyLink L) {q : Nat × String} (hq : q ∈ fnPairs) : q ∉ keptPairs := fun hk => by
+  apply fn_not_kept S hq
+  unfold keptPairs at hk
+  unfold keptBlocks
+  rw [staticBlocks_eq, constBlocks_eq]
+  rcases List.mem_append.1 hk with hk | hk
+  · rcases List.mem_append.1 hk with hk | hk
+    · exact List.mem_append_left _ (List.mem_append_left _ (List.mem_map_of_mem hk))
+    · exact List.mem_append_left _ (List.mem_append_right _ (List.mem_map_of_mem hk))
+  · rw [List.mem_singleton] at hk; subst hk
+    exact List.mem_append_right _ (List.mem_singleton_self _)
 
 theorem static_lt {b : Nat} (hb : b ∈ staticBlocks S) : b < base S := by
   obtain ⟨q, hq, rfl⟩ := static_named S hb; exact named_lt S (static_mem hq)
@@ -121,7 +140,7 @@ theorem static_lt {b : Nat} (hb : b ∈ staticBlocks S) : b < base S := by
 theorem const_lt {b : Nat} (hb : b ∈ constBlocks S) : b < base S := by
   obtain ⟨q, hq, rfl⟩ := const_named S hb; exact named_lt S (const_mem hq)
 
-theorem dg_lt : S.blk uNaugraph "dispatch_graph" < base S := named_lt S (q := (2, "dispatch_graph")) (by decide)
+theorem dg_lt : S.blk uNaugraph "dispatch_graph" < base S := named_lt S (q := (2, "dispatch_graph")) dg_mem
 
 /-! ## The blocks -/
 
@@ -131,7 +150,7 @@ inductive Tag where
   deriving DecidableEq
 
 def tag (q : Nat × String) : Tag :=
-  if q = (0, "nauty") then .fn
+  if q ∉ keptPairs then .fn
   else if q.2 = "bit" then .bit
   else if q.2 = "leftbit" then .lb
   else if q.2 = "bytecount" then .cnt
@@ -146,9 +165,7 @@ def zeros : List AByte := List.replicate 128 (.int 0)
 def oBlk (bs : List AByte) : Block := mkBlk bs.length 8 none false .unit bs
 
 /-- `nauty`'s function block. -/
-def fnBlk : Block :=
-  { size := 1, align := 1, contents := fun _ => .undef, alive := true, addr := none, exposed := false, born := 0,
-    died := none, shared := false, kind := .function (some 0) "nauty", owner := .unit, ty := .untyped }
+def fnBlk : Block := Top.fnBlock 0 "nauty"
 
 /-- A block's place: `4096 * key`. -/
 abbrev slot : Nat := 4096
@@ -174,7 +191,7 @@ def dgBytes : List AByte := (dgPtrs S).flatMap fr ++ List.replicate 56 (.int 0)
 /-- A name's block. -/
 def namedBlk (q : Nat × String) : Block :=
   match tag q with
-  | .fn => fnBlk
+  | .fn => Top.fnBlock q.1 q.2
   | .bit => oBlk bitBytes
   | .lb => oBlk leftBytes
   | .cnt => oBlk countBytes
@@ -245,7 +262,7 @@ theorem blk_flags {b : Nat} {blk : Block} (h : (mem S).blocks b = some blk) :
   · subst he
     unfold namedBlk
     split
-    · exact ⟨rfl, rfl, rfl, rfl, by decide, .inl rfl, .inl rfl⟩
+    · exact ⟨rfl, rfl, rfl, rfl, show 1 ≤ 4096 by decide, .inr rfl, .inl rfl⟩
     · exact lift bitBytes (by rw [len_bit]; decide)
     · exact lift leftBytes (by rw [len_left]; decide)
     · exact lift countBytes (by rw [len_count]; decide)
@@ -438,7 +455,7 @@ theorem nb_lb {q : Nat × String} (h : tag q = .lb) : namedBlk S q = oBlk leftBy
 theorem nb_cnt {q : Nat × String} (h : tag q = .cnt) : namedBlk S q = oBlk countBytes := by simp only [namedBlk, h]
 theorem nb_dg {q : Nat × String} (h : tag q = .dg) : namedBlk S q = oBlk (dgBytes S) := by simp only [namedBlk, h]
 theorem nb_kill {q : Nat × String} (h : tag q = .kill) : namedBlk S q = killBlk := by simp only [namedBlk, h]
-theorem nb_fn {q : Nat × String} (h : tag q = .fn) : namedBlk S q = fnBlk := by simp only [namedBlk, h]
+theorem nb_fn {q : Nat × String} (h : tag q = .fn) : namedBlk S q = Top.fnBlock q.1 q.2 := by simp only [namedBlk, h]
 
 theorem static_tag : ∀ q ∈ staticPairs, tag q = .zero := by decide
 
@@ -485,8 +502,25 @@ theorem tables_named : ∀ u, u < 3 → ((u, "bit") ∈ namedPairs ∧ tag (u, "
     ((u, "leftbit") ∈ namedPairs ∧ tag (u, "leftbit") = .lb) ∧
     ((u, "bytecount") ∈ namedPairs ∧ tag (u, "bytecount") = .cnt) := by decide
 
+theorem namedBlk_pos (q : Nat × String) : 0 < (namedBlk S q).size := by
+  unfold namedBlk
+  split
+  · exact Nat.one_pos
+  · show 0 < bitBytes.length; rw [len_bit]; decide
+  · show 0 < leftBytes.length; rw [len_left]; decide
+  · show 0 < countBytes.length; rw [len_count]; decide
+  · show 0 < (dgBytes S).length; rw [len_dg]; decide
+  · decide
+  · show 0 < zeros.length; rw [len_zeros]; decide
+
 theorem allTables : AllTables S (mem S) := by
-  refine ⟨fun u hu => ⟨?_, ?_, ?_⟩, fun b hb => Nat.lt_of_lt_of_le (const_lt S hb) (Nat.le_add_right _ _)⟩
+  refine ⟨fun u hu => ⟨?_, ?_, ?_⟩, fun b hb => Nat.lt_of_lt_of_le (const_lt S hb) (Nat.le_add_right _ _),
+    fun b hb => ?_, fnBlocks_of S fun q hq => ?_⟩
+  rotate_right 2
+  · obtain ⟨q, hq, rfl⟩ := const_named S hb
+    have hg := blocks_named S (const_mem hq)
+    exact ⟨_, hg, (blk_flags S hg).2.2.2.1, namedBlk_pos S q⟩
+  · rw [blocks_named S (fn_mem hq), nb_fn S (by unfold tag; exact if_pos (fn_not_keptPair S hq))]
   · obtain ⟨hm, ht⟩ := (tables_named u hu).1
     have hx := xo S ((blocks_named S hm).trans (by rw [nb_bit S ht]))
     refine ⟨by obtain ⟨blk, hg, ha, ho, hs, -⟩ := hx.ex; exact ⟨blk, hg, ha, ho, by rw [hs, len_bit]; decide⟩, fun i hi => ?_⟩
@@ -509,9 +543,10 @@ theorem allTables : AllTables S (mem S) := by
 
 /-! ## The statics -/
 
-theorem kill_named : (0, "nauty_kill_request") ∈ namedPairs ∧ tag (0, "nauty_kill_request") = .kill := by decide
-theorem dg_named : (2, "dispatch_graph") ∈ namedPairs ∧ tag (2, "dispatch_graph") = .dg := by decide
-theorem fn_named : (0, "nauty") ∈ namedPairs ∧ tag (0, "nauty") = .fn := by decide
+theorem kill_named : (0, "nauty_kill_request") ∈ namedPairs ∧ tag (0, "nauty_kill_request") = .kill :=
+  ⟨const_mem (by decide), by decide⟩
+theorem dg_named : (2, "dispatch_graph") ∈ namedPairs ∧ tag (2, "dispatch_graph") = .dg := ⟨dg_mem, by decide⟩
+theorem fn_named : (0, "nauty") ∈ namedPairs ∧ tag (0, "nauty") = .fn := by decide +kernel
 
 theorem blocks_kill : (mem S).blocks (S.blk uNauty "nauty_kill_request") = some killBlk :=
   (blocks_named S kill_named.1).trans (by rw [nb_kill S kill_named.2])
@@ -520,7 +555,7 @@ theorem blocks_dg : (mem S).blocks (S.blk uNaugraph "dispatch_graph") = some (oB
   (blocks_named S dg_named.1).trans (by rw [nb_dg S dg_named.2])
 
 theorem blocks_fn : (mem S).blocks (S.blk uNauty "nauty") = some fnBlk :=
-  (blocks_named S fn_named.1).trans (by rw [nb_fn S fn_named.2])
+  (blocks_named S fn_named.1).trans (by rw [nb_fn S fn_named.2]; rfl)
 
 theorem dg_ptr {j : Nat} (hj : j < 9) {f : String} (hf : (dgPtrs S)[j]'(by simp [dgPtrs]; omega) = fp S f) :
     PtrAt (mem S) (S.blk uNaugraph "dispatch_graph") (8 * j) (fp S f) := by
@@ -562,13 +597,18 @@ theorem names_ptrs : ∀ v ∈ entryPtrs, (uNauty, v) ∈ staticPairs := by deci
 
 theorem startStatics (n : Nat) : StartStatics S (mem S) n where
   nautySz a ha := sulong S (names_sz a ha)
-  dyns e he := by
+  dyns := by
+    refine ⟨fun e he => ?_, dynBlocks_none_nodup S n⟩
     simp only [dynTable, Dyns.none, List.mem_cons, List.not_mem_nil, or_false] at he
     rcases he with rfl | rfl | rfl | rfl
-    · exact sulong S (u := 1) (x := "workperm_sz") (by decide)
-    · exact sulong S (u := 2) (x := "workperm_sz") (by decide)
-    · exact sulong S (u := 2) (x := "workset_sz") (by decide)
-    · exact sulong S (u := 2) (x := "bucket_sz") (by decide)
+    · exact ⟨⟨sulong S (u := 1) (x := "workperm_sz") (by decide), snull S (u := 1) (x := "workperm") (by decide)⟩,
+        fun b _ blk hg => (blk_flags S hg).1, fun _ _ h => by cases h⟩
+    · exact ⟨⟨sulong S (u := 2) (x := "workperm_sz") (by decide), snull S (u := 2) (x := "workperm") (by decide)⟩,
+        fun b _ blk hg => (blk_flags S hg).1, fun _ _ h => by cases h⟩
+    · exact ⟨⟨sulong S (u := 2) (x := "workset_sz") (by decide), snull S (u := 2) (x := "workset") (by decide)⟩,
+        fun b _ blk hg => (blk_flags S hg).1, fun _ _ h => by cases h⟩
+    · exact ⟨⟨sulong S (u := 2) (x := "bucket_sz") (by decide), snull S (u := 2) (x := "bucket") (by decide)⟩,
+        fun b _ blk hg => (blk_flags S hg).1, fun _ _ h => by cases h⟩
   dnwork := sulong S (by decide)
   kill := by
     have hx : XBlk (mem S) (S.blk uNauty "nauty_kill_request") 8 zeros :=
