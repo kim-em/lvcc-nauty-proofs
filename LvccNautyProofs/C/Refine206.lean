@@ -315,9 +315,10 @@ theorem reach_206 (hAu : A.unit = uNaugraph)
     (hes _ _ _ rfl rfl rfl) (es := #[actA (p 198) (p 199) (p 200),
       VerifiedCC.Logic.VCG.Examples.CallEx.rdI "m" (p 201) (p 202), negOne (p 203) (p 204)])
   have hS' := nextOpen NL (E := E) hnM hR ba P W
-  refine fix206Next hT hrb hbg hS' hstk hc hIK hK hF hl hlay hlo hla hlaya hva hloa hba hm hH hB1 hk₂ hk₃ hPM
-    ⟨hSB, hLB⟩ ⟨_, rfl, by rw [hw]; omega, by rw [hw]; exact_mod_cast hh⟩ ⟨-1, rfl, by omega, by omega⟩ hp hA hlen hn
-    hI ?_
+  refine fix206Next hT hstk hc hIK hF (fun _ => hH) (fun _ => hB1) (fun _ => ⟨hK, hl, hlay, hlo⟩)
+    (fun _ _ => ⟨hrb, hbg, hla, hlaya, hva, hloa, hba, hm⟩) (fun _ _ => hS') (fun _ _ => hk₂) (fun _ _ _ => hk₃)
+    (fun _ _ => hPM) (fun _ _ => ⟨hSB, hLB⟩) (fun _ _ => ⟨_, rfl, by rw [hw]; omega, by rw [hw]; exact_mod_cast hh⟩)
+    (fun _ _ _ => ⟨-1, rfl, by omega, by omega⟩) hp hA hlen hn hI ?_
   · intro r ps w' fp M' log' hw' hP hI'
     rw [hw] at hP
     exact hk r ps w' fp M' log' hw' hP hI'
