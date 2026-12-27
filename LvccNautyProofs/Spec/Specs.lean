@@ -350,7 +350,8 @@ def FmpermSpec (n : Nat) (perm : Array Nat) (bp bw : BlockId) (ofix omcr : Nat) 
         iv (mw n), iv n] ∧ 1 ≤ n ∧ n ≤ nMax ∧ NatsAt m bp 0 perm ∧ IsPerm n perm ∧
       LiveAt m bw (max ofix omcr + 8 * TrackerTheorems.Graphs.words n) 8 ∧ 8 ∣ ofix ∧ 8 ∣ omcr ∧
       Writes S m [bw] ∧ bw ≠ bp ∧
-      (ofix + 8 * TrackerTheorems.Graphs.words n ≤ omcr ∨ omcr + 8 * TrackerTheorems.Graphs.words n ≤ ofix))
+      (ofix + 8 * TrackerTheorems.Graphs.words n ≤ omcr ∨ omcr + 8 * TrackerTheorems.Graphs.words n ≤ ofix) ∧
+      ∀ b ∈ [bp, bw], b ∉ dynBlocks S n d)
     (fun _ m _ M => SetAt M n bw ofix (fmperm perm n).1 ∧ SetAt M n bw omcr (fmperm perm n).2 ∧
       ChangesOnly m M (dynBlocks S n d ++ [bw]))
 
@@ -441,7 +442,7 @@ def BestcellSpec (n inf : Nat) (ctx : Ctx n) (lab ptn : Array Nat) (level : Nat)
   ASpec S E I W uNaugraph (fd uNaugraph "bestcell") (fb uNaugraph "bestcell") n d
     (fun args m => AllTables S m ∧ ArgsAre m args [pb bg, pb bl, pb bpt, iv level, iv 100, iv (mw n), iv n] ∧ n ≤ nMax ∧
       RowsAt m n bg 0 ctx.g ∧ NatsAt m bl 0 lab ∧ PtnAt m inf bpt 0 ptn ∧ level < inf ∧ inf ≤ n + 2 ∧ IsPerm n lab ∧
-      PtnClosed n ptn level)
+      PtnClosed n ptn level ∧ ∀ b ∈ [bg, bl, bpt], b ∉ dynBlocks S n d)
     (fun _ m r M => r = iv (bestcell ctx lab ptn level) ∧ ChangesOnly m M (dynBlocks S n d ++ []))
 
 def TargetcellSpec (n inf : Nat) (ctx : Ctx n) (lab ptn : Array Nat) (level : Nat) (hint : Int) (bg bl bpt : BlockId) (d : Dyns) :
@@ -449,7 +450,7 @@ def TargetcellSpec (n inf : Nat) (ctx : Ctx n) (lab ptn : Array Nat) (level : Na
   ASpec S E I W uNaugraph (fd uNaugraph "targetcell") (fb uNaugraph "targetcell") n d
     (fun args m => AllTables S m ∧ ArgsAre m args [pb bg, pb bl, pb bpt, iv level, iv 100, iv 0, iv hint, iv (mw n), iv n] ∧ n ≤ nMax ∧
       RowsAt m n bg 0 ctx.g ∧ NatsAt m bl 0 lab ∧ PtnAt m inf bpt 0 ptn ∧ level < inf ∧ inf ≤ n + 2 ∧ -1 ≤ hint ∧ hint < n ∧
-      IsPerm n lab ∧ PtnClosed n ptn level ∧ (∃ i, i < n ∧ ptn[i]! > level))
+      IsPerm n lab ∧ PtnClosed n ptn level ∧ (∃ i, i < n ∧ ptn[i]! > level) ∧ ∀ b ∈ [bg, bl, bpt], b ∉ dynBlocks S n d)
     (fun _ m r M => r = iv (targetcell ctx lab ptn level 100 hint) ∧ ChangesOnly m M (dynBlocks S n d ++ []))
 
 /-- `maketargetcell` (nautil.c, but WP3's): the cell `targetcell` picks, as a
@@ -466,7 +467,7 @@ def MaketargetcellSpec (n inf : Nat) (ctx : Ctx n) (lab ptn : Array Nat) (level 
       level < inf ∧ inf ≤ n + 2 ∧ -1 ≤ hint ∧ hint < n ∧ IsPerm n lab ∧ PtnClosed n ptn level ∧
       (∃ i, i < n ∧ ptn[i]! > level) ∧ LiveAt m bt (8 * TrackerTheorems.Graphs.words n) 8 ∧
       LiveAt m bsz 4 4 ∧ LiveAt m bpos 4 4 ∧ btc = S.blk uNaugraph "targetcell" ∧ Writes S m [bt, bsz, bpos] ∧
-      [bl, bt, bsz, bpos].Nodup ∧ ∀ b ∈ [bl, bpt, bt, bsz, bpos], b ∉ dynBlocks S n d)
+      [bl, bt, bsz, bpos].Nodup ∧ ∀ b ∈ [bg, bl, bpt, bt, bsz, bpos], b ∉ dynBlocks S n d)
     (fun _ m _ M => let cp := targetcell ctx lab ptn level 100 hint
       IntAt M bpos 0 cp ∧ IntAt M bsz 0 (cellEnd ptn level cp + 1 - cp) ∧ SetAt M n bt 0 (cellSet lab ptn level cp) ∧
       ChangesOnly m M (dynBlocks S n d ++ [bt, bsz, bpos]))
@@ -485,7 +486,8 @@ def TestcanlabSpec (n : Nat) (ctx : Ctx n) (canong : Array (VSet n)) (lab : Arra
   ASpec S E I W uNaugraph (fd uNaugraph "testcanlab") (fb uNaugraph "testcanlab") n d
     (fun args m => AllTables S m ∧ ArgsAre m args [pb bg, pb bc, pb bl, pb bsr, iv (mw n), iv n] ∧ 1 ≤ n ∧ n ≤ nMax ∧
       RowsAt m n bg 0 ctx.g ∧
-      RowsAt m n bc 0 canong ∧ NatsAt m bl 0 lab ∧ IsPerm n lab ∧ LiveAt m bsr 4 4 ∧ Writes S m [bsr])
+      RowsAt m n bc 0 canong ∧ NatsAt m bl 0 lab ∧ IsPerm n lab ∧ LiveAt m bsr 4 4 ∧ Writes S m [bsr] ∧
+      ∀ b ∈ [bg, bc, bl, bsr], b ∉ dynBlocks S n d)
     (fun _ m r M => r = iv (testcanlab ctx canong lab).1 ∧ IntAt M bsr 0 (testcanlab ctx canong lab).2 ∧
       ChangesOnly m M (dynBlocks S n d ++ [bsr]))
 
@@ -494,7 +496,8 @@ def UpdatecanSpec (n : Nat) (ctx : Ctx n) (canong : Array (VSet n)) (lab : Array
   ASpec S E I W uNaugraph (fd uNaugraph "updatecan") (fb uNaugraph "updatecan") n d
     (fun args m => AllTables S m ∧ ArgsAre m args [pb bg, pb bc, pb bl, iv samerows, iv (mw n), iv n] ∧ 1 ≤ n ∧ n ≤ nMax ∧
       RowsAt m n bg 0 ctx.g ∧
-      RowsAt m n bc 0 canong ∧ NatsAt m bl 0 lab ∧ IsPerm n lab ∧ samerows ≤ n ∧ Writes S m [bc])
+      RowsAt m n bc 0 canong ∧ NatsAt m bl 0 lab ∧ IsPerm n lab ∧ samerows ≤ n ∧ Writes S m [bc] ∧
+      ∀ b ∈ [bg, bc, bl], b ∉ dynBlocks S n d)
     (fun _ m _ M => RowsAt M n bc 0 (updatecan ctx canong lab samerows) ∧ ChangesOnly m M (dynBlocks S n d ++ [bc]))
 
 /-! ## WP1/WP3: the checks and the frees -/

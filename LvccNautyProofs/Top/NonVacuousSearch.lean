@@ -576,13 +576,20 @@ theorem fmpermPre (E : EnvSpec) (I W : State × List Event → Prop) :
   case pre =>
   refine ⟨allTables S, ⟨allTables S, ⟨argIs_pb _ _, ⟨_, rfl, .inl rfl⟩, ⟨_, rfl, .inl rfl⟩, rfl, rfl,
       trivial⟩, by decide, by decide, (nautyState S).lab, isPerm_lab, ?_, Nat.dvd_zero 8, by decide, ?_,
-      by simp [H], by rw [hw]; exact .inl (by decide)⟩, dynsAt S, dynsReady, writes_dyn S, fun b hb => ?_⟩
+      by simp [H], by rw [hw]; exact .inl (by decide), ?_⟩, dynsAt S, dynsReady, writes_dyn S, fun b hb => ?_⟩
   · rw [hwork, hw]
     exact hlive S 14 (by decide) (by rw [zeroAt 14 rfl]; decide) (by decide)
   · intro b hb
     rw [List.mem_singleton] at hb; subst hb
     exact ⟨fun blk hg => writable_of S (b := (H S).work) (.inr (Nat.le_add_right _ _)) (by rw [mem_blocks] at hg; exact hg),
       fun hc => absurd (const_lt S hc) (Nat.not_lt.2 (Nat.le_add_right _ _))⟩
+  · intro b' hb' hd
+    have h1 := static_lt S (dyn_static S b' hd)
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hb'
+    have hl : (H S).lab = base S := rfl
+    rcases hb' with e | e
+    · rw [e, hl] at h1; generalize base S = B at h1; exact Nat.lt_irrefl B h1
+    · rw [e, hwork] at h1; generalize base S = B at h1; exact absurd h1 (Nat.not_lt.2 (Nat.le_add_right B 14))
   · exact Nat.lt_of_lt_of_le (static_lt S (dyn_static S b hb)) (Nat.le_add_right _ _)
 
 /-- info: 'LvccNautyProofs.Top.NonVacuousSearch.fmpermPre' depends on axioms: [propext, Classical.choice, Quot.sound] -/
