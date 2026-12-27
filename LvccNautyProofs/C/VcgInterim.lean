@@ -97,6 +97,12 @@ theorem FrB.keepOn_overlay {L : Linked} {m₀ : Mem} {A : Act} {S : List Scope} 
     choice := fun i v e => by
       show M'.ambChoice i = some v
       exact hC.choice i v (by rw [hch.1]; exact e)
+    rep := fun i j e => by
+      show M'.ambRep i = M'.ambRep j
+      exact hC.rep i j (by rw [hch.2]; exact e)
+    choiceKept := fun i c e => by
+      show M'.ambChoice (M'.ambRep i) = some c
+      exact hC.choiceKept i c (by simp only [Mem.choiceOf, hch.1, hch.2]; exact e)
     cons := rfl
     rest := by cases m₀; rfl }
 

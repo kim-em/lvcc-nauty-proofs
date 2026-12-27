@@ -187,7 +187,8 @@ theorem ent_of {m M : Mem} (hch : SameChoice m M) {bp bsz : BlockId} {w : Nat} {
 theorem sco_cf {m M₁ M₂ : Mem} {bs₁ bs₂ : List BlockId} (h₁ : ChangesOnly m M₁ bs₁)
     (h₂ : ∃ cs, CallFrame M₁ M₂ bs₂ cs) : ChangesOnly m M₂ (bs₁ ++ bs₂) := by
   obtain ⟨cs₁, h₁⟩ := h₁; obtain ⟨cs₂, h₂⟩ := h₂
-  exact ⟨_, callFrame_of_keepsOn (VerifiedCC.Logic.KeepsOn.trans (keepsOn_of_callFrame h₁) (keepsOn_of_callFrame h₂))⟩
+  exact ⟨_, callFrame_of_keepsOn (VerifiedCC.Logic.KeepsOn.trans (keepsOn_of_callFrame h₁) (keepsOn_of_callFrame h₂))
+    (h₂.ambRep_eq.trans h₁.ambRep_eq)⟩
 
 c_body fdB := (fb uNaugraph "naugraph_freedyn").body
 

@@ -497,6 +497,7 @@ theorem maketargetcellASpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I 
       have h3 : s.b < m.next := hDynLt _ (by simpa using hm)
       exact absurd (Nat.le_trans h2 h1) (Nat.not_le.2 h3)
     have hKO := FrB.keepOn_overlay hF hC hfr
+    have hrep : Mc.ambRep = m.ambRep := (Exists.choose_spec hCO1).ambRep_eq.trans hF.base.chain.choice.2
     simp only [List.append_nil] at hKO
     rw [forget_of_disjoint hdS] at hF'
     have hw : wrapInt true 4 ((cpos : Nat) : Int) = ((cpos : Nat) : Int) :=
@@ -606,7 +607,7 @@ theorem maketargetcellASpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I 
         intro M₃ hF₃ hko₃ hnx₃ hK₃ hIsz hI₃
         have hT₃ := TnKept.keptOut ‹TnKept S n d' Mc _› hko₃ (by tn_x) (fun b _ _ hlt => hnx₃ ▸ hlt)
         have hMe : ∀ b ∈ dynBlocks S n d', b < M₃.next := fun b hb => (hT₃.1 b hb).2
-        have hc0 : ChangesOnly m (overlay m Mc (dynBlocks S n d) cs) (dynBlocks S n d) := ⟨cs, callFrame_of_keepsOn hKO⟩
+        have hc0 : ChangesOnly m (overlay m Mc (dynBlocks S n d) cs) (dynBlocks S n d) := ⟨cs, callFrame_of_keepsOn hKO hrep⟩
         have hc3 := sco_setMem (sco_addCons (sco_mono hc0 (bs' := dynBlocks S n d ++ [bt, bsz, bpos])
           (fun b hb => List.mem_append_left _ hb)) (cs' ++ cs₁)) (b := bsz) (by simp) 0
           (List.map AByte.int (bytesOfInt 4 (↑(cellEnd ptn level cpos) - ↑cpos + 1)))

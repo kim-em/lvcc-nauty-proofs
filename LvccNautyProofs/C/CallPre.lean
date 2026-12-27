@@ -21,20 +21,37 @@ choices (`SameChoice`). `dynsAt_of_blocks` and `writes_of_blocks` move the
 scratch arrays' state given its blocks (`dynBlocks`) agree.
 
 `CallFrame` (Spec v16) and lvcc's `KeepsOn` are the same fields
-(`callFrame_of_keepsOn`, `keepsOn_of_callFrame`).
+(`callFrame_of_keepsOn`, `keepsOn_of_callFrame`), with the ambiguity classes kept
+(lvcc v17's `KeepsOn` lets them merge; `CallFrame` does not).
 -/
 
 namespace LvccNautyProofs.Spec
 
 open VerifiedCC VerifiedCC.C VerifiedCC.C.Mem VerifiedCC.Logic Hex.GraphIso.Nauty
 
+/-- A call's frame keeps the ambiguity classes (`CallFrame.rest`). -/
+theorem CallFrame.ambRep_eq {m M : Mem} {bs : List BlockId} {cs : List PlaceCon} (h : CallFrame m M bs cs) :
+    M.ambRep = m.ambRep := by
+  have e := congrArg Mem.ambRep h.rest; simpa only [callRest] using e
+
+/-- `KeepsH` keeps the ambiguity classes (`keepRest`). -/
+theorem keepsH_ambRep {m M : Mem} (h : KeepsH m M) : M.ambRep = m.ambRep := by
+  have e := congrArg Mem.ambRep h.rest; simpa only [keepRest] using e
+
+/-- lvcc's `KeepsOn` (v17: ambiguity classes may merge) is `CallFrame` when the classes
+are kept. -/
 theorem callFrame_of_keepsOn {m M : Mem} {bs : List BlockId} {cs : List PlaceCon}
-    (h : VerifiedCC.Logic.KeepsOn m M bs cs) : CallFrame m M bs cs :=
-  ⟨h.next_le, h.old, h.shape, h.dead, h.priv, h.fresh, h.clock_le, h.ambNext_le, h.choice, h.cons, h.rest⟩
+    (h : VerifiedCC.Logic.KeepsOn m M bs cs) (hr : M.ambRep = m.ambRep) : CallFrame m M bs cs :=
+  ⟨h.next_le, h.old, h.shape, h.dead, h.priv, h.fresh, h.clock_le, h.ambNext_le, h.choice, h.cons, by
+    have e := h.rest; simp only [VerifiedCC.Logic.callRest] at e; rw [← hr] at e; exact e⟩
 
 theorem keepsOn_of_callFrame {m M : Mem} {bs : List BlockId} {cs : List PlaceCon}
     (h : CallFrame m M bs cs) : VerifiedCC.Logic.KeepsOn m M bs cs :=
-  ⟨h.next_le, h.old, h.shape, h.dead, h.priv, h.fresh, h.clock_le, h.ambNext_le, h.choice, h.cons, h.rest⟩
+  have hr := h.ambRep_eq
+  ⟨h.next_le, h.old, h.shape, h.dead, h.priv, h.fresh, h.clock_le, h.ambNext_le, h.choice,
+    fun i j e => by rw [hr]; exact e,
+    fun i c e => by simp only [Mem.choiceOf, hr] at e ⊢; exact h.choice _ _ e, h.cons, by
+    have e := h.rest; simp only [VerifiedCC.Logic.callRest]; rw [← hr]; exact e⟩
 
 /-- Two memories with the same choices. -/
 structure SameChoice (m M : Mem) : Prop where
@@ -173,7 +190,7 @@ theorem sco_keepsH {m m₀ M : Mem} {bs : List BlockId} (h : ChangesOnly m m₀ 
   obtain ⟨cs, hc⟩ := h
   have h2 := VerifiedCC.Logic.KeepsOn.trans (keepsOn_of_callFrame hc) (VerifiedCC.Logic.KeepsOn.of_keepsH hk)
   rw [List.nil_append, List.append_nil] at h2
-  exact ⟨cs, callFrame_of_keepsOn h2⟩
+  exact ⟨cs, callFrame_of_keepsOn h2 ((keepsH_ambRep hk).trans hc.ambRep_eq)⟩
 
 /-- `KeepsH` from the entry memory with constraints added keeps the blocks below its `next` and the choices. -/
 theorem keepsH_addCons_blocks {m M : Mem} {cs : List PlaceCon} (h : KeepsH (VerifiedCC.Logic.VCG.addCons m cs) M)

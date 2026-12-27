@@ -269,7 +269,7 @@ macro "tc_best" : tactic => `(tactic| (
         dynsAt_of_blocks hch hdb hDA, hDR, writes_of_blocks hdb hWr⟩
     case cnext =>
       intro z log' Mc cs hpo hC hF' hI'
-      obtain ⟨⟨evs, hlog, hq⟩, d', hD', hN', hW', hFr', hr, -⟩ := hpo
+      obtain ⟨⟨evs, hlog, hq⟩, d', hD', hN', hW', hFr', hr, hCOc⟩ := hpo
       obtain ⟨m₁, -, -, hKO, hF₂⟩ := hF_1.overwrite_keepOn hC (fun s hs hm => by
         obtain ⟨c', k', hck, h1, -⟩ := hF_1.base.live s hs
         have h2 : m.next ≤ c' := (hF_1.base.chain.bounds c' k' hck).1
@@ -282,7 +282,8 @@ macro "tc_best" : tactic => `(tactic| (
         (ChangesOnly.refl hfr (dynBlocks S n d ++ [])) h
       have ktr := VerifiedCC.Logic.KeepsOn.trans (keepsOn_of_callFrame hc0) hKO
       have hCO := sco_keepsH (LvccNautyProofs.C.CallFrameSteps.sco_mono (bs' := dynBlocks S n d ++ [])
-        ⟨_, callFrame_of_keepsOn ktr⟩ fun b hb => (List.mem_append.1 hb).elim id id) hKH
+        ⟨_, callFrame_of_keepsOn ktr (hF₂.base.chain.choice.2.symm.trans
+          ((Exists.choose_spec hCOc).ambRep_eq.trans hF_1.base.chain.choice.2))⟩ fun b hb => (List.mem_append.1 hb).elim id id) hKH
       have hb1 : m.next ≤ M'.next ∧ M'.next + 1 ≤ M_2.next := hF_1.base.chain.bounds M'.next 1 (by simp [bounds])
       have hb2 : m.next ≤ m.next ∧ m.next + 9 ≤ M_2.next := hF_1.base.chain.bounds m.next 9 (by simp [bounds])
       have hks : ∀ x ∈ dynBlocks S n d', x ∉ Cont.scopes (Cont.seq [] (Cont.endBlock (List.range' M'.next 1)
