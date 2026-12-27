@@ -37,7 +37,8 @@ import TrackerTheorems.VCG.RdAsgCmp
   with the trace extended by `PutsOK so (labPre fc n)` (`lab`'s cells
   `fc`, four bytes each, `ubyte32`) or `PutsOK so (wPre fw len)` (`h`'s words
   `fw`, eight bytes each, little-endian), the frame and the cells kept, and
-  any predicate `R` of the memory kept by changes outside `i`'s and `k`'s slots.
+  any predicate `R` of the memory kept by changes outside `i`'s and `k`'s slots
+  (to a `MemOK` memory).
 
 The frame is `FrB true` with no tracked blocks: `putbyte` changes no block
 (`ChangesOnly m M []`), so the cells read stay those of the memory at hand
@@ -279,14 +280,24 @@ theorem labArg_val (hT : L.target = Target.x86_64_linux) {m₀ M : Mem} {A : Act
     pureVal ⟨L, A⟩ M (labArg p) = some ((((fc i).toNat >>> (8 * (k : Int)).toNat : Nat)) : Int) := by
   c_val <;> exact Int.ofNat_le.mpr (Nat.zero_le _)
 
+/-- **The slots but `i`'s and `k`'s as at the loops' entry**: every lookup in `S₀`
+of another name is one in `S`. -/
+def Agree (S₀ S : List Scope) : Prop := ∀ x s, x ≠ "i" → x ≠ "k" → look S₀ x = some s → look S x = some s
+
+theorem Agree.refl {S : List Scope} : Agree S S := fun _ _ _ _ h => h
+
+theorem Agree.upd {S₀ S : List Scope} {y : String} {v : SV} (hy : y = "i" ∨ y = "k") (h : Agree S₀ S) :
+    Agree S₀ (upd S y v) := fun x s h1 h2 hl =>
+  look_upd_ne (by rcases hy with rfl | rfl <;> exact fun e => by simp_all) (h x s h1 h2 hl)
+
 /-- The facts at pass `j` of canonio.c:83's loop. -/
-def LabInv (so : Nat) (R : Mem → Prop) (bk bi bL bl bn : BlockId) (i n : Nat) (fc : Nat → Int) (log₀ : List Event)
+def LabInv (so : Nat) (R : Mem → Prop) (S₀ : List Scope) (bk bi bL bl bn : BlockId) (i n : Nat) (fc : Nat → Int) (log₀ : List Event)
     (j : Nat) (A' : Act) (M : Mem) (lg : List Event) : Prop :=
   j ≤ 4 ∧ ∃ m₀' S, FrB true L m₀' A' S M ∧ (∀ b, K b → b < m₀'.next) ∧
     look S "k" = some ⟨"k", bk, .int 4 true 4, .int j⟩ ∧ look S "i" = some ⟨"i", bi, .int 8 false 8, .int i⟩ ∧
     look S "lab" = some ⟨"lab", bL, .ptr, .ptr (.blk bl 0 .whole)⟩ ∧
     look S "n" = some ⟨"n", bn, .int 8 true 8, .int n⟩ ∧ IntsAt M bl 0 4 true n fc ∧
-    FnBlock M (NL.blk uCanonio "putbyte") uCanonio "putbyte" ∧ R M ∧
+    FnBlock M (NL.blk uCanonio "putbyte") uCanonio "putbyte" ∧ R M ∧ Agree S₀ S ∧
     ∃ evs, lg = log₀ ++ evs ∧ PutsOK so (labBytes (fc i) j) evs
 
 theorem L83_2_eq (p : Nat → SrcPos) : ∃ c st, mainB.L83_2 p = .for (some c) (some st) (mainB.L84_2 p) .expr :=
@@ -295,20 +306,20 @@ theorem L83_2_eq (p : Nat → SrcPos) : ∃ c st, mainB.L83_2 p = .for (some c) 
 set_option maxHeartbeats 4000000 in
 /-- **canonio.c:83-84**, `for (k = 0; k < 4; ++k) if (!putbyte(…)) return 1;`, from pass `j`. -/
 theorem labInner (so : Nat) (hPS : PutbyteSpec L E I W so) (hIK : VCG.IKeep I K) (hstk : Internal stk)
-    (p : Nat → SrcPos) {R : Mem → Prop} {bk bi bL bl bn : BlockId} {i n : Nat} {fc : Nat → Int} {log₀ : List Event}
+    (p : Nat → SrcPos) {R : Mem → Prop} {S₀ : List Scope} {bk bi bL bl bn : BlockId} {i n : Nat} {fc : Nat → Int} {log₀ : List Event}
     {A : Act} (hAu : A.unit = uCanonio) {kk : Cont}
-    (hR : ∀ M M', R M → (∀ b, b < M.next → b ∉ [bk] → M'.blocks b = M.blocks b) → R M')
+    (hR : ∀ M M', R M → MemOK M' → (∀ b, b < M.next → b ∉ [bk] → M'.blocks b = M.blocks b) → R M')
     (hi : i < n) (h0 : 0 ≤ fc i) (h1 : fc i < 2 ^ 31) (hbk : bk ≠ bl) (hbkP : NL.blk uCanonio "putbyte" ≠ bk)
     (hret : ∀ k' M lg, (∃ m₀ S, FrB true L m₀ A S M ∧ ∀ b, K b → b < m₀.next) → R M → PutFail so log₀ (labBytes (fc i) 4) lg →
       I (.stmt (mainB.L84 p) k' A stk M, lg) → Reach (openLTS L E) I W Q (.stmt (mainB.L84 p) k' A stk M, lg))
-    (hexit : ∀ M lg, LabInv NL (K := K) so R bk bi bL bl bn i n fc log₀ 4 A M lg → I (.stmt .null kk A stk M, lg) →
+    (hexit : ∀ M lg, LabInv NL (K := K) so R S₀ bk bi bL bl bn i n fc log₀ 4 A M lg → I (.stmt .null kk A stk M, lg) →
       Reach (openLTS L E) I W Q (.stmt .null kk A stk M, lg))
-    (j : Nat) (M : Mem) (lg : List Event) (hInv : LabInv NL (K := K) so R bk bi bL bl bn i n fc log₀ j A M lg)
+    (j : Nat) (M : Mem) (lg : List Event) (hInv : LabInv NL (K := K) so R S₀ bk bi bL bl bn i n fc log₀ j A M lg)
     (hI : I (.stmt (mainB.L83_2 p) kk A stk M, lg)) :
     Reach (openLTS L E) I W Q (.stmt (mainB.L83_2 p) kk A stk M, lg) := by
-  refine reach_vcg_loopT (fun j A' M lg => A' = A ∧ LabInv NL (K := K) so R bk bi bL bl bn i n fc log₀ j A' M lg)
+  refine reach_vcg_loopT (fun j A' M lg => A' = A ∧ LabInv NL (K := K) so R S₀ bk bi bL bl bn i n fc log₀ j A' M lg)
     (fun j => 4 - j) ?_ j A M ⟨rfl, hInv⟩ hI
-  rintro j A' M lg ⟨hA', hj4, m₀', S, hF, hK, hlk, hli, hll, hln, hA, hfn, hRM, evs, rfl, hP⟩ hI ih
+  rintro j A' M lg ⟨hA', hj4, m₀', S, hF, hK, hlk, hli, hll, hln, hA, hfn, hRM, hAg, evs, rfl, hP⟩ hI ih
   subst A'
   have hT := NL.target
   unfold mainB.L83_2 at hI ⊢
@@ -366,7 +377,7 @@ theorem labInner (so : Nat) (hPS : PutbyteSpec L E I W so) (hIK : VCG.IKeep I K)
       have ebP : M₃.blocks (NL.blk uCanonio "putbyte") = (addCons M cs').blocks (NL.blk uCanonio "putbyte") :=
         (e2 _ (Nat.lt_of_lt_of_le hbP hnx) (by simpa using hbkP)).trans (e1 _ hbP)
       have hR₃ : R M₃ := by
-        refine hR _ _ (hR _ _ (hR _ _ hRM fun _ _ _ => rfl) fun b hb _ => e1 b hb) e2
+        refine hR _ _ (hR _ _ (hR _ _ hRM hF₁.base.ok fun _ _ _ => rfl) hok' fun b hb _ => e1 b hb) hok₃ e2
       have hput : putArg ((fc i).toNat >>> (8 * (j : Int)).toNat) = putArg (ubyte32 (fc i) j) := by
         have e8 : (8 * (j : Int)).toNat = 8 * j := by omega
         have em : (fc i % 2 ^ 32).toNat = (fc i).toNat := by rw [Int.emod_eq_of_lt h0 (by omega)]
@@ -376,11 +387,11 @@ theorem labInner (so : Nat) (hPS : PutbyteSpec L E I W so) (hIK : VCG.IKeep I K)
       rw [hput] at hres hI₃ ⊢
       exact ih (j + 1) A M₃ _ ⟨rfl, by omega, _, _, hF₃, by simpa using hK, look_upd_self hlk,
         look_upd_ne (by decide) hli, look_upd_ne (by decide) hll, look_upd_ne (by decide) hln, intsAt_of_eq hok₃ hA₁ ebl, fnBlock_of_eq hfn₁ ebP,
-        hR₃, evs ++ putEvs (putArg (ubyte32 (fc i) j)) sp rv ops, List.append_assoc _ _ _,
+        hR₃, hAg.upd (.inr rfl), evs ++ putEvs (putArg (ubyte32 (fc i) j)) sp rv ops, List.append_assoc _ _ _,
         hlab ▸ PutsOK.snoc hP hres hrv⟩ (by omega) hI₃
     · intro sp rv ops M' cs₂ hres hrv hC hF' hI₂
       rw [forget_nil] at hF'
-      have hR' : R M' := hR _ _ (hR _ _ hRM fun _ _ _ => rfl) fun b hb _ => hC.old b hb (by simp)
+      have hR' : R M' := hR _ _ (hR _ _ hRM hF₁.base.ok fun _ _ _ => rfl) hF'.base.ok fun b hb _ => hC.old b hb (by simp)
       have hput : putArg ((fc i).toNat >>> (8 * (j : Int)).toNat) = putArg (ubyte32 (fc i) j) := by
         have e8 : (8 * (j : Int)).toNat = 8 * j := by omega
         have em : (fc i % 2 ^ 32).toNat = (fc i).toNat := by rw [Int.emod_eq_of_lt h0 (by omega)]
@@ -398,7 +409,7 @@ theorem labInner (so : Nat) (hPS : PutbyteSpec L E I W so) (hIK : VCG.IKeep I K)
     obtain ⟨cs, hF₁⟩ := hF.observed hob
     obtain ⟨cs', rfl, -⟩ := hob
     exact hexit _ _ ⟨Nat.le_refl _, _, S, hF₁, by simpa using hK, hlk, hli, hll, hln, hA.of_blocks (Nat.le_refl _) rfl, hfn,
-      hR _ _ hRM (fun _ _ _ => rfl), evs, rfl, hP⟩ hI₁
+      hR _ _ hRM hF₁.base.ok (fun _ _ _ => rfl), hAg, evs, rfl, hP⟩ hI₁
 
 end
 
@@ -408,33 +419,33 @@ variable {L : Linked} (NL : NautyLink L) {E : EnvSpec} {I W Q : State × List Ev
   {stk : List Frame}
 
 /-- The facts at pass `i` of canonio.c:82's loop. -/
-def LabOInv (so : Nat) (R : Mem → Prop) (bk bi bL bl bn : BlockId) (n : Nat) (fc : Nat → Int) (log₀ : List Event)
+def LabOInv (so : Nat) (R : Mem → Prop) (S₀ : List Scope) (bk bi bL bl bn : BlockId) (n : Nat) (fc : Nat → Int) (log₀ : List Event)
     (i : Nat) (A' : Act) (M : Mem) (lg : List Event) : Prop :=
   i ≤ n ∧ ∃ m₀' S, FrB true L m₀' A' S M ∧ (∀ b, K b → b < m₀'.next) ∧
     (∃ v, look S "k" = some ⟨"k", bk, .int 4 true 4, v⟩) ∧ look S "i" = some ⟨"i", bi, .int 8 false 8, .int i⟩ ∧
     look S "lab" = some ⟨"lab", bL, .ptr, .ptr (.blk bl 0 .whole)⟩ ∧
     look S "n" = some ⟨"n", bn, .int 8 true 8, .int n⟩ ∧ IntsAt M bl 0 4 true n fc ∧
-    FnBlock M (NL.blk uCanonio "putbyte") uCanonio "putbyte" ∧ R M ∧
+    FnBlock M (NL.blk uCanonio "putbyte") uCanonio "putbyte" ∧ R M ∧ Agree S₀ S ∧
     ∃ evs, lg = log₀ ++ evs ∧ PutsOK so (labPre fc i) evs
 
 set_option maxHeartbeats 4000000 in
 /-- **canonio.c:82-84**, the loop over `lab`, from pass `i`. -/
 theorem labOuter (so : Nat) (hPS : PutbyteSpec L E I W so) (hIK : VCG.IKeep I K) (hstk : Internal stk)
-    (p : Nat → SrcPos) {R : Mem → Prop} {bk bi bL bl bn : BlockId} {n : Nat} {fc : Nat → Int} {log₀ : List Event}
+    (p : Nat → SrcPos) {R : Mem → Prop} {S₀ : List Scope} {bk bi bL bl bn : BlockId} {n : Nat} {fc : Nat → Int} {log₀ : List Event}
     {A : Act} (hAu : A.unit = uCanonio) {kk : Cont}
-    (hR : ∀ M M', R M → (∀ b, b < M.next → b ∉ [bk, bi] → M'.blocks b = M.blocks b) → R M')
+    (hR : ∀ M M', R M → MemOK M' → (∀ b, b < M.next → b ∉ [bk, bi] → M'.blocks b = M.blocks b) → R M')
     (hn : n < 2 ^ 31) (hfc : ∀ x, x < n → 0 ≤ fc x ∧ fc x < 2 ^ 31) (hbk : bk ≠ bl) (hbi : bi ≠ bl)
     (hbkP : NL.blk uCanonio "putbyte" ≠ bk) (hbiP : NL.blk uCanonio "putbyte" ≠ bi)
     (hret : ∀ k' M lg, (∃ m₀ S, FrB true L m₀ A S M ∧ ∀ b, K b → b < m₀.next) → R M → PutFail so log₀ (labPre fc n) lg →
       I (.stmt (mainB.L84 p) k' A stk M, lg) → Reach (openLTS L E) I W Q (.stmt (mainB.L84 p) k' A stk M, lg))
-    (hexit : ∀ M lg, LabOInv NL (K := K) so R bk bi bL bl bn n fc log₀ n A M lg → I (.stmt .null kk A stk M, lg) →
+    (hexit : ∀ M lg, LabOInv NL (K := K) so R S₀ bk bi bL bl bn n fc log₀ n A M lg → I (.stmt .null kk A stk M, lg) →
       Reach (openLTS L E) I W Q (.stmt .null kk A stk M, lg))
-    (i : Nat) (M : Mem) (lg : List Event) (hInv : LabOInv NL (K := K) so R bk bi bL bl bn n fc log₀ i A M lg)
+    (i : Nat) (M : Mem) (lg : List Event) (hInv : LabOInv NL (K := K) so R S₀ bk bi bL bl bn n fc log₀ i A M lg)
     (hI : I (.stmt (mainB.L82_2 p) kk A stk M, lg)) :
     Reach (openLTS L E) I W Q (.stmt (mainB.L82_2 p) kk A stk M, lg) := by
-  refine reach_vcg_loopT (fun i A' M lg => A' = A ∧ LabOInv NL (K := K) so R bk bi bL bl bn n fc log₀ i A' M lg)
+  refine reach_vcg_loopT (fun i A' M lg => A' = A ∧ LabOInv NL (K := K) so R S₀ bk bi bL bl bn n fc log₀ i A' M lg)
     (fun i => n - i) ?_ i A M ⟨rfl, hInv⟩ hI
-  rintro i A' M lg ⟨hA', hin, m₀', S, hF, hK, ⟨kv, hlk⟩, hli, hll, hln, hA, hfn, hRM, evs, rfl, hP⟩ hI ih
+  rintro i A' M lg ⟨hA', hin, m₀', S, hF, hK, ⟨kv, hlk⟩, hli, hll, hln, hA, hfn, hRM, hAg, evs, rfl, hP⟩ hI ih
   subst A'
   have hT := NL.target
   unfold mainB.L82_2 at hI ⊢
@@ -472,12 +483,12 @@ theorem labOuter (so : Nat) (hPS : PutbyteSpec L E I W so) (hIK : VCG.IKeep I K)
       hKO₂.blocks _ hbP (by simpa using hbkP)
     refine labInner NL so hPS hIK hstk p (R := fun M => R M) (bk := bk) (bi := bi) (bL := bL) (bl := bl) (bn := bn)
       (i := i) (n := n) (fc := fc) (log₀ := log₀ ++ evs) hAu
-      (fun M M' h he => hR M M' h fun b hb hn => he b hb (by simp_all)) hi h0 h1 hbk hbkP
+      (fun M M' h hok he => hR M M' h hok fun b hb hn => he b hb (by simp_all)) hi h0 h1 hbk hbkP
       (fun k' M lg hF hR' hpf => hret k' M lg hF hR' ((hpf.lift hP).mono (flatMap_range_prefix _ hi))) ?_ 0 M₂ _
       ⟨Nat.zero_le _, _, _, hF₂, hK₁, look_upd_self hlk, look_upd_ne (by decide) hli, look_upd_ne (by decide) hll,
         look_upd_ne (by decide) hln, intsAt_of_eq hF₂.base.ok hA₁ ebl₂, fnBlock_of_eq hfn ebP₂,
-        hR _ _ (hR _ _ hRM fun _ _ _ => rfl) fun b hb hn => hKO₂.blocks b hb (by simp_all), [], by simp, .nil⟩ hI₅
-    rintro M₃ lg₃ ⟨-, m₀'', S', hF₃, hK₃, hlk₃, hli₃, hll₃, hln₃, hA₃, hfn₃, hR₃, evs₂, rfl, hP₂⟩ hI₆
+        hR _ _ (hR _ _ hRM hF₁.base.ok fun _ _ _ => rfl) hF₂.base.ok fun b hb hn => hKO₂.blocks b hb (by simp_all), hAg.upd (.inr rfl), [], by simp, .nil⟩ hI₅
+    rintro M₃ lg₃ ⟨-, m₀'', S', hF₃, hK₃, hlk₃, hli₃, hll₃, hln₃, hA₃, hfn₃, hR₃, hAg₃, evs₂, rfl, hP₂⟩ hI₆
     refine reach_nullSeqEnd hIK hI₆ fun hI₇ => reach_nullEnd hIK hI₇ fun hI₈ => ?_
     have hlo8 : LayOK L A mainB.ty6 (.int 8 false 8) := ⟨rfl, by rw [hT]; rfl⟩
     have hi64 : ((i + 1 : Nat) : Int) < 2 ^ 64 := by omega
@@ -495,7 +506,7 @@ theorem labOuter (so : Nat) (hPS : PutbyteSpec L E I W so) (hIK : VCG.IKeep I K)
       simp [labPre, List.range_succ, List.flatMap_append]
     exact ih (i + 1) A M₄ _ ⟨rfl, by omega, _, _, hF₄, hK₃, ⟨_, look_upd_ne (by decide) hlk₃⟩, look_upd_self hli₃,
       look_upd_ne (by decide) hll₃, look_upd_ne (by decide) hln₃, intsAt_of_eq hF₄.base.ok hA₃ ebl₄,
-      fnBlock_of_eq hfn₃ ebP₄, hR _ _ hR₃ fun b hb hn => hKO₄.blocks b hb (by simp_all), evs ++ evs₂,
+      fnBlock_of_eq hfn₃ ebP₄, hR _ _ hR₃ hF₄.base.ok fun b hb hn => hKO₄.blocks b hb (by simp_all), hAg₃.upd (.inl rfl), evs ++ evs₂,
       by simp, hpre ▸ hP.app hP₂⟩ (by omega) hI₉
   · intro M₁ hob hx hI₁
     have hi : i = n := by
@@ -506,7 +517,7 @@ theorem labOuter (so : Nat) (hPS : PutbyteSpec L E I W so) (hIK : VCG.IKeep I K)
     obtain ⟨cs, hF₁⟩ := hF.observed hob
     obtain ⟨cs', rfl, -⟩ := hob
     exact hexit _ _ ⟨Nat.le_refl _, _, S, hF₁, by simpa using hK, ⟨kv, hlk⟩, hli, hll, hln, hA.of_blocks (Nat.le_refl _) rfl,
-      hfn, hR _ _ hRM (fun _ _ _ => rfl), evs, rfl, hP⟩ hI₁
+      hfn, hR _ _ hRM hF₁.base.ok (fun _ _ _ => rfl), hAg, evs, rfl, hP⟩ hI₁
 
 end
 
@@ -550,33 +561,33 @@ theorem hArg_val (hT : L.target = Target.x86_64_linux) {m₀ M : Mem} {A : Act} 
   c_val <;> exact Int.ofNat_le.mpr (Nat.zero_le _)
 
 /-- The facts at pass `j` of canonio.c:86's loop. -/
-def HInv (so : Nat) (R : Mem → Prop) (bk bi bH bh bn bm : BlockId) (i len nv mv : Nat) (fw : Nat → Int) (log₀ : List Event)
+def HInv (so : Nat) (R : Mem → Prop) (S₀ : List Scope) (bk bi bH bh bn bm : BlockId) (i len nv mv : Nat) (fw : Nat → Int) (log₀ : List Event)
     (j : Nat) (A' : Act) (M : Mem) (lg : List Event) : Prop :=
   j ≤ 8 ∧ ∃ m₀' S, FrB true L m₀' A' S M ∧ (∀ b, K b → b < m₀'.next) ∧
     look S "k" = some ⟨"k", bk, .int 4 true 4, .int j⟩ ∧ look S "i" = some ⟨"i", bi, .int 8 false 8, .int i⟩ ∧
     look S "h" = some ⟨"h", bH, .ptr, .ptr (.blk bh 0 .whole)⟩ ∧
     look S "n" = some ⟨"n", bn, .int 8 true 8, .int nv⟩ ∧ look S "m" = some ⟨"m", bm, .int 8 false 8, .int mv⟩ ∧
     IntsAt M bh 0 8 false len fw ∧
-    FnBlock M (NL.blk uCanonio "putbyte") uCanonio "putbyte" ∧ R M ∧
+    FnBlock M (NL.blk uCanonio "putbyte") uCanonio "putbyte" ∧ R M ∧ Agree S₀ S ∧
     ∃ evs, lg = log₀ ++ evs ∧ PutsOK so (wBytes (fw i) j) evs
 
 set_option maxHeartbeats 4000000 in
 /-- **canonio.c:86-87**, `for (k = 0; k < 8; ++k) if (!putbyte(…)) return 1;`, from pass `j`. -/
 theorem hInner (so : Nat) (hPS : PutbyteSpec L E I W so) (hIK : VCG.IKeep I K) (hstk : Internal stk)
-    (p : Nat → SrcPos) {R : Mem → Prop} {bk bi bH bh bn bm : BlockId} {i len nv mv : Nat} {fw : Nat → Int} {log₀ : List Event}
+    (p : Nat → SrcPos) {R : Mem → Prop} {S₀ : List Scope} {bk bi bH bh bn bm : BlockId} {i len nv mv : Nat} {fw : Nat → Int} {log₀ : List Event}
     {A : Act} (hAu : A.unit = uCanonio) {kk : Cont}
-    (hR : ∀ M M', R M → (∀ b, b < M.next → b ∉ [bk] → M'.blocks b = M.blocks b) → R M')
+    (hR : ∀ M M', R M → MemOK M' → (∀ b, b < M.next → b ∉ [bk] → M'.blocks b = M.blocks b) → R M')
     (hi : i < len) (h0 : 0 ≤ fw i) (h1 : fw i < 2 ^ 64) (hbk : bk ≠ bh) (hbkP : NL.blk uCanonio "putbyte" ≠ bk)
     (hret : ∀ k' M lg, (∃ m₀ S, FrB true L m₀ A S M ∧ ∀ b, K b → b < m₀.next) → R M → PutFail so log₀ (wBytes (fw i) 8) lg →
       I (.stmt (mainB.L87 p) k' A stk M, lg) → Reach (openLTS L E) I W Q (.stmt (mainB.L87 p) k' A stk M, lg))
-    (hexit : ∀ M lg, HInv NL (K := K) so R bk bi bH bh bn bm i len nv mv fw log₀ 8 A M lg → I (.stmt .null kk A stk M, lg) →
+    (hexit : ∀ M lg, HInv NL (K := K) so R S₀ bk bi bH bh bn bm i len nv mv fw log₀ 8 A M lg → I (.stmt .null kk A stk M, lg) →
       Reach (openLTS L E) I W Q (.stmt .null kk A stk M, lg))
-    (j : Nat) (M : Mem) (lg : List Event) (hInv : HInv NL (K := K) so R bk bi bH bh bn bm i len nv mv fw log₀ j A M lg)
+    (j : Nat) (M : Mem) (lg : List Event) (hInv : HInv NL (K := K) so R S₀ bk bi bH bh bn bm i len nv mv fw log₀ j A M lg)
     (hI : I (.stmt (mainB.L86_2 p) kk A stk M, lg)) :
     Reach (openLTS L E) I W Q (.stmt (mainB.L86_2 p) kk A stk M, lg) := by
-  refine reach_vcg_loopT (fun j A' M lg => A' = A ∧ HInv NL (K := K) so R bk bi bH bh bn bm i len nv mv fw log₀ j A' M lg)
+  refine reach_vcg_loopT (fun j A' M lg => A' = A ∧ HInv NL (K := K) so R S₀ bk bi bH bh bn bm i len nv mv fw log₀ j A' M lg)
     (fun j => 8 - j) ?_ j A M ⟨rfl, hInv⟩ hI
-  rintro j A' M lg ⟨hA', hj4, m₀', S, hF, hK, hlk, hli, hll, hln, hlm, hA, hfn, hRM, evs, rfl, hP⟩ hI ih
+  rintro j A' M lg ⟨hA', hj4, m₀', S, hF, hK, hlk, hli, hll, hln, hlm, hA, hfn, hRM, hAg, evs, rfl, hP⟩ hI ih
   subst A'
   have hT := NL.target
   unfold mainB.L86_2 at hI ⊢
@@ -634,7 +645,7 @@ theorem hInner (so : Nat) (hPS : PutbyteSpec L E I W so) (hIK : VCG.IKeep I K) (
       have ebP : M₃.blocks (NL.blk uCanonio "putbyte") = (addCons M cs').blocks (NL.blk uCanonio "putbyte") :=
         (e2 _ (Nat.lt_of_lt_of_le hbP hnx) (by simpa using hbkP)).trans (e1 _ hbP)
       have hR₃ : R M₃ := by
-        refine hR _ _ (hR _ _ (hR _ _ hRM fun _ _ _ => rfl) fun b hb _ => e1 b hb) e2
+        refine hR _ _ (hR _ _ (hR _ _ hRM hF₁.base.ok fun _ _ _ => rfl) hok' fun b hb _ => e1 b hb) hok₃ e2
       have hput : putArg ((fw i).toNat >>> (8 * (j : Int)).toNat) = putArg (((fw i).toNat >>> (8 * j)) % 256) := by
         have e8 : (8 * (j : Int)).toNat = 8 * j := by omega
         simp only [putArg, e8, Nat.mod_mod]
@@ -644,11 +655,11 @@ theorem hInner (so : Nat) (hPS : PutbyteSpec L E I W so) (hIK : VCG.IKeep I K) (
       exact ih (j + 1) A M₃ _ ⟨rfl, by omega, _, _, hF₃, by simpa using hK, look_upd_self hlk,
         look_upd_ne (by decide) hli, look_upd_ne (by decide) hll, look_upd_ne (by decide) hln, look_upd_ne (by decide) hlm,
         intsAt_of_eq hok₃ hA₁ ebl, fnBlock_of_eq hfn₁ ebP,
-        hR₃, evs ++ putEvs (putArg (((fw i).toNat >>> (8 * j)) % 256)) sp rv ops, List.append_assoc _ _ _,
+        hR₃, hAg.upd (.inr rfl), evs ++ putEvs (putArg (((fw i).toNat >>> (8 * j)) % 256)) sp rv ops, List.append_assoc _ _ _,
         hlab ▸ PutsOK.snoc hP hres hrv⟩ (by omega) hI₃
     · intro sp rv ops M' cs₂ hres hrv hC hF' hI₂
       rw [forget_nil] at hF'
-      have hR' : R M' := hR _ _ (hR _ _ hRM fun _ _ _ => rfl) fun b hb _ => hC.old b hb (by simp)
+      have hR' : R M' := hR _ _ (hR _ _ hRM hF₁.base.ok fun _ _ _ => rfl) hF'.base.ok fun b hb _ => hC.old b hb (by simp)
       have hput : putArg ((fw i).toNat >>> (8 * (j : Int)).toNat) = putArg (((fw i).toNat >>> (8 * j)) % 256) := by
         have e8 : (8 * (j : Int)).toNat = 8 * j := by omega
         simp only [putArg, e8, Nat.mod_mod]
@@ -666,7 +677,7 @@ theorem hInner (so : Nat) (hPS : PutbyteSpec L E I W so) (hIK : VCG.IKeep I K) (
     obtain ⟨cs, hF₁⟩ := hF.observed hob
     obtain ⟨cs', rfl, -⟩ := hob
     exact hexit _ _ ⟨Nat.le_refl _, _, S, hF₁, by simpa using hK, hlk, hli, hll, hln, hlm, hA.of_blocks (Nat.le_refl _) rfl, hfn,
-      hR _ _ hRM (fun _ _ _ => rfl), evs, rfl, hP⟩ hI₁
+      hR _ _ hRM hF₁.base.ok (fun _ _ _ => rfl), hAg, evs, rfl, hP⟩ hI₁
 
 end
 
@@ -676,35 +687,35 @@ variable {L : Linked} (NL : NautyLink L) {E : EnvSpec} {I W Q : State × List Ev
   {stk : List Frame}
 
 /-- The facts at pass `i` of canonio.c:85's loop. -/
-def HOInv (so : Nat) (R : Mem → Prop) (bk bi bH bh bn bm : BlockId) (len nv mv : Nat) (fw : Nat → Int) (log₀ : List Event)
+def HOInv (so : Nat) (R : Mem → Prop) (S₀ : List Scope) (bk bi bH bh bn bm : BlockId) (len nv mv : Nat) (fw : Nat → Int) (log₀ : List Event)
     (i : Nat) (A' : Act) (M : Mem) (lg : List Event) : Prop :=
   i ≤ len ∧ ∃ m₀' S, FrB true L m₀' A' S M ∧ (∀ b, K b → b < m₀'.next) ∧
     (∃ v, look S "k" = some ⟨"k", bk, .int 4 true 4, v⟩) ∧ look S "i" = some ⟨"i", bi, .int 8 false 8, .int i⟩ ∧
     look S "h" = some ⟨"h", bH, .ptr, .ptr (.blk bh 0 .whole)⟩ ∧
     look S "n" = some ⟨"n", bn, .int 8 true 8, .int nv⟩ ∧ look S "m" = some ⟨"m", bm, .int 8 false 8, .int mv⟩ ∧
     IntsAt M bh 0 8 false len fw ∧
-    FnBlock M (NL.blk uCanonio "putbyte") uCanonio "putbyte" ∧ R M ∧
+    FnBlock M (NL.blk uCanonio "putbyte") uCanonio "putbyte" ∧ R M ∧ Agree S₀ S ∧
     ∃ evs, lg = log₀ ++ evs ∧ PutsOK so (wPre fw i) evs
 
 set_option maxHeartbeats 4000000 in
 /-- **canonio.c:85-87**, the loop over `h`, from pass `i`. -/
 theorem hOuter (so : Nat) (hPS : PutbyteSpec L E I W so) (hIK : VCG.IKeep I K) (hstk : Internal stk)
-    (p : Nat → SrcPos) {R : Mem → Prop} {bk bi bH bh bn bm : BlockId} {len nv mv : Nat} {fw : Nat → Int} {log₀ : List Event}
+    (p : Nat → SrcPos) {R : Mem → Prop} {S₀ : List Scope} {bk bi bH bh bn bm : BlockId} {len nv mv : Nat} {fw : Nat → Int} {log₀ : List Event}
     {A : Act} (hAu : A.unit = uCanonio) {kk : Cont}
-    (hR : ∀ M M', R M → (∀ b, b < M.next → b ∉ [bk, bi] → M'.blocks b = M.blocks b) → R M')
+    (hR : ∀ M M', R M → MemOK M' → (∀ b, b < M.next → b ∉ [bk, bi] → M'.blocks b = M.blocks b) → R M')
     (hlen : len = nv * mv) (hnv : nv < 2 ^ 31) (hmv : mv < 2 ^ 31) (hfw : ∀ x, x < len → 0 ≤ fw x ∧ fw x < 2 ^ 64)
     (hbk : bk ≠ bh) (hbi : bi ≠ bh)
     (hbkP : NL.blk uCanonio "putbyte" ≠ bk) (hbiP : NL.blk uCanonio "putbyte" ≠ bi)
     (hret : ∀ k' M lg, (∃ m₀ S, FrB true L m₀ A S M ∧ ∀ b, K b → b < m₀.next) → R M → PutFail so log₀ (wPre fw len) lg →
       I (.stmt (mainB.L87 p) k' A stk M, lg) → Reach (openLTS L E) I W Q (.stmt (mainB.L87 p) k' A stk M, lg))
-    (hexit : ∀ M lg, HOInv NL (K := K) so R bk bi bH bh bn bm len nv mv fw log₀ len A M lg → I (.stmt .null kk A stk M, lg) →
+    (hexit : ∀ M lg, HOInv NL (K := K) so R S₀ bk bi bH bh bn bm len nv mv fw log₀ len A M lg → I (.stmt .null kk A stk M, lg) →
       Reach (openLTS L E) I W Q (.stmt .null kk A stk M, lg))
-    (i : Nat) (M : Mem) (lg : List Event) (hInv : HOInv NL (K := K) so R bk bi bH bh bn bm len nv mv fw log₀ i A M lg)
+    (i : Nat) (M : Mem) (lg : List Event) (hInv : HOInv NL (K := K) so R S₀ bk bi bH bh bn bm len nv mv fw log₀ i A M lg)
     (hI : I (.stmt (mainB.L85_2 p) kk A stk M, lg)) :
     Reach (openLTS L E) I W Q (.stmt (mainB.L85_2 p) kk A stk M, lg) := by
-  refine reach_vcg_loopT (fun i A' M lg => A' = A ∧ HOInv NL (K := K) so R bk bi bH bh bn bm len nv mv fw log₀ i A' M lg)
+  refine reach_vcg_loopT (fun i A' M lg => A' = A ∧ HOInv NL (K := K) so R S₀ bk bi bH bh bn bm len nv mv fw log₀ i A' M lg)
     (fun i => len - i) ?_ i A M ⟨rfl, hInv⟩ hI
-  rintro i A' M lg ⟨hA', hin, m₀', S, hF, hK, ⟨kv, hlk⟩, hli, hll, hln, hlm, hA, hfn, hRM, evs, rfl, hP⟩ hI ih
+  rintro i A' M lg ⟨hA', hin, m₀', S, hF, hK, ⟨kv, hlk⟩, hli, hll, hln, hlm, hA, hfn, hRM, hAg, evs, rfl, hP⟩ hI ih
   subst A'
   have hT := NL.target
   unfold mainB.L85_2 at hI ⊢
@@ -751,12 +762,12 @@ theorem hOuter (so : Nat) (hPS : PutbyteSpec L E I W so) (hIK : VCG.IKeep I K) (
       hKO₂.blocks _ hbP (by simpa using hbkP)
     refine hInner NL so hPS hIK hstk p (R := fun M => R M) (bk := bk) (bi := bi) (bH := bH) (bh := bh) (bn := bn)
       (bm := bm) (i := i) (len := len) (nv := nv) (mv := mv) (fw := fw) (log₀ := log₀ ++ evs) hAu
-      (fun M M' h he => hR M M' h fun b hb hn => he b hb (by simp_all)) hi h0 h1 hbk hbkP
+      (fun M M' h hok he => hR M M' h hok fun b hb hn => he b hb (by simp_all)) hi h0 h1 hbk hbkP
       (fun k' M lg hF hR' hpf => hret k' M lg hF hR' ((hpf.lift hP).mono (flatMap_range_prefix _ hi))) ?_ 0 M₂ _
       ⟨Nat.zero_le _, _, _, hF₂, hK₁, look_upd_self hlk, look_upd_ne (by decide) hli, look_upd_ne (by decide) hll,
         look_upd_ne (by decide) hln, look_upd_ne (by decide) hlm, intsAt_of_eq hF₂.base.ok hA₁ ebl₂, fnBlock_of_eq hfn ebP₂,
-        hR _ _ (hR _ _ hRM fun _ _ _ => rfl) fun b hb hn => hKO₂.blocks b hb (by simp_all), [], by simp, .nil⟩ hI₅
-    rintro M₃ lg₃ ⟨-, m₀'', S', hF₃, hK₃, hlk₃, hli₃, hll₃, hln₃, hlm₃, hA₃, hfn₃, hR₃, evs₂, rfl, hP₂⟩ hI₆
+        hR _ _ (hR _ _ hRM hF₁.base.ok fun _ _ _ => rfl) hF₂.base.ok fun b hb hn => hKO₂.blocks b hb (by simp_all), hAg.upd (.inr rfl), [], by simp, .nil⟩ hI₅
+    rintro M₃ lg₃ ⟨-, m₀'', S', hF₃, hK₃, hlk₃, hli₃, hll₃, hln₃, hlm₃, hA₃, hfn₃, hR₃, hAg₃, evs₂, rfl, hP₂⟩ hI₆
     refine reach_nullSeqEnd hIK hI₆ fun hI₇ => reach_nullEnd hIK hI₇ fun hI₈ => ?_
     have hlo8 : LayOK L A mainB.ty6 (.int 8 false 8) := ⟨rfl, by rw [hT]; rfl⟩
     have hlen62 : len < 2 ^ 62 := by
@@ -777,7 +788,7 @@ theorem hOuter (so : Nat) (hPS : PutbyteSpec L E I W so) (hIK : VCG.IKeep I K) (
     exact ih (i + 1) A M₄ _ ⟨rfl, by omega, _, _, hF₄, hK₃, ⟨_, look_upd_ne (by decide) hlk₃⟩, look_upd_self hli₃,
       look_upd_ne (by decide) hll₃, look_upd_ne (by decide) hln₃, look_upd_ne (by decide) hlm₃,
       intsAt_of_eq hF₄.base.ok hA₃ ebl₄,
-      fnBlock_of_eq hfn₃ ebP₄, hR _ _ hR₃ fun b hb hn => hKO₄.blocks b hb (by simp_all), evs ++ evs₂,
+      fnBlock_of_eq hfn₃ ebP₄, hR _ _ hR₃ hF₄.base.ok fun b hb hn => hKO₄.blocks b hb (by simp_all), hAg₃.upd (.inl rfl), evs ++ evs₂,
       by simp, hpre ▸ hP.app hP₂⟩ (by omega) hI₉
   · intro M₁ hob hx hI₁
     have hi : i = len := by
@@ -790,7 +801,7 @@ theorem hOuter (so : Nat) (hPS : PutbyteSpec L E I W so) (hIK : VCG.IKeep I K) (
     obtain ⟨cs, hF₁⟩ := hF.observed hob
     obtain ⟨cs', rfl, -⟩ := hob
     exact hexit _ _ ⟨Nat.le_refl _, _, S, hF₁, by simpa using hK, ⟨kv, hlk⟩, hli, hll, hln, hlm, hA.of_blocks (Nat.le_refl _) rfl,
-      hfn, hR _ _ hRM (fun _ _ _ => rfl), evs, rfl, hP⟩ hI₁
+      hfn, hR _ _ hRM hF₁.base.ok (fun _ _ _ => rfl), hAg, evs, rfl, hP⟩ hI₁
 
 end
 
@@ -804,7 +815,7 @@ set_option maxHeartbeats 4000000 in
 theorem labLoop (so : Nat) (hPS : PutbyteSpec L E I W so) (hIK : VCG.IKeep I K) (hstk : Internal stk)
     (p : Nat → SrcPos) {R : Mem → Prop} {bk bi bL bl bn : BlockId} {n : Nat} {fc : Nat → Int}
     {A : Act} (hAu : A.unit = uCanonio) {kk : Cont}
-    (hR : ∀ M M', R M → (∀ b, b < M.next → b ∉ [bk, bi] → M'.blocks b = M.blocks b) → R M')
+    (hR : ∀ M M', R M → MemOK M' → (∀ b, b < M.next → b ∉ [bk, bi] → M'.blocks b = M.blocks b) → R M')
     (hn : n < 2 ^ 31) (hfc : ∀ x, x < n → 0 ≤ fc x ∧ fc x < 2 ^ 31) (hbk : bk ≠ bl) (hbi : bi ≠ bl)
     (hbkP : NL.blk uCanonio "putbyte" ≠ bk) (hbiP : NL.blk uCanonio "putbyte" ≠ bi)
     {m₀ M : Mem} {S : List Scope} (hF : FrB true L m₀ A S M) (hK : ∀ b, K b → b < m₀.next)
@@ -815,7 +826,7 @@ theorem labLoop (so : Nat) (hPS : PutbyteSpec L E I W so) (hIK : VCG.IKeep I K) 
     (hfn : FnBlock M (NL.blk uCanonio "putbyte") uCanonio "putbyte") (hRM : R M) {log : List Event}
     (hret : ∀ k' M lg, (∃ m₀ S, FrB true L m₀ A S M ∧ ∀ b, K b → b < m₀.next) → R M → PutFail so log (labPre fc n) lg →
       I (.stmt (mainB.L84 p) k' A stk M, lg) → Reach (openLTS L E) I W Q (.stmt (mainB.L84 p) k' A stk M, lg))
-    (hexit : ∀ M lg, LabOInv NL (K := K) so R bk bi bL bl bn n fc log n A M lg → I (.stmt .null kk A stk M, lg) →
+    (hexit : ∀ M lg, LabOInv NL (K := K) so R S bk bi bL bl bn n fc log n A M lg → I (.stmt .null kk A stk M, lg) →
       Reach (openLTS L E) I W Q (.stmt .null kk A stk M, lg))
     (hI : I (.stmt (mainB.L82_3 p) kk A stk M, log)) :
     Reach (openLTS L E) I W Q (.stmt (mainB.L82_3 p) kk A stk M, log) := by
@@ -838,7 +849,7 @@ theorem labLoop (so : Nat) (hPS : PutbyteSpec L E I W so) (hIK : VCG.IKeep I K) 
     (fun M lg h hI => reach_nullSeqEnd hIK hI fun hI' => reach_nullEnd hIK hI' fun hI'' => hexit M lg h hI'')
     0 M₂ _ ⟨Nat.zero_le _, _, _, hF₂, hK, ⟨_, look_upd_ne (by decide) hlk⟩, look_upd_self hli,
       look_upd_ne (by decide) hll, look_upd_ne (by decide) hln, intsAt_of_eq hF₂.base.ok hA ebl, fnBlock_of_eq hfn ebP,
-      hR _ _ hRM fun b hb hn => hKO₂.blocks b hb (by simp_all), [], by simp, .nil⟩ hI₅
+      hR _ _ hRM hF₂.base.ok fun b hb hn => hKO₂.blocks b hb (by simp_all), Agree.refl.upd (.inl rfl), [], by simp, .nil⟩ hI₅
 
 end
 
@@ -852,7 +863,7 @@ set_option maxHeartbeats 4000000 in
 theorem hLoop (so : Nat) (hPS : PutbyteSpec L E I W so) (hIK : VCG.IKeep I K) (hstk : Internal stk)
     (p : Nat → SrcPos) {R : Mem → Prop} {bk bi bH bh bn bm : BlockId} {len nv mv : Nat} {fw : Nat → Int}
     {A : Act} (hAu : A.unit = uCanonio) {kk : Cont}
-    (hR : ∀ M M', R M → (∀ b, b < M.next → b ∉ [bk, bi] → M'.blocks b = M.blocks b) → R M')
+    (hR : ∀ M M', R M → MemOK M' → (∀ b, b < M.next → b ∉ [bk, bi] → M'.blocks b = M.blocks b) → R M')
     (hlen : len = nv * mv) (hnv : nv < 2 ^ 31) (hmv : mv < 2 ^ 31) (hfw : ∀ x, x < len → 0 ≤ fw x ∧ fw x < 2 ^ 64)
     (hbk : bk ≠ bh) (hbi : bi ≠ bh)
     (hbkP : NL.blk uCanonio "putbyte" ≠ bk) (hbiP : NL.blk uCanonio "putbyte" ≠ bi)
@@ -865,7 +876,7 @@ theorem hLoop (so : Nat) (hPS : PutbyteSpec L E I W so) (hIK : VCG.IKeep I K) (h
     (hfn : FnBlock M (NL.blk uCanonio "putbyte") uCanonio "putbyte") (hRM : R M) {log : List Event}
     (hret : ∀ k' M lg, (∃ m₀ S, FrB true L m₀ A S M ∧ ∀ b, K b → b < m₀.next) → R M → PutFail so log (wPre fw len) lg →
       I (.stmt (mainB.L87 p) k' A stk M, lg) → Reach (openLTS L E) I W Q (.stmt (mainB.L87 p) k' A stk M, lg))
-    (hexit : ∀ M lg, HOInv NL (K := K) so R bk bi bH bh bn bm len nv mv fw log len A M lg → I (.stmt .null kk A stk M, lg) →
+    (hexit : ∀ M lg, HOInv NL (K := K) so R S bk bi bH bh bn bm len nv mv fw log len A M lg → I (.stmt .null kk A stk M, lg) →
       Reach (openLTS L E) I W Q (.stmt .null kk A stk M, lg))
     (hI : I (.stmt (mainB.L85_3 p) kk A stk M, log)) :
     Reach (openLTS L E) I W Q (.stmt (mainB.L85_3 p) kk A stk M, log) := by
@@ -889,7 +900,7 @@ theorem hLoop (so : Nat) (hPS : PutbyteSpec L E I W so) (hIK : VCG.IKeep I K) (h
     0 M₂ _ ⟨Nat.zero_le _, _, _, hF₂, hK, ⟨_, look_upd_ne (by decide) hlk⟩, look_upd_self hli,
       look_upd_ne (by decide) hll, look_upd_ne (by decide) hln, look_upd_ne (by decide) hlm,
       intsAt_of_eq hF₂.base.ok hA ebl, fnBlock_of_eq hfn ebP,
-      hR _ _ hRM fun b hb hn => hKO₂.blocks b hb (by simp_all), [], by simp, .nil⟩ hI₅
+      hR _ _ hRM hF₂.base.ok fun b hb hn => hKO₂.blocks b hb (by simp_all), Agree.refl.upd (.inl rfl), [], by simp, .nil⟩ hI₅
 
 end
 
