@@ -11,6 +11,7 @@ import TrackerTheorems.Logic.Compat
 import LvccNautyProofs.C.Firstterminal
 import TrackerTheorems.VCG.RdAsgCmp
 import TrackerTheorems.VCG.CallAsgCmp
+import LvccNautyProofs.C.FmptnBody
 
 /-!
 # nauty.c's internal calls in the search (WP4, untrusted)
@@ -2076,6 +2077,647 @@ end
 #guard_msgs in #print axioms reach_forCB
 /-- info: 'LvccNautyProofs.C.SearchCalls.reach_936loop' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms reach_936loop
+
+/-! ### nauty's stores through its parameters and statics (425, 426, 428, 468, 512) -/
+
+section
+variable {L : Linked} {E : EnvSpec} {I W Q : State × List Event → Prop} {K : BlockId → Prop} {log : List Event}
+  {stk : List Frame}
+
+set_option maxHeartbeats 4000000 in
+/-- **A fill loop `for (; c; ++i) body`** from pass `j`, `body` storing the
+`int` `g j` at cell `f j` of `bw` (`hbody`), `c` testing `i < N` (`hc`), `f`
+injective with every cell in `bw`: at the exit cell `f t` of `bw` holds `g t`
+(`t < N`), every other cell of `bw` as on entry (`WpInv`). -/
+theorem reach_fillLoop (hT : L.target = Target.x86_64_linux) (hIK : VCG.IKeep I K)
+    {heap : Bool} {m₁ : Mem} {A : Act} {S : List Scope} {kl : Cont} {N : Nat} (hN : N < 2 ^ 31)
+    {si : BlockId} {v₀ : SV} (hi : look S "i" = some ⟨"i", si, .int 4 true 4, v₀⟩)
+    {t : QualType} (hlo : LayOK L A t (.int 4 true 4)) (htk : t.ty = .int .int) {l l' : SrcPos}
+    {c : Ast.Expr} {body : Stmt} {i0 : ForInit}
+    {bw : BlockId} {sz : Nat} (hWr : Writable m₁ bw sz)
+    {f : Nat → Nat} {g : Nat → Int} (hfj : ∀ t, t < N → 4 * f t + 4 ≤ sz)
+    (hinj : ∀ a b, a < N → b < N → f a = f b → a = b) (hg : ∀ t, t < N → wrapInt true 4 (g t) = g t)
+    (hc : ∀ (j : Nat) m₂ M, FrB heap L m₂ A (upd S "i" (.int (j : Int))) M → m₂.next = m₁.next → AttrsFrame m₁ m₂ →
+      (∀ b, b ≠ bw → m₂.blocks b = m₁.blocks b) → condVal ⟨L, A⟩ M c = some (if cmpNum .lt (j : Int) N then 1 else 0))
+    (hbody : ∀ (j : Nat), j < N → ∀ m₂ M, FrB heap L m₂ A (upd S "i" (.int (j : Int))) M → (∀ b, K b → b < m₂.next) →
+      m₂.next = m₁.next → (∀ b, b ≠ bw → m₂.blocks b = m₁.blocks b) → AttrsFrame m₁ m₂ →
+      Spec.LiveAt m₂ bw sz 4 → Writable m₂ bw sz → I (.stmt body (.loopFor (some c) (some (.mk (.incDec true true (.mk (.var (.local "i")) t .lvalue l) (.signed 32)
+        t false) t .rvalue l')) body i0 kl) A stk M, log) →
+      (∀ M', FrB heap L (setMem m₂ bw (4 * f j) ((bytesOfInt 4 (g j)).map AByte.int)) A (upd S "i" (.int (j : Int))) M' →
+        (∀ b, K b → b < m₂.next) →
+        I (.stmt .null (.loopFor (some c) (some (.mk (.incDec true true (.mk (.var (.local "i")) t .lvalue l) (.signed 32)
+          t false) t .rvalue l')) body i0 kl) A stk M', log) →
+        Reach (openLTS L E) I W Q (.stmt .null (.loopFor (some c) (some (.mk (.incDec true true (.mk (.var (.local "i")) t
+          .lvalue l) (.signed 32) t false) t .rvalue l')) body i0 kl) A stk M', log)) →
+      Reach (openLTS L E) I W Q (.stmt body (.loopFor (some c) (some (.mk (.incDec true true (.mk (.var (.local "i")) t
+        .lvalue l) (.signed 32) t false) t .rvalue l')) body i0 kl) A stk M, log))
+    (hk : ∀ m₂ M, FrB heap L m₂ A (upd S "i" (.int (N : Int))) M → (∀ b, K b → b < m₂.next) →
+      m₂.next = m₁.next → (∀ b, b ≠ bw → m₂.blocks b = m₁.blocks b) → AttrsFrame m₁ m₂ →
+      Spec.LiveAt m₂ bw sz 4 → (∀ t, t < N → cellValAt m₂ bw (4 * f t) 4 true 4 = some (g t)) →
+      (∀ o, (∀ t, t < N → f t ≠ o) → cellValAt m₂ bw (4 * o) 4 true 4 = cellValAt m₁ bw (4 * o) 4 true 4) →
+      I (.stmt .null kl A stk M, log) → Reach (openLTS L E) I W Q (.stmt .null kl A stk M, log))
+    (j : Nat) (M : Mem) (hInv : WpInv L K heap m₁ A S bw sz N f g j A M)
+    (hI : I (.stmt (.for (some c) (some (.mk (.incDec true true (.mk (.var (.local "i")) t .lvalue l) (.signed 32)
+      t false) t .rvalue l')) body i0) kl A stk M, log)) :
+    Reach (openLTS L E) I W Q (.stmt (.for (some c) (some (.mk (.incDec true true (.mk (.var (.local "i")) t .lvalue l)
+      (.signed 32) t false) t .rvalue l')) body i0) kl A stk M, log) := by
+  refine reach_vcg_loop (WpInv L K heap m₁ A S bw sz N f g) (fun j => N - j) ?_ j A M hInv hI
+  rintro j A' M' ⟨hA', hjN, m₂, hF₂, hK₂, hn₂, he₂, hA₂, hL₂, hW₂, hO₂⟩ hI₂ ih
+  subst A'
+  have look_i : look (upd S "i" (.int (j : Int))) "i" = some ⟨"i", si, .int 4 true 4, .int (j : Int)⟩ :=
+    look_upd_self hi
+  refine reach_forCB hIK hF₂ (hc j m₂ M' hF₂ hn₂ hA₂ he₂) hK₂ hI₂ ?_ ?_
+  · intro cs₁ M₃ hF₃ hK₃ hx hI₃
+    have hj : j < N := by
+      by_cases h : (j : Int) < N
+      · omega
+      · simp [cmpNum, h] at hx
+    have hblk : ∀ b, b ≠ bw → (addCons m₂ cs₁).blocks b = m₁.blocks b := fun b hb => he₂ b hb
+    have hA₃ : AttrsFrame m₁ (addCons m₂ cs₁) := AttrsFrame.trans hA₂ (attrsFrame_addCons m₂ cs₁)
+    have hL₃ : Spec.LiveAt (addCons m₂ cs₁) bw sz 4 := hL₂
+    have hWr₃ : Writable (addCons m₂ cs₁) bw sz := writable_attrs hA₃ hWr
+    refine hbody j hj (addCons m₂ cs₁) M₃ hF₃ hK₃ hn₂ hblk hA₃ hL₃ hWr₃ hI₃ ?_
+    intro M₄ hF₄ hK₄ hI₄
+    have hl : ((bytesOfInt 4 (g j)).map AByte.int).length = 4 := by simp [bytesOfInt]
+    have hsl : SlotAt (addCons m₂ cs₁) bw (4 * f j) 4 4 :=
+      slotAt_of_live (by decide) hL₃ hWr₃ (hfj j hj) (Nat.dvd_mul_right 4 _)
+    refine VCG.reach_vcg_nullForInc (pre := true) (inc := true) hIK hF₄ look_i rfl rfl hlo (kl := .int) htk
+      (kc := .int) htk (sg' := true) (w := 32) rfl
+      (Cheap.cv_int hT (by omega) (by omega)) (intArith_add_signed ⟨by simp; omega, by simp; omega⟩)
+      (Cheap.cv_int hT (by omega) (by omega)) (v' := ((j + 1 : Nat) : Int))
+      (by rw [wrapInt_signed (by simp; omega) (by simp; omega) (by decide)]; push_cast; rfl)
+      (fun b hb => by simpa using hK₄ b hb) hI₄ ?_
+    intro M₅ hF₅ _ hI₅
+    rw [upd_upd] at hF₅
+    refine ih (j + 1) A M₅ ⟨rfl, by omega, _, hF₅, fun b hb => by simpa using hK₄ b hb,
+      by rw [setMem_next]; exact hn₂, fun b hb => by rw [setMem_blocks_ne hb]; exact hblk b hb,
+      AttrsFrame.trans hA₃ (attrsFrame_setMem _ _ _ _), VCG.LiveAt.setMem hL₃, ?_, ?_⟩ (by omega) hI₅
+    · intro t ht
+      by_cases htj : t = j
+      · subst htj
+        rw [cellValAt_setMem_self hsl.readAt, hg t hj]
+      · have hne : f t ≠ f j := fun h => htj (hinj t j (by omega) hj h)
+        rw [cellValAt_setMem_disjoint (by rw [hl]; omega)]
+        exact hW₂ t (by omega)
+    · intro o ho
+      have hne := ho j (by omega)
+      rw [cellValAt_setMem_disjoint (by rw [hl]; omega)]
+      exact hO₂ o (fun t ht => ho t (by omega))
+  · intro cs₁ M₃ hF₃ hK₃ hx hI₃
+    have hj : j = N := by
+      by_cases h : (j : Int) < N
+      · simp [cmpNum, h] at hx
+      · omega
+    subst hj
+    exact hk _ M₃ hF₃ hK₃ hn₂ (fun b hb => he₂ b hb) (AttrsFrame.trans hA₂ (attrsFrame_addCons m₂ cs₁)) hL₂ hW₂
+      hO₂ hI₃
+end
+
+section
+variable {L : Linked} {E : EnvSpec} {I W Q : State × List Event → Prop} {K : BlockId → Prop} {log : List Event}
+  {m₀ : Mem} {A : Act} {S : List Scope} {M : Mem} {k : Cont} {stk : List Frame}
+
+/-- **nauty.c:425, `lab[i] = i;`**: the parameter `lab` holding the start of
+`bl` (live, writable, not kept, room for cell `i`), `i` an `int` slot: the
+frame holds at the entry memory with cell `i` of `bl` the value `i`. -/
+theorem reach_425 (hT : L.target = Target.x86_64_linux) {heap : Bool} (hF : FrB heap L m₀ A S M)
+    (hIK : VCG.IKeep I K) (hK : ∀ b, K b → b < m₀.next)
+    {sl bl si : BlockId} {i : Nat} (hlab : look S "lab" = some ⟨"lab", sl, .ptr, .ptr (.blk bl 0 .whole)⟩)
+    (hi : look S "i" = some ⟨"i", si, .int 4 true 4, .int (i : Int)⟩)
+    (hbd : bl < m₀.next) (hKb : ¬ K bl) {sz : Nat} (hL : Spec.LiveAt m₀ bl sz 4) (hWr : Writable m₀ bl sz)
+    (hj : 4 * i + 4 ≤ sz) (p : Nat → SrcPos) (hI : I (.stmt (nau.L425 p) k A stk M, log))
+    (h : ∀ M', FrB heap L (setMem m₀ bl (4 * i) ((bytesOfInt 4 (i : Int)).map AByte.int)) A S M' →
+      (∀ b, K b → b < m₀.next) → I (.stmt .null k A stk M', log) →
+      Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
+    Reach (openLTS L E) I W Q (.stmt (nau.L425 p) k A stk M, log) := by
+  unfold nau.L425 at hI ⊢
+  exact FT.reach_idxStore hIK hF (hF.ptrVal hlab rfl rfl ⟨rfl, by rw [hT]; rfl⟩) hbd hKb hK (by decide) hL hWr hj
+    (hF.pureVal hi rfl rfl ⟨rfl, by rw [hT]; rfl⟩) (hF.pureVal hi rfl rfl ⟨rfl, by rw [hT]; rfl⟩) rfl
+    (by rw [hT]; rfl) (by simp [volFree, namedObj, ptrObj, pendAcc]) hI h
+
+/-- **nauty.c:426, `ptn[i] = NAUTY_INFINITY;`** (2000000002): as `reach_425`
+for the parameter `ptn`. -/
+theorem reach_426 (hT : L.target = Target.x86_64_linux) {heap : Bool} (hF : FrB heap L m₀ A S M)
+    (hIK : VCG.IKeep I K) (hK : ∀ b, K b → b < m₀.next)
+    {sp bp si : BlockId} {i : Nat} (hptn : look S "ptn" = some ⟨"ptn", sp, .ptr, .ptr (.blk bp 0 .whole)⟩)
+    (hi : look S "i" = some ⟨"i", si, .int 4 true 4, .int (i : Int)⟩)
+    (hbd : bp < m₀.next) (hKb : ¬ K bp) {sz : Nat} (hL : Spec.LiveAt m₀ bp sz 4) (hWr : Writable m₀ bp sz)
+    (hj : 4 * i + 4 ≤ sz) (p : Nat → SrcPos) (hI : I (.stmt (nau.L426 p) k A stk M, log))
+    (h : ∀ M', FrB heap L (setMem m₀ bp (4 * i) ((bytesOfInt 4 2000000002).map AByte.int)) A S M' →
+      (∀ b, K b → b < m₀.next) → I (.stmt .null k A stk M', log) →
+      Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
+    Reach (openLTS L E) I W Q (.stmt (nau.L426 p) k A stk M, log) := by
+  unfold nau.L426 at hI ⊢
+  exact FT.reach_idxStore hIK hF (hF.ptrVal hptn rfl rfl ⟨rfl, by rw [hT]; rfl⟩) hbd hKb hK (by decide) hL hWr hj
+    (hF.pureVal hi rfl rfl ⟨rfl, by rw [hT]; rfl⟩) (by simp [pureVal]) rfl
+    (by rw [hT]; rfl) (by simp [volFree, namedObj, ptrObj, pendAcc]) hI h
+
+/-- **nauty.c:428, `ptn[n-1] = 0;`**: the parameter `ptn` holding the start
+of `bp` (live, writable, not kept, room for cell `N - 1`), the static `n`
+holding `N` with `1 ≤ N`: the frame holds at the entry memory with cell
+`N - 1` of `bp` zero. -/
+theorem reach_428 (hT : L.target = Target.x86_64_linux) {heap : Bool} (hF : FrB heap L m₀ A S M)
+    (hIK : VCG.IKeep I K) (hK : ∀ b, K b → b < m₀.next) (hu : L.units[A.unit]? = some nauty)
+    {bn : BlockId} {N : Nat} (hsn : SOK L A nauty m₀ "n" bn) (hnv : IntAt m₀ bn 0 N) (hN1 : 1 ≤ N)
+    (hN : N < 2 ^ 31)
+    {sp bp : BlockId} (hptn : look S "ptn" = some ⟨"ptn", sp, .ptr, .ptr (.blk bp 0 .whole)⟩)
+    (hbd : bp < m₀.next) (hKb : ¬ K bp) {sz : Nat} (hL : Spec.LiveAt m₀ bp sz 4) (hWr : Writable m₀ bp sz)
+    (hj : 4 * (N - 1) + 4 ≤ sz) (p : Nat → SrcPos) (hI : I (.stmt (nau.L428 p) k A stk M, log))
+    (h : ∀ M', FrB heap L (setMem m₀ bp (4 * (N - 1)) ((bytesOfInt 4 0).map AByte.int)) A S M' →
+      (∀ b, K b → b < m₀.next) → I (.stmt .null k A stk M', log) →
+      Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
+    Reach (openLTS L E) I W Q (.stmt (nau.L428 p) k A stk M, log) := by
+  unfold nau.L428 at hI ⊢
+  have h₂ := pv_sok hT hF hu hsn hnv (t := nau.ty3) rfl (l := p 1112) (l' := p 1113) (f₁ := false) (f₂ := false)
+    (rp := []) (cat := .rvalue)
+  have hix : pureVal ⟨L, A⟩ M (.mk (.arith .sub (.signed 32) (.mk (.conv .lvalue (.mk (.var (.global "n")) nau.ty3
+      .lvalue (p 1112)) false false []) nau.ty3 .rvalue (p 1113)) (.mk (.intConst 1) nau.ty3 .rvalue (p 1114)) false)
+      nau.ty3 .rvalue (p 1115)) = some ((N - 1 : Nat) : Int) := by
+    have hs : intArith .sub true 32 (N : Int) 1 = some ((N - 1 : Nat) : Int) := by
+      rw [intArith_sub_signed (by unfold FitsSigned; have : (2 : Int) ^ (32 - 1) = 2147483648 := rfl; rw [this]; omega)]
+      congr 1; omega
+    rw [pureVal]
+    simp only [intTy, Ast.Expr.ty, QualType.ty, arithIntOf] at h₂ ⊢
+    rw [h₂]
+    simp (config := { decide := true }) only [↓reduceIte, pureVal]
+    exact hs
+  exact FT.reach_idxStore hIK hF (hF.ptrVal hptn rfl rfl ⟨rfl, by rw [hT]; rfl⟩) hbd hKb hK (by decide) hL hWr hj
+    hix (by simp [pureVal]) rfl (by rw [hT]; rfl) (by simp [volFree, namedObj, ptrObj, pendAcc]) hI h
+
+end
+
+section
+variable {L : Linked} {E : EnvSpec} {I W Q : State × List Event → Prop} {K : BlockId → Prop} {log : List Event}
+  {stk : List Frame}
+
+/-- `i < n` at the fill loops' entry memories: `n`'s block not `bw`. -/
+theorem cv_iltn (hT : L.target = Target.x86_64_linux) {heap : Bool} {m₁ : Mem} {A : Act} {S : List Scope}
+    (hu : L.units[A.unit]? = some nauty) {bn bw : BlockId} {N : Nat} (hsn : SOK L A nauty m₁ "n" bn)
+    (hnv : IntAt m₁ bn 0 N) (hbn : bn ≠ bw) {si : BlockId} {v₀ : SV}
+    (hi : look S "i" = some ⟨"i", si, .int 4 true 4, v₀⟩) {l₁ l₂ l₃ l₄ l₅ : SrcPos} :
+    ∀ (j : Nat) m₂ M, FrB heap L m₂ A (upd S "i" (.int (j : Int))) M → m₂.next = m₁.next → AttrsFrame m₁ m₂ →
+      (∀ b, b ≠ bw → m₂.blocks b = m₁.blocks b) →
+      condVal ⟨L, A⟩ M (.mk (.cmp .lt (.signed 32)
+        (.mk (.conv .lvalue (.mk (.var (.local "i")) nau.ty3 .lvalue l₁) false false []) nau.ty3 .rvalue l₂)
+        (.mk (.conv .lvalue (.mk (.var (.global "n")) nau.ty3 .lvalue l₃) false false []) nau.ty3 .rvalue l₄) false)
+        nau.ty3 .rvalue l₅) = some (if cmpNum .lt (j : Int) N then 1 else 0) := by
+  intro j m₂ M hF hn hA he
+  exact cv_cmpStatic hT hF hu (hsn.of hA hn) (intAt_blocks (he bn hbn) hnv) (look_upd_self hi) rfl rfl rfl
+    ⟨rfl, by rw [hT]; rfl⟩ .lt
+
+set_option maxHeartbeats 4000000 in
+/-- **nauty.c:468, `for (i = 0; i < n; ++i) orbits[i] = i;`** from pass `j`
+(`reach_fillLoop`): the static `orbits` holding the start of `bo`, room for
+`N` cells: at the exit cell `t` of `bo` holds `t` (`t < N`). -/
+theorem reach_468loop (hT : L.target = Target.x86_64_linux) (hIK : VCG.IKeep I K) (p : Nat → SrcPos)
+    {heap : Bool} {m₁ : Mem} {A : Act} {S : List Scope} {kl : Cont} (hu : L.units[A.unit]? = some nauty)
+    {bn : BlockId} {N : Nat} (hsn : SOK L A nauty m₁ "n" bn) (hnv : IntAt m₁ bn 0 N) (hN : N < 2 ^ 31)
+    {bos bo : BlockId} (hso : SOK L A nauty m₁ "orbits" bos) (hpo : Spec.PtrAt m₁ bos 0 (.blk bo 0 .whole))
+    (hbn : bn ≠ bo) (hbos : bos ≠ bo) {si : BlockId} {v₀ : SV}
+    (hi : look S "i" = some ⟨"i", si, .int 4 true 4, v₀⟩)
+    (hbd : bo < m₁.next) (hKb : ¬ K bo) {sz : Nat} (hWr : Writable m₁ bo sz) (hsz : 4 * N ≤ sz)
+    (hk : ∀ m₂ M, FrB heap L m₂ A (upd S "i" (.int (N : Int))) M → (∀ b, K b → b < m₂.next) →
+      m₂.next = m₁.next → (∀ b, b ≠ bo → m₂.blocks b = m₁.blocks b) → AttrsFrame m₁ m₂ →
+      Spec.LiveAt m₂ bo sz 4 → (∀ t, t < N → cellValAt m₂ bo (4 * t) 4 true 4 = some (t : Int)) →
+      (∀ o, (∀ t, t < N → t ≠ o) → cellValAt m₂ bo (4 * o) 4 true 4 = cellValAt m₁ bo (4 * o) 4 true 4) →
+      I (.stmt .null kl A stk M, log) → Reach (openLTS L E) I W Q (.stmt .null kl A stk M, log))
+    (j : Nat) (M : Mem) (hInv : WpInv L K heap m₁ A S bo sz N id (fun t => (t : Int)) j A M)
+    (hI : I (.stmt (nau.L468_3 p) kl A stk M, log)) :
+    Reach (openLTS L E) I W Q (.stmt (nau.L468_3 p) kl A stk M, log) := by
+  have hlo : LayOK L A nau.ty3 (.int 4 true 4) := ⟨rfl, by rw [hT]; rfl⟩
+  unfold nau.L468_3 at hI ⊢
+  refine reach_fillLoop hT hIK hN hi hlo rfl hWr (f := id) (g := fun t => (t : Int)) (fun t ht => by simp; omega)
+    (fun a b _ _ h => h) (fun t ht => wrapInt_signed (by simp) (by simp; omega) (by decide))
+    (cv_iltn hT hu hsn hnv hbn hi) ?_ hk j M hInv hI
+  intro j hj m₂ M hF hK he hA hA' hL hW hI' hc
+  unfold nau.L468_2 at hI' ⊢
+  have hpo₂ : Spec.PtrAt m₂ bos 0 (.blk bo 0 .whole) := by
+    unfold Spec.PtrAt ptrCellAt at hpo ⊢; rw [hA bos hbos]; exact hpo
+  have hiv : pureVal ⟨L, A⟩ M (.mk (.conv .lvalue (.mk (.var (.local "i")) nau.ty3 .lvalue (p 1385)) false false [])
+      nau.ty3 .rvalue (p 1386)) = some (j : Int) := hF.pureVal (look_upd_self hi) rfl rfl hlo
+  exact FT.reach_idxStore hIK hF (pv_staticPtr hF hu (hso.of hA' he) hpo₂ rfl (by rw [hT]; rfl) (.inl rfl))
+    (he ▸ hbd) hKb hK (by decide) hL hW (by omega) hiv (hF.pureVal (look_upd_self hi) rfl rfl hlo) rfl
+    (by rw [hT]; rfl) (by simp [volFree, namedObj, ptrObj, pendAcc]) hI' hc
+
+set_option maxHeartbeats 4000000 in
+/-- **nauty.c:512, `for (i = 0; i < n; ++i) lab[i] = canonlab[i];`** from
+pass `j` (`reach_fillLoop`): the parameter `lab` holding the start of `bl`,
+room for `N` cells, the static `canonlab` the start of `bc` whose cells `t`
+are `g t` (`t < N`): at the exit cell `t` of `bl` holds `g t`. -/
+theorem reach_512loop (hT : L.target = Target.x86_64_linux) (hIK : VCG.IKeep I K) (p : Nat → SrcPos)
+    {heap : Bool} {m₁ : Mem} {A : Act} {S : List Scope} {kl : Cont} (hu : L.units[A.unit]? = some nauty)
+    {bn : BlockId} {N : Nat} (hsn : SOK L A nauty m₁ "n" bn) (hnv : IntAt m₁ bn 0 N) (hN : N < 2 ^ 31)
+    {sl bl : BlockId} (hlab : look S "lab" = some ⟨"lab", sl, .ptr, .ptr (.blk bl 0 .whole)⟩)
+    {bcs bc : BlockId} (hsc : SOK L A nauty m₁ "canonlab" bcs) (hpc : Spec.PtrAt m₁ bcs 0 (.blk bc 0 .whole))
+    (hbn : bn ≠ bl) (hbcs : bcs ≠ bl) {si : BlockId} {v₀ : SV}
+    (hi : look S "i" = some ⟨"i", si, .int 4 true 4, v₀⟩) {g : Nat → Int}
+    (hbc : bc ≠ bl) (hbcl : bc < m₁.next) {szc alc : Nat} (hLc : Spec.LiveAt m₁ bc szc alc) (hkc : 4 * N ≤ szc)
+    (hcc : ∀ t, t < N → cellValAt m₁ bc (4 * t) 4 true 4 = some (g t))
+    (hbd : bl < m₁.next) (hKb : ¬ K bl) {sz : Nat} (hWr : Writable m₁ bl sz) (hsz : 4 * N ≤ sz)
+    (hk : ∀ m₂ M, FrB heap L m₂ A (upd S "i" (.int (N : Int))) M → (∀ b, K b → b < m₂.next) →
+      m₂.next = m₁.next → (∀ b, b ≠ bl → m₂.blocks b = m₁.blocks b) → AttrsFrame m₁ m₂ →
+      Spec.LiveAt m₂ bl sz 4 → (∀ t, t < N → cellValAt m₂ bl (4 * t) 4 true 4 = some (g t)) →
+      (∀ o, (∀ t, t < N → t ≠ o) → cellValAt m₂ bl (4 * o) 4 true 4 = cellValAt m₁ bl (4 * o) 4 true 4) →
+      I (.stmt .null kl A stk M, log) → Reach (openLTS L E) I W Q (.stmt .null kl A stk M, log))
+    (j : Nat) (M : Mem) (hInv : WpInv L K heap m₁ A S bl sz N id g j A M)
+    (hI : I (.stmt (nau.L512_3 p) kl A stk M, log)) :
+    Reach (openLTS L E) I W Q (.stmt (nau.L512_3 p) kl A stk M, log) := by
+  have hlo : LayOK L A nau.ty3 (.int 4 true 4) := ⟨rfl, by rw [hT]; rfl⟩
+  unfold nau.L512_3 at hI ⊢
+  refine reach_fillLoop hT hIK hN hi hlo rfl hWr (f := id) (g := g) (fun t ht => by simp; omega)
+    (fun a b _ _ h => h) (fun t ht => wrap_cellVal (hcc t ht))
+    (cv_iltn hT hu hsn hnv hbn hi) ?_ hk j M hInv hI
+  intro j hj m₂ M hF hK he hA hA' hL hW hI' hc
+  unfold nau.L512_2 at hI' ⊢
+  have hpc₂ : Spec.PtrAt m₂ bcs 0 (.blk bc 0 .whole) := by
+    unfold Spec.PtrAt ptrCellAt at hpc ⊢; rw [hA bcs hbcs]; exact hpc
+  have hMb : M.blocks bc = m₁.blocks bc :=
+    (blocks_lt hF (show bc < m₂.next by rw [he]; exact hbcl)).trans (hA bc hbc)
+  have hiv : ∀ l₁ l₂ : SrcPos, pureVal ⟨L, A⟩ M (.mk (.conv .lvalue (.mk (.var (.local "i")) nau.ty3 .lvalue l₁)
+      false false []) nau.ty3 .rvalue l₂) = some (j : Int) := fun _ _ => hF.pureVal (look_upd_self hi) rfl rfl hlo
+  have hpcM := pv_staticPtr (t := nau.ty31) (t' := nau.ty31) (l := p 1602) (l' := p 1603) (f₁ := false) (f₂ := false)
+    (rp := []) (cat := .rvalue) hF hu (hsc.of hA' he) hpc₂ rfl (by rw [hT]; rfl) (.inl rfl)
+  have hcM : cellValAt M bc (4 * j) 4 true 4 = some (g j) := by rw [cvB hMb]; exact hcc j hj
+  exact FT.reach_idxStore hIK hF (hF.ptrVal (look_upd_ne (by decide) hlab) rfl rfl ⟨rfl, by rw [hT]; rfl⟩)
+    (he ▸ hbd) hKb hK (by decide) hL hW (by omega) (hiv _ _)
+    (pv_elemG hpcM (hiv _ _) (liveB hMb hLc) (by omega) hcM rfl (by rw [hT]; rfl)
+      (by simp [volFree, namedObj, ptrObj, pendAcc])) rfl
+    (by rw [hT]; rfl) (by simp [volFree, namedObj, ptrObj, pendAcc]) hI' hc
+
+end
+/-- info: 'LvccNautyProofs.C.SearchCalls.reach_fillLoop' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms reach_fillLoop
+/-- info: 'LvccNautyProofs.C.SearchCalls.reach_425' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms reach_425
+/-- info: 'LvccNautyProofs.C.SearchCalls.reach_426' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms reach_426
+/-- info: 'LvccNautyProofs.C.SearchCalls.reach_428' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms reach_428
+/-- info: 'LvccNautyProofs.C.SearchCalls.cv_iltn' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms cv_iltn
+/-- info: 'LvccNautyProofs.C.SearchCalls.reach_468loop' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms reach_468loop
+/-- info: 'LvccNautyProofs.C.SearchCalls.reach_512loop' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms reach_512loop
+end
+
+/-! ### ADDELEMENT / DELELEMENT into static heap sets (430, 656, 680, 831, 837) -/
+
+section
+variable {L : Linked} {m₀ : Mem} {A : Act} {S : List Scope} {M : Mem}
+open LvccNautyProofs.C.FT
+
+
+/-- `x >> 6` of an `int` slot `x`, nonnegative: `x / 64`. -/
+theorem pv_shr6 (hT : L.target = Target.x86_64_linux) {heap : Bool} (hF : FrB heap L m₀ A S M) {x : String}
+    {sx : BlockId} {v : Nat} (hx : look S x = some ⟨x, sx, .int 4 true 4, .int (v : Int)⟩) (_hv : v < 2 ^ 31)
+    {t : QualType} (ht : t = fp0.ty3) {l₁ l₂ l₃ l₄ : SrcPos} :
+    pureVal ⟨L, A⟩ M (.mk (.arith .shr (.signed 32) (.mk (.conv .lvalue (.mk (.var (.local x)) t .lvalue l₁) false false [])
+      t .rvalue l₂) (.mk (.intConst 6) t .rvalue l₃) false) t .rvalue l₄) = some ((v / 64 : Nat) : Int) := by
+  subst ht
+  have h := hF.pureVal hx rfl rfl ⟨rfl, by rw [hT]; rfl⟩ (t := fp0.ty3) (t' := fp0.ty3) (l₁ := l₁) (l₂ := l₂)
+    (f₁ := false) (f₂ := false) (rp := []) (c := .rvalue)
+  rw [pureVal]
+  simp only [intTy, Ast.Expr.ty, QualType.ty, arithIntOf] at h ⊢
+  rw [h]
+  simp (config := { decide := true }) only [↓reduceIte, pureVal]
+  simp [intArith]
+
+/-- `x & 63` of an `int` slot `x`, nonnegative: `x % 64`. -/
+theorem pv_and63 (hT : L.target = Target.x86_64_linux) {heap : Bool} (hF : FrB heap L m₀ A S M) {x : String}
+    {sx : BlockId} {v : Nat} (hx : look S x = some ⟨x, sx, .int 4 true 4, .int (v : Int)⟩) (hv : v < 2 ^ 31)
+    {t : QualType} (ht : t = fp0.ty3) {l₁ l₂ l₃ l₄ : SrcPos} :
+    pureVal ⟨L, A⟩ M (.mk (.arith .bitAnd (.signed 32) (.mk (.conv .lvalue (.mk (.var (.local x)) t .lvalue l₁) false false [])
+      t .rvalue l₂) (.mk (.intConst 63) t .rvalue l₃) false) t .rvalue l₄) = some ((v % 64 : Nat) : Int) := by
+  subst ht
+  have h := hF.pureVal hx rfl rfl ⟨rfl, by rw [hT]; rfl⟩ (t := fp0.ty3) (t' := fp0.ty3) (l₁ := l₁) (l₂ := l₂)
+    (f₁ := false) (f₂ := false) (rp := []) (c := .rvalue)
+  rw [pureVal]
+  simp only [intTy, Ast.Expr.ty, QualType.ty, arithIntOf] at h ⊢
+  rw [h]
+  simp (config := { decide := true }) only [↓reduceIte, pureVal]
+  rw [ia_and32_63 (by omega) (by omega)]; push_cast; rfl
+
+section
+variable {E : EnvSpec} {I W Q : State × List Event → Prop} {K : BlockId → Prop} {log : List Event}
+  {k : Cont} {stk : List Frame}
+
+set_option maxHeartbeats 1000000 in
+/-- **`ADDELEMENT(arr, x)`, `*(arr + (x >> 6)) |= bit[x & 63];`**, `arr` a
+static holding the start of the set's block `bw` (words `cs`), the indices
+reading `v / 64` and `v % 64` (`FmptnBody.addel_step`, `pv_globIdx`): word
+`v / 64` of `bw` becomes `cs[v / 64] ||| VCG.Examples.bitN (v % 64)`. -/
+theorem reach_addelS (hT : L.target = Target.x86_64_linux) (hIK : VCG.IKeep I K) {heap : Bool}
+    (hF : FrB heap L m₀ A S M) (hK : ∀ b, K b → b < m₀.next) (hu : L.units[A.unit]? = some nauty)
+    {arr : String} {bs bw : BlockId} (hs : SOK L A nauty m₀ arr bs) (hp : Spec.PtrAt m₀ bs 0 (.blk bw 0 .whole))
+    {cs : List Nat} {sz : Nat} (hC : VCG.CellsAt m₀ bw 0 8 false (cs.map Int.ofNat)) (hW : Writable m₀ bw sz)
+    (hsz : 8 * cs.length ≤ sz) (hwc : ∀ x ∈ cs, x < 2 ^ 64) (hb : bw < m₀.next) (hnK : ¬ K bw)
+    {bb : BlockId} (hbt : L.resolve A.unit "bit" = some bb)
+    (hbA : IntsAt m₀ bb 0 8 false 64 (fun j => (VCG.Examples.bitN j : Int))) (hbAl : ∀ blk, m₀.blocks bb = some blk → VerifiedCC.Logic.BlkAligned blk 8)
+    (hbb : bb < m₀.next) {ie be : Ast.Expr} {v : Nat} (hie : pureVal ⟨L, A⟩ M ie = some ((v / 64 : Nat) : Int))
+    (hbe : pureVal ⟨L, A⟩ M be = some ((v % 64 : Nat) : Int)) (hj : v / 64 < cs.length)
+    {pt et bt bpt bet rt ct ty : QualType} {l₁ l₂ l₃ l₄ l₅ l₆ l₇ l₈ l₉ loc : SrcPos} {cat : ValueCat}
+    (htp : ptrTy pt = true) (hap : accessOf L.target (L.enums A.unit) pt = some (.ptr, 8))
+    (hity : intTy et = true) (hkind : et.ty = .int .ulong)
+    (hacc : accessOf L.target (L.enums A.unit) et = some (.int 8 false, 8))
+    {g : GlobalVar} (hg : nauty.globals.toList.find? (·.symbol == "bit") = some g) {len : ArrayLen} {q : Quals}
+    {an : Option String} (hgt : g.type = .mk (.array bet len) q an) (hq : q.volatile = false)
+    (hel : bet.quals.volatile = false) (hrt : runtimeArray bt.ty = false)
+    (hd : decayExtent L A M (.mk (.var (.global "bit" none)) bt .lvalue l₅) = (0, 8))
+    (hbi : intTy bet = true) (hba : accessOf L.target (L.enums A.unit) bet = some (.int 8 false, 8))
+    (hct : ct.ty = .int .ulong)
+    (hvol : volFree ⟨L, A⟩ (.mk (.deref (.mk (.ptrAdd (.mk (.conv .lvalue (.mk (.var (.global arr)) pt .lvalue l₁)
+      false false []) pt .rvalue l₂) ie 8 false) pt .rvalue l₃) true) et .lvalue l₄) = true)
+    (hI : I (.stmt (.expr (.mk (.compoundAssign .bitOr (.unsigned 64)
+      (.mk (.deref (.mk (.ptrAdd (.mk (.conv .lvalue (.mk (.var (.global arr)) pt .lvalue l₁) false false []) pt .rvalue
+        l₂) ie 8 false) pt .rvalue l₃) true) et .lvalue l₄)
+      (.mk (.conv .lvalue (.mk (.deref (.mk (.ptrAdd (.mk (.conv .arrayDecay (.mk (.var (.global "bit")) bt .lvalue l₅)
+        false false []) bpt .rvalue l₆) be 8 false) bpt .rvalue l₇) true) bet .lvalue l₈) false false []) rt .rvalue l₉)
+      ct .usualArith .assign false) ty cat loc)) k A stk M, log))
+    (h : ∀ (bs' : List AByte) M', bs'.length = 8 → FrB heap L (VerifiedCC.Logic.setMem m₀ bw (8 * (v / 64)) bs') A S M' →
+      (∀ b, K b → b < m₀.next) →
+      VCG.CellsAt (VerifiedCC.Logic.setMem m₀ bw (8 * (v / 64)) bs') bw 0 8 false
+        ((cs.set (v / 64) (cs.getD (v / 64) 0 ||| VCG.Examples.bitN (v % 64))).map Int.ofNat) →
+      I (.stmt .null k A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
+    Reach (openLTS L E) I W Q (.stmt (.expr (.mk (.compoundAssign .bitOr (.unsigned 64)
+      (.mk (.deref (.mk (.ptrAdd (.mk (.conv .lvalue (.mk (.var (.global arr)) pt .lvalue l₁) false false []) pt .rvalue
+        l₂) ie 8 false) pt .rvalue l₃) true) et .lvalue l₄)
+      (.mk (.conv .lvalue (.mk (.deref (.mk (.ptrAdd (.mk (.conv .arrayDecay (.mk (.var (.global "bit")) bt .lvalue l₅)
+        false false []) bpt .rvalue l₆) be 8 false) bpt .rvalue l₇) true) bet .lvalue l₈) false false []) rt .rvalue l₉)
+      ct .usualArith .assign false) ty cat loc)) k A stk M, log) := by
+  have hbM : M.blocks bb = m₀.blocks bb := blocks_lt hF hbb
+  have hbAM : IntsAt M bb 0 8 false 64 (fun j => (VCG.Examples.bitN j : Int)) := hbA.of_blocks hF.base.chain.next_le hbM
+  have hbAlM : ∀ blk, M.blocks bb = some blk → VerifiedCC.Logic.BlkAligned blk 8 := fun blk h' => hbAl blk (hbM ▸ h')
+  have hpe := pv_staticPtr (t := pt) (t' := pt) (l := l₁) (l' := l₂) (f₁ := false) (f₂ := false) (rp := [])
+    (cat := .rvalue) hF hu hs hp htp hap (.inl rfl)
+  obtain ⟨blk, hblk, hal, hobj, hbsz, -⟩ := (hC.1.of_blocks (blocks_lt hF hb))
+  have hloc : locVal ⟨L, A⟩ M (.mk (.deref (.mk (.ptrAdd (.mk (.conv .lvalue (.mk (.var (.global arr)) pt .lvalue l₁)
+      false false []) pt .rvalue l₂) ie 8 false) pt .rvalue l₃) true) et .lvalue l₄) =
+      some (.blk bw (0 + 8 * (v / 64)) .whole) := by
+    refine locVal_derefV ((ptrVal_ptrAdd (k := ((v / 64 : Nat) : Int)) hpe hie hblk hal hobj (by omega) (by omega)
+      ?_).trans ?_)
+    · simp at hbsz ⊢; push_cast; omega
+    · congr 2; omega
+  refine Fmptn.addel_step hIK hT hF hC hW (by omega) (by decide) hj hwc hb hnK hK hloc hvol hity hkind hacc
+    (pv_globIdx (k := v % 64) (N := 64) (f := fun j => (VCG.Examples.bitN j : Int)) hu hbt hbAM hg hgt hq hel hrt hd
+      hbAlM hbe (Nat.mod_lt _ (by decide)) hbi hba) hct ⟨rfl, rfl⟩ hI ?_
+  intro bs' M' h1 h2 h3 h4 hI'
+  simp only [Nat.zero_add] at h2 h3 h4
+  exact h bs' M' h1 h2 (by simpa using h3) h4 hI'
+end
+
+/-- The extent of `bit`'s decay (`const setword[64]`), any unit. -/
+theorem decay_bit {a : Act} {m : Mem} (hT : L.target = .x86_64_linux) (l : SrcPos) {t : QualType}
+    (ht : t = .mk (.array (.mk (.int .ulong) { const := true } (some "setword")) (.fixed 64)) {} none) :
+    decayExtent L a m (.mk (.var (.global "bit" none)) t .lvalue l) = (0, 8) := by
+  subst ht
+  rw [decayExtent_arrayVar rfl]
+  have e := arrayExtent_int (T := L.target) (P := L.prog a.unit) (k := .ulong) (q := { const := true })
+    (an := some "setword") (n := 64) (sz := 8) (al := 8) (by rw [hT]; rfl) (by rw [hT]; rfl)
+  simp only [QualType.ty, QualType.quals] at e ⊢
+  rw [e]; rfl
+
+section
+variable {E : EnvSpec} {I W Q : State × List Event → Prop} {K : BlockId → Prop} {log : List Event}
+  {k : Cont} {stk : List Frame}
+
+/-- **nauty.c:656, `ADDELEMENT(fixedpts,tv);`** (`reach_addelS`): the static
+`fixedpts` holding the start of `bw` (words `cs`), `tv` an `int` slot `v`
+with word `v / 64` in the set: word `v / 64` becomes `cs[v/64] ||| bitN (v % 64)`. -/
+theorem reach_656 (hT : L.target = Target.x86_64_linux) (hIK : VCG.IKeep I K) {heap : Bool}
+    (hF : FrB heap L m₀ A S M) (hK : ∀ b, K b → b < m₀.next) (hu : L.units[A.unit]? = some nauty)
+    {bs bw : BlockId} (hs : SOK L A nauty m₀ "fixedpts" bs) (hp : Spec.PtrAt m₀ bs 0 (.blk bw 0 .whole))
+    {cs : List Nat} {sz : Nat} (hC : VCG.CellsAt m₀ bw 0 8 false (cs.map Int.ofNat)) (hW : Writable m₀ bw sz)
+    (hsz : 8 * cs.length ≤ sz) (hwc : ∀ x ∈ cs, x < 2 ^ 64) (hb : bw < m₀.next) (hnK : ¬ K bw)
+    {bb : BlockId} (hbt : L.resolve A.unit "bit" = some bb)
+    (hbA : IntsAt m₀ bb 0 8 false 64 (fun j => (VCG.Examples.bitN j : Int)))
+    (hbAl : ∀ blk, m₀.blocks bb = some blk → VerifiedCC.Logic.BlkAligned blk 8) (hbb : bb < m₀.next)
+    {st : BlockId} {v : Nat} (htv : look S "tv" = some ⟨"tv", st, .int 4 true 4, .int (v : Int)⟩) (hv : v < 2 ^ 31)
+    (hj : v / 64 < cs.length) (p : Nat → SrcPos) (hI : I (.stmt (fp0.L656 p) k A stk M, log))
+    (h : ∀ (bs' : List AByte) M', bs'.length = 8 → FrB heap L (VerifiedCC.Logic.setMem m₀ bw (8 * (v / 64)) bs') A S M' →
+      (∀ b, K b → b < m₀.next) →
+      VCG.CellsAt (VerifiedCC.Logic.setMem m₀ bw (8 * (v / 64)) bs') bw 0 8 false
+        ((cs.set (v / 64) (cs.getD (v / 64) 0 ||| VCG.Examples.bitN (v % 64))).map Int.ofNat) →
+      I (.stmt .null k A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
+    Reach (openLTS L E) I W Q (.stmt (fp0.L656 p) k A stk M, log) := by
+  unfold fp0.L656 at hI ⊢
+  exact reach_addelS hT hIK hF hK hu hs hp hC hW hsz hwc hb hnK hbt hbA hbAl hbb (pv_shr6 hT hF htv hv rfl)
+    (pv_and63 hT hF htv hv rfl) hj rfl (by rw [hT]; rfl) rfl rfl (by rw [hT]; rfl) rfl rfl rfl rfl rfl
+    (decay_bit hT _ rfl) rfl (by rw [hT]; rfl) rfl (by simp [volFree, namedObj, ptrObj, pendAcc]) hI h
+/-- **othernode0's nauty.c:831, `ADDELEMENT(fixedpts,tv);`** (`reach_addelS`): the static
+`fixedpts` holding the start of `bw` (words `cs`), `tv` an `int` slot `v`
+with word `v / 64` in the set: word `v / 64` becomes `cs[v/64] ||| bitN (v % 64)`. -/
+theorem reach_831 (hT : L.target = Target.x86_64_linux) (hIK : VCG.IKeep I K) {heap : Bool}
+    (hF : FrB heap L m₀ A S M) (hK : ∀ b, K b → b < m₀.next) (hu : L.units[A.unit]? = some nauty)
+    {bs bw : BlockId} (hs : SOK L A nauty m₀ "fixedpts" bs) (hp : Spec.PtrAt m₀ bs 0 (.blk bw 0 .whole))
+    {cs : List Nat} {sz : Nat} (hC : VCG.CellsAt m₀ bw 0 8 false (cs.map Int.ofNat)) (hW : Writable m₀ bw sz)
+    (hsz : 8 * cs.length ≤ sz) (hwc : ∀ x ∈ cs, x < 2 ^ 64) (hb : bw < m₀.next) (hnK : ¬ K bw)
+    {bb : BlockId} (hbt : L.resolve A.unit "bit" = some bb)
+    (hbA : IntsAt m₀ bb 0 8 false 64 (fun j => (VCG.Examples.bitN j : Int)))
+    (hbAl : ∀ blk, m₀.blocks bb = some blk → VerifiedCC.Logic.BlkAligned blk 8) (hbb : bb < m₀.next)
+    {st : BlockId} {v : Nat} (htv : look S "tv" = some ⟨"tv", st, .int 4 true 4, .int (v : Int)⟩) (hv : v < 2 ^ 31)
+    (hj : v / 64 < cs.length) (p : Nat → SrcPos) (hI : I (.stmt (on0.L831 p) k A stk M, log))
+    (h : ∀ (bs' : List AByte) M', bs'.length = 8 → FrB heap L (VerifiedCC.Logic.setMem m₀ bw (8 * (v / 64)) bs') A S M' →
+      (∀ b, K b → b < m₀.next) →
+      VCG.CellsAt (VerifiedCC.Logic.setMem m₀ bw (8 * (v / 64)) bs') bw 0 8 false
+        ((cs.set (v / 64) (cs.getD (v / 64) 0 ||| VCG.Examples.bitN (v % 64))).map Int.ofNat) →
+      I (.stmt .null k A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
+    Reach (openLTS L E) I W Q (.stmt (on0.L831 p) k A stk M, log) := by
+  unfold on0.L831 at hI ⊢
+  exact reach_addelS hT hIK hF hK hu hs hp hC hW hsz hwc hb hnK hbt hbA hbAl hbb (pv_shr6 hT hF htv hv rfl)
+    (pv_and63 hT hF htv hv rfl) hj rfl (by rw [hT]; rfl) rfl rfl (by rw [hT]; rfl) rfl rfl rfl rfl rfl
+    (decay_bit hT _ rfl) rfl (by rw [hT]; rfl) rfl (by simp [volFree, namedObj, ptrObj, pendAcc]) hI h
+/-- **nauty.c:430, `ADDELEMENT(active,0);`** (`reach_addelS`): the static
+`active` holding the start of `bw` (words `cs`, at least one): word 0
+becomes `cs[0] ||| bitN 0`. -/
+theorem reach_430 (hT : L.target = Target.x86_64_linux) (hIK : VCG.IKeep I K) {heap : Bool}
+    (hF : FrB heap L m₀ A S M) (hK : ∀ b, K b → b < m₀.next) (hu : L.units[A.unit]? = some nauty)
+    {bs bw : BlockId} (hs : SOK L A nauty m₀ "active" bs) (hp : Spec.PtrAt m₀ bs 0 (.blk bw 0 .whole))
+    {cs : List Nat} {sz : Nat} (hC : VCG.CellsAt m₀ bw 0 8 false (cs.map Int.ofNat)) (hW : Writable m₀ bw sz)
+    (hsz : 8 * cs.length ≤ sz) (hwc : ∀ x ∈ cs, x < 2 ^ 64) (hb : bw < m₀.next) (hnK : ¬ K bw)
+    {bb : BlockId} (hbt : L.resolve A.unit "bit" = some bb)
+    (hbA : IntsAt m₀ bb 0 8 false 64 (fun j => (VCG.Examples.bitN j : Int)))
+    (hbAl : ∀ blk, m₀.blocks bb = some blk → VerifiedCC.Logic.BlkAligned blk 8) (hbb : bb < m₀.next)
+    (hj : 0 < cs.length) (p : Nat → SrcPos) (hI : I (.stmt (nau.L430 p) k A stk M, log))
+    (h : ∀ (bs' : List AByte) M', bs'.length = 8 → FrB heap L (VerifiedCC.Logic.setMem m₀ bw (8 * (0 / 64)) bs') A S M' →
+      (∀ b, K b → b < m₀.next) →
+      VCG.CellsAt (VerifiedCC.Logic.setMem m₀ bw (8 * (0 / 64)) bs') bw 0 8 false
+        ((cs.set (0 / 64) (cs.getD (0 / 64) 0 ||| VCG.Examples.bitN (0 % 64))).map Int.ofNat) →
+      I (.stmt .null k A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
+    Reach (openLTS L E) I W Q (.stmt (nau.L430 p) k A stk M, log) := by
+  unfold nau.L430 at hI ⊢
+  exact reach_addelS (v := 0) hT hIK hF hK hu hs hp hC hW hsz hwc hb hnK hbt hbA hbAl hbb
+    (by simp [pureVal, intArith]; exact ⟨⟨rfl, rfl⟩, rfl⟩) (by simp [pureVal, intArith]; exact ⟨⟨rfl, rfl⟩, rfl⟩) hj rfl (by rw [hT]; rfl) rfl rfl (by rw [hT]; rfl)
+    rfl rfl rfl rfl rfl (decay_bit hT _ rfl) rfl (by rw [hT]; rfl) rfl (by simp [volFree, namedObj, ptrObj, pendAcc])
+    hI h
+
+end
+
+section
+variable {E : EnvSpec} {I W Q : State × List Event → Prop} {K : BlockId → Prop} {log : List Event}
+  {k : Cont} {stk : List Frame}
+
+/-- The complement of a 64-bit word, as `~` in `unsigned long` gives it. -/
+def notW (x : Nat) : Nat := (~~~(BitVec.ofInt 64 (x : Int))).toNat
+
+set_option maxHeartbeats 1000000 in
+/-- **`DELELEMENT(arr, x)`, `*(arr + (x >> 6)) &= ~bit[x & 63];`**, `arr` a
+static holding the start of the set's block `bw` (words `cs`), the indices
+reading `v / 64` and `v % 64` (`reach_compoundLStmt` on `CpdL`, `pv_globIdx`):
+word `v / 64` of `bw` becomes `cs[v / 64] &&& notW (bitN (v % 64))`. -/
+theorem reach_delelS (hT : L.target = Target.x86_64_linux) (hIK : VCG.IKeep I K) {heap : Bool}
+    (hF : FrB heap L m₀ A S M) (hK : ∀ b, K b → b < m₀.next) (hu : L.units[A.unit]? = some nauty)
+    {arr : String} {bs bw : BlockId} (hs : SOK L A nauty m₀ arr bs) (hp : Spec.PtrAt m₀ bs 0 (.blk bw 0 .whole))
+    {cs : List Nat} {sz : Nat} (hC : VCG.CellsAt m₀ bw 0 8 false (cs.map Int.ofNat)) (hW : Writable m₀ bw sz)
+    (hsz : 8 * cs.length ≤ sz) (hwc : ∀ x ∈ cs, x < 2 ^ 64) (hb : bw < m₀.next) (hnK : ¬ K bw)
+    {bb : BlockId} (hbt : L.resolve A.unit "bit" = some bb)
+    (hbA : IntsAt m₀ bb 0 8 false 64 (fun j => (VCG.Examples.bitN j : Int)))
+    (hbAl : ∀ blk, m₀.blocks bb = some blk → VerifiedCC.Logic.BlkAligned blk 8)
+    (hbb : bb < m₀.next) {ie be : Ast.Expr} {v : Nat} (hie : pureVal ⟨L, A⟩ M ie = some ((v / 64 : Nat) : Int))
+    (hbe : pureVal ⟨L, A⟩ M be = some ((v % 64 : Nat) : Int)) (hj : v / 64 < cs.length)
+    {pt et bt bpt bet rt nt ct ty : QualType} {l₁ l₂ l₃ l₄ l₅ l₆ l₇ l₈ l₉ l₁₀ loc : SrcPos} {cat : ValueCat}
+    (htp : ptrTy pt = true) (hap : accessOf L.target (L.enums A.unit) pt = some (.ptr, 8))
+    (hity : intTy et = true) (hkind : et.ty = .int .ulong)
+    (hacc : accessOf L.target (L.enums A.unit) et = some (.int 8 false, 8))
+    {g : GlobalVar} (hg : nauty.globals.toList.find? (·.symbol == "bit") = some g) {len : ArrayLen} {q : Quals}
+    {an : Option String} (hgt : g.type = .mk (.array bet len) q an) (hq : q.volatile = false)
+    (hel : bet.quals.volatile = false) (hrt : runtimeArray bt.ty = false)
+    (hd : decayExtent L A M (.mk (.var (.global "bit" none)) bt .lvalue l₅) = (0, 8))
+    (hbi : intTy bet = true) (hba : accessOf L.target (L.enums A.unit) bet = some (.int 8 false, 8))
+    (hrti : intTy rt = true) (hct : ct.ty = .int .ulong)
+    (hvol : volFree ⟨L, A⟩ (.mk (.deref (.mk (.ptrAdd (.mk (.conv .lvalue (.mk (.var (.global arr)) pt .lvalue l₁)
+      false false []) pt .rvalue l₂) ie 8 false) pt .rvalue l₃) true) et .lvalue l₄) = true)
+    (hI : I (.stmt (.expr (.mk (.compoundAssign .bitAnd (.unsigned 64)
+      (.mk (.deref (.mk (.ptrAdd (.mk (.conv .lvalue (.mk (.var (.global arr)) pt .lvalue l₁) false false []) pt .rvalue
+        l₂) ie 8 false) pt .rvalue l₃) true) et .lvalue l₄)
+      (.mk (.unary .bitNot (.unsigned 64) (.mk (.conv .lvalue (.mk (.deref (.mk (.ptrAdd (.mk (.conv .arrayDecay
+        (.mk (.var (.global "bit")) bt .lvalue l₅) false false []) bpt .rvalue l₆) be 8 false) bpt .rvalue l₇) true) bet
+        .lvalue l₈) false false []) rt .rvalue l₉)) nt .rvalue l₁₀)
+      ct .usualArith .assign false) ty cat loc)) k A stk M, log))
+    (h : ∀ (bs' : List AByte) M', bs'.length = 8 → FrB heap L (VerifiedCC.Logic.setMem m₀ bw (8 * (v / 64)) bs') A S M' →
+      (∀ b, K b → b < m₀.next) →
+      VCG.CellsAt (VerifiedCC.Logic.setMem m₀ bw (8 * (v / 64)) bs') bw 0 8 false
+        ((cs.set (v / 64) (cs.getD (v / 64) 0 &&& notW (VCG.Examples.bitN (v % 64)))).map Int.ofNat) →
+      I (.stmt .null k A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
+    Reach (openLTS L E) I W Q (.stmt (.expr (.mk (.compoundAssign .bitAnd (.unsigned 64)
+      (.mk (.deref (.mk (.ptrAdd (.mk (.conv .lvalue (.mk (.var (.global arr)) pt .lvalue l₁) false false []) pt .rvalue
+        l₂) ie 8 false) pt .rvalue l₃) true) et .lvalue l₄)
+      (.mk (.unary .bitNot (.unsigned 64) (.mk (.conv .lvalue (.mk (.deref (.mk (.ptrAdd (.mk (.conv .arrayDecay
+        (.mk (.var (.global "bit")) bt .lvalue l₅) false false []) bpt .rvalue l₆) be 8 false) bpt .rvalue l₇) true) bet
+        .lvalue l₈) false false []) rt .rvalue l₉)) nt .rvalue l₁₀)
+      ct .usualArith .assign false) ty cat loc)) k A stk M, log) := by
+  have hbM : M.blocks bb = m₀.blocks bb := blocks_lt hF hbb
+  have hbAM : IntsAt M bb 0 8 false 64 (fun j => (VCG.Examples.bitN j : Int)) := hbA.of_blocks hF.base.chain.next_le hbM
+  have hbAlM : ∀ blk, M.blocks bb = some blk → VerifiedCC.Logic.BlkAligned blk 8 := fun blk h' => hbAl blk (hbM ▸ h')
+  have hpe := pv_staticPtr (t := pt) (t' := pt) (l := l₁) (l' := l₂) (f₁ := false) (f₂ := false) (rp := [])
+    (cat := .rvalue) hF hu hs hp htp hap (.inl rfl)
+  have he := blocks_lt hF hb
+  obtain ⟨blk, hblk, hal, hobj, hbsz, -⟩ := (hC.1.of_blocks he)
+  have hloc : locVal ⟨L, A⟩ M (.mk (.deref (.mk (.ptrAdd (.mk (.conv .lvalue (.mk (.var (.global arr)) pt .lvalue l₁)
+      false false []) pt .rvalue l₂) ie 8 false) pt .rvalue l₃) true) et .lvalue l₄) =
+      some (.blk bw (0 + 8 * (v / 64)) .whole) := by
+    refine locVal_derefV ((ptrVal_ptrAdd (k := ((v / 64 : Nat) : Int)) hpe hie hblk hal hobj (by omega) (by omega)
+      ?_).trans ?_)
+    · simp at hbsz ⊢; push_cast; omega
+    · congr 2; omega
+  have hr := pv_globIdx (k := v % 64) (N := 64) (f := fun j => (VCG.Examples.bitN j : Int)) (X := ⟨L, A⟩) (m := M)
+    (sb := true) (f₃ := false) (f₄ := false) (rp := []) (ty := rt) (cat := .rvalue) (l₄ := l₉) (pt := bpt) (pt' := bpt)
+    (l₁ := l₆) (l₂ := l₇) (l₃ := l₈) (f₁ := false) (f₂ := false) (rp₂ := [])
+    hu hbt hbAM hg hgt hq hel hrt hd hbAlM hbe (Nat.mod_lt _ (by decide)) hbi hba
+  have hnot : pureVal ⟨L, A⟩ M (.mk (.unary .bitNot (.unsigned 64) (.mk (.conv .lvalue (.mk (.deref (.mk (.ptrAdd
+      (.mk (.conv .arrayDecay (.mk (.var (.global "bit")) bt .lvalue l₅) false false []) bpt .rvalue l₆) be 8 false)
+      bpt .rvalue l₇) true) bet .lvalue l₈) false false []) rt .rvalue l₉)) nt .rvalue l₁₀) =
+      some ((notW (VCG.Examples.bitN (v % 64)) : Nat) : Int) := by
+    rw [pureVal]; simp only [Ast.Expr.ty, hrti, ↓reduceIte, hr]; rfl
+  have hC3 := hC.of_blocks he
+  have hW3 : Writable M bw sz := fun blk' hb' => hW blk' (he ▸ hb')
+  have hcj : cs.getD (v / 64) 0 < 2 ^ 64 := VCG.Examples.getD_lt hwc (by decide) _
+  have hjm : v / 64 < (cs.map Int.ofNat).length := by simpa using hj
+  have hnl : notW (VCG.Examples.bitN (v % 64)) < 2 ^ 64 := BitVec.isLt _
+  have hand : cs.getD (v / 64) 0 &&& notW (VCG.Examples.bitN (v % 64)) < 2 ^ 64 := Nat.lt_of_le_of_lt Nat.and_le_left hcj
+  refine reach_compoundLStmt (b := bw) (off := 0 + 8 * (v / 64)) (n := 8) (s := false) (al := 8)
+    (x := ((cs.getD (v / 64) 0 : Nat) : Int)) (kl := .ulong) hIK
+    ⟨hloc, hvol, hity, hkind, hacc,
+      by simpa using hC3.slotAt hW3 (by simp; omega) (by decide) (by decide) (i := v / 64) hjm,
+      by
+        rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hj]
+        have hcv := hC3.2 (v / 64) hjm; rw [List.getElem_map] at hcv; simpa using hcv,
+      hnot, ⟨rfl, rfl⟩, .ulong, false, 64, hct, rfl,
+      by rw [VCG.Examples.convU64_nat hT hcj]; exact ia_and64 hcj hnl⟩
+    hnK hI ?_
+  intro hI₄
+  rw [VCG.Examples.convU64_nat hT hand] at hI₄ ⊢
+  have h1 := hC.set (i := v / 64) hjm (((cs.getD (v / 64) 0 &&& notW (VCG.Examples.bitN (v % 64)) : Nat) : Int))
+  rw [VCG.Examples.wrapU8_nat hand] at h1
+  simp only [Nat.zero_add] at hI₄ h1 ⊢
+  refine h _ _ (cpdLBytes_length _ _) (hF.setMemS_lt hb StoreOK.ints _) (by simpa using hK) ?_ hI₄
+  simpa [cpdLBytes, List.map_set] using h1
+
+/-- **nauty.c:680, `DELELEMENT(fixedpts,tv);`** (`reach_delelS`). -/
+theorem reach_680 (hT : L.target = Target.x86_64_linux) (hIK : VCG.IKeep I K) {heap : Bool}
+    (hF : FrB heap L m₀ A S M) (hK : ∀ b, K b → b < m₀.next) (hu : L.units[A.unit]? = some nauty)
+    {bs bw : BlockId} (hs : SOK L A nauty m₀ "fixedpts" bs) (hp : Spec.PtrAt m₀ bs 0 (.blk bw 0 .whole))
+    {cs : List Nat} {sz : Nat} (hC : VCG.CellsAt m₀ bw 0 8 false (cs.map Int.ofNat)) (hW : Writable m₀ bw sz)
+    (hsz : 8 * cs.length ≤ sz) (hwc : ∀ x ∈ cs, x < 2 ^ 64) (hb : bw < m₀.next) (hnK : ¬ K bw)
+    {bb : BlockId} (hbt : L.resolve A.unit "bit" = some bb)
+    (hbA : IntsAt m₀ bb 0 8 false 64 (fun j => (VCG.Examples.bitN j : Int)))
+    (hbAl : ∀ blk, m₀.blocks bb = some blk → VerifiedCC.Logic.BlkAligned blk 8) (hbb : bb < m₀.next)
+    {st : BlockId} {v : Nat} (htv : look S "tv" = some ⟨"tv", st, .int 4 true 4, .int (v : Int)⟩) (hv : v < 2 ^ 31)
+    (hj : v / 64 < cs.length) (p : Nat → SrcPos) (hI : I (.stmt (fp0.L680 p) k A stk M, log))
+    (h : ∀ (bs' : List AByte) M', bs'.length = 8 → FrB heap L (VerifiedCC.Logic.setMem m₀ bw (8 * (v / 64)) bs') A S M' →
+      (∀ b, K b → b < m₀.next) →
+      VCG.CellsAt (VerifiedCC.Logic.setMem m₀ bw (8 * (v / 64)) bs') bw 0 8 false
+        ((cs.set (v / 64) (cs.getD (v / 64) 0 &&& notW (VCG.Examples.bitN (v % 64)))).map Int.ofNat) →
+      I (.stmt .null k A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
+    Reach (openLTS L E) I W Q (.stmt (fp0.L680 p) k A stk M, log) := by
+  unfold fp0.L680 at hI ⊢
+  exact reach_delelS hT hIK hF hK hu hs hp hC hW hsz hwc hb hnK hbt hbA hbAl hbb (pv_shr6 hT hF htv hv rfl)
+    (pv_and63 hT hF htv hv rfl) hj rfl (by rw [hT]; rfl) rfl rfl (by rw [hT]; rfl) rfl rfl rfl rfl rfl
+    (decay_bit hT _ rfl) rfl (by rw [hT]; rfl) rfl rfl (by simp [volFree, namedObj, ptrObj, pendAcc]) hI h
+
+/-- **othernode0's nauty.c:837, `DELELEMENT(fixedpts,tv);`** (`reach_delelS`). -/
+theorem reach_837 (hT : L.target = Target.x86_64_linux) (hIK : VCG.IKeep I K) {heap : Bool}
+    (hF : FrB heap L m₀ A S M) (hK : ∀ b, K b → b < m₀.next) (hu : L.units[A.unit]? = some nauty)
+    {bs bw : BlockId} (hs : SOK L A nauty m₀ "fixedpts" bs) (hp : Spec.PtrAt m₀ bs 0 (.blk bw 0 .whole))
+    {cs : List Nat} {sz : Nat} (hC : VCG.CellsAt m₀ bw 0 8 false (cs.map Int.ofNat)) (hW : Writable m₀ bw sz)
+    (hsz : 8 * cs.length ≤ sz) (hwc : ∀ x ∈ cs, x < 2 ^ 64) (hb : bw < m₀.next) (hnK : ¬ K bw)
+    {bb : BlockId} (hbt : L.resolve A.unit "bit" = some bb)
+    (hbA : IntsAt m₀ bb 0 8 false 64 (fun j => (VCG.Examples.bitN j : Int)))
+    (hbAl : ∀ blk, m₀.blocks bb = some blk → VerifiedCC.Logic.BlkAligned blk 8) (hbb : bb < m₀.next)
+    {st : BlockId} {v : Nat} (htv : look S "tv" = some ⟨"tv", st, .int 4 true 4, .int (v : Int)⟩) (hv : v < 2 ^ 31)
+    (hj : v / 64 < cs.length) (p : Nat → SrcPos) (hI : I (.stmt (on0.L837 p) k A stk M, log))
+    (h : ∀ (bs' : List AByte) M', bs'.length = 8 → FrB heap L (VerifiedCC.Logic.setMem m₀ bw (8 * (v / 64)) bs') A S M' →
+      (∀ b, K b → b < m₀.next) →
+      VCG.CellsAt (VerifiedCC.Logic.setMem m₀ bw (8 * (v / 64)) bs') bw 0 8 false
+        ((cs.set (v / 64) (cs.getD (v / 64) 0 &&& notW (VCG.Examples.bitN (v % 64)))).map Int.ofNat) →
+      I (.stmt .null k A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
+    Reach (openLTS L E) I W Q (.stmt (on0.L837 p) k A stk M, log) := by
+  unfold on0.L837 at hI ⊢
+  exact reach_delelS hT hIK hF hK hu hs hp hC hW hsz hwc hb hnK hbt hbA hbAl hbb (pv_shr6 hT hF htv hv rfl)
+    (pv_and63 hT hF htv hv rfl) hj rfl (by rw [hT]; rfl) rfl rfl (by rw [hT]; rfl) rfl rfl rfl rfl rfl
+    (decay_bit hT _ rfl) rfl (by rw [hT]; rfl) rfl rfl (by simp [volFree, namedObj, ptrObj, pendAcc]) hI h
+
+end
+/-- info: 'LvccNautyProofs.C.SearchCalls.pv_shr6' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms pv_shr6
+/-- info: 'LvccNautyProofs.C.SearchCalls.pv_and63' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms pv_and63
+/-- info: 'LvccNautyProofs.C.SearchCalls.reach_addelS' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms reach_addelS
+/-- info: 'LvccNautyProofs.C.SearchCalls.decay_bit' depends on axioms: [propext, Classical.choice] -/
+#guard_msgs in #print axioms decay_bit
+/-- info: 'LvccNautyProofs.C.SearchCalls.reach_656' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms reach_656
+/-- info: 'LvccNautyProofs.C.SearchCalls.reach_831' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms reach_831
+/-- info: 'LvccNautyProofs.C.SearchCalls.reach_430' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms reach_430
+/-- info: 'LvccNautyProofs.C.SearchCalls.reach_delelS' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms reach_delelS
+/-- info: 'LvccNautyProofs.C.SearchCalls.reach_680' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms reach_680
+/-- info: 'LvccNautyProofs.C.SearchCalls.reach_837' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms reach_837
 end
 
 end LvccNautyProofs.C.SearchCalls
