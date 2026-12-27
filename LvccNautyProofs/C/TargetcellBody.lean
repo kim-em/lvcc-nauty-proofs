@@ -267,7 +267,7 @@ macro "tc_best" : tactic => `(tactic| (
         by unfold nMax; exact hn, rowsAt_of_blocks (hbl _ hbg) hRows, natsAt_of_blocks (hbl _ hblb) hLab,
         ⟨cp, cellsAt_of_blocks (hbl _ hbpt) hpC, hpa⟩, hlev, hinf, hPerm, hPC, hOut⟩,
         dynsAt_of_blocks hch hdb hDA, hDR, writes_of_blocks hdb hWr,
-        fun b hb => Nat.lt_of_lt_of_le (hDynLt b hb) hnx⟩
+        fun b hb => Nat.lt_of_lt_of_le (hDynLt b hb) hnx, fun b hb => Nat.lt_of_lt_of_le (hSLt b hb) hnx⟩
     case cnext =>
       intro z log' Mc cs hpo hC hF' hI'
       obtain ⟨⟨evs, hlog, hq⟩, d', hD', hN', hW', hFr', hr, -⟩ := hpo
@@ -328,7 +328,7 @@ theorem targetcellASpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : 
       (fun d' _ m r M => r = iv (targetcell ctx lab ptn level 100 hint) ∧ ChangesOnly m M (dynBlocks S n d ++ [])) := by
   obtain ⟨Kp, hIK, hKc, -⟩ := hI
   rintro log Q m stk args hstk hIe hok ⟨hAT, ⟨rfl, hfnB, -, -, hn, hRows, hLab, ⟨cp, hpC, hpa⟩, hlev, hinf, hh1, hh2, hPerm, hPC, hex, hOut⟩,
-    hDA, hDR, hWr, hDynLt⟩ hk
+    hDA, hDR, hWr, hDynLt, hSLt⟩ hk
   have hfr : Mem.Fresh m := hok.fresh
   unfold nMax at hn
   unfold VerifiedCC.Logic.VCG.entryState at hIe ⊢

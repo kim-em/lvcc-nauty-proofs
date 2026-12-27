@@ -265,7 +265,9 @@ precondition adds the scratch arrays' state `d`, its blocks writable
 (v14, `Writes`: a `DYNALLOC1` stores to the static pointer and size, and
 the call to the array). v17 item 7: and its blocks below `next`, so the
 callee's `Pre` carries to the call memory (`pushArgs`: no parameter block is
-one of them). Its postcondition gives the next state `d'`, its
+one of them). v18: and every static's block below `next`, so a block the
+callee allocates (at or above `next`) is no static (`DynsAt`'s `DynBlkApart`).
+Its postcondition gives the next state `d'`, its
 blocks writable too, which `Post` sees; v17 item 8: each newly allocated
 array's block is at or above the call memory's `next` (`FreshDyns`). The trace grows only by `Quiet` events:
 the `malloc` and `free` calls and the volatile reads of `nauty_kill_request`.
@@ -273,7 +275,7 @@ the `malloc` and `free` calls and the volatile reads of `nauty_kill_request`.
 def ASpecD (u : Nat) (fd₀ : FunctionDecl) (fb₀ : FunctionBody) (n : Nat) (d : Dyns)
     (Pre : List Val → Mem → Prop) (Post : Dyns → List Val → Mem → Val → Mem → Prop) : Prop :=
   OpenSpec L E I W u fd₀ fb₀ (fun _ args m => AllTables S m ∧ Pre args m ∧ DynsAt S m n d ∧ DynsReady n d ∧
-      Writes S m (dynBlocks S n d) ∧ (∀ b ∈ dynBlocks S n d, b < m.next))
+      Writes S m (dynBlocks S n d) ∧ (∀ b ∈ dynBlocks S n d, b < m.next) ∧ (∀ b ∈ staticBlocks S, b < m.next))
     (fun log args m r log' M => (∃ evs, log' = log ++ evs ∧ Quiet evs) ∧
       ∃ d', DynsAt S M n d' ∧ DynsNext n d d' ∧ Writes S M (dynBlocks S n d') ∧ FreshDyns n d d' m.next ∧
         Post d' args m r M)
