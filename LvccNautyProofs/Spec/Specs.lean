@@ -496,7 +496,7 @@ def UpdatecanSpec (n : Nat) (ctx : Ctx n) (canong : Array (VSet n)) (lab : Array
   ASpec S E I W uNaugraph (fd uNaugraph "updatecan") (fb uNaugraph "updatecan") n d
     (fun args m => AllTables S m ∧ ArgsAre m args [pb bg, pb bc, pb bl, iv samerows, iv (mw n), iv n] ∧ 1 ≤ n ∧ n ≤ nMax ∧
       RowsAt m n bg 0 ctx.g ∧
-      RowsAt m n bc 0 canong ∧ NatsAt m bl 0 lab ∧ IsPerm n lab ∧ samerows ≤ n ∧ Writes S m [bc] ∧
+      RowsAt m n bc 0 canong ∧ NatsAt m bl 0 lab ∧ IsPerm n lab ∧ samerows ≤ n ∧ Writes S m [bc] ∧ bc ≠ bg ∧ bc ≠ bl ∧
       ∀ b ∈ [bg, bc, bl], b ∉ dynBlocks S n d)
     (fun _ m _ M => RowsAt M n bc 0 (updatecan ctx canong lab samerows) ∧ ChangesOnly m M (dynBlocks S n d ++ [bc]))
 
