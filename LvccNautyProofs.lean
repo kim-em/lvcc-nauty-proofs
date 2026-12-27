@@ -115,6 +115,7 @@ import LvccNautyProofs.Top.StartFrame
 import LvccNautyProofs.Top.ExtCallFrame
 import LvccNautyProofs.Top.StartClosed
 import LvccNautyProofs.Top.MainPrefix
+import LvccNautyProofs.Top.MainTail
 import LvccNautyProofs.Top.MainInternal
 import LvccNautyProofs.Top.NonVacuous
 import LvccNautyProofs.Top.NonVacuousSearch
