@@ -9,7 +9,7 @@ relaxedAutoImplicit = false
 [[require]]
 name = "verified-c-compiler"
 git = "https://github.com/kim-em/lean-verified-c-compiler"
-rev = "54e8fd37dc63b028a400c3a83a8f1b3b566519a8"
+rev = "3b5daedcbfbdf54151e85066e50058e217ceaae9"
 
 [[require]]
 name = "hex-graph-iso"
