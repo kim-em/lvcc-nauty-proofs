@@ -10,6 +10,7 @@ import VerifiedCCSpec.C.Libc.Library
 import LvccNautyProofs.Top.StaticApart
 import LvccNautyProofs.Top.NonVacuousFns
 import LvccNautyProofs.C.DenseFrame
+import TrackerTheorems.VCG.CallFrame
 
 /-!
 # densenauty's body (WP5, untrusted; scratch pin 0f1fbdea)
@@ -46,14 +47,12 @@ premises, stated against `FrB true`:
   returns `NULL`) is the rule's to discharge (`W`'s stop at the exit).
   Its continuation also gets the frame's entry memory's step,
   `∃ cs, CallFrame m₀ m₁ (dnworkBlocks NL none) cs`. This is pending a9fd.
-* `CallFrameRule`: the frame after a call whose callee keeps `KeepsOn`
-  (`NautyCallSpec`'s `frame`). This is a verbatim copy of a538's
-  `FrB.overwrite_keepOn` (lvcc 2c67c76f, TrackerTheorems/VCG/CallFrame.lean:301,
-  pending: not on the pin).
 
-Both rules quantify over `Spec.CallFrame` where lvcc has `KeepsOn`. The two
-are equal field for field. At the real pin, a bridge lemma between lvcc's
-`KeepsOn` and `Spec.CallFrame` will be needed.
+`CallFrameRule`, the frame after a call whose callee keeps `KeepsOn`
+(`NautyCallSpec`'s `frame`), is lvcc's `FrB.overwrite_keepOn`
+(TrackerTheorems/VCG/CallFrame.lean) with `Spec.CallFrame` for `KeepsOn`;
+the two are equal field for field (`callFrame_of_keepsOn`,
+`keepsOn_of_callFrame`), and `callFrameRule` proves it.
 
 v16's `ChangesOnly` (a full `CallFrame`) is carried along the frame's entry
 memories (`DenseFrame`):
@@ -86,7 +85,7 @@ cells unshared and writable, in a frame whose `m` slot holds
 * the trace grown by `Quiet` events.
 
 The constant blocks `K` are live and nonempty at the call memory (R2,
-WP3's `Dynalloc1At`; PR B's `grow_reach` asks it, and `FrB` does not give it).
+WP3's `Dynalloc1At`; lvcc's `grow_reach` (VCG/Examples/Dynalloc.lean) asks it, and `FrB` does not give it).
 
 The case where `malloc` fails (`alloc_error`) is the rule's to discharge,
 not the continuation's. -/
@@ -111,10 +110,9 @@ def Dynalloc1Rule : Prop :=
       I (.stmt .null kk A stk M', log') → Reach (openLTS L E) I W Q (.stmt .null kk A stk M', log')) →
     Reach (openLTS L E) I W Q (.stmt (dnB.L673_8 p) kk A stk M, log)
 
-/-- **The frame after a call that keeps `KeepsOn`**: a verbatim copy of
-a538's `FrB.overwrite_keepOn` (lvcc 2c67c76f, branch a538-callframe,
-TrackerTheorems/VCG/CallFrame.lean:301; pending, not on the pin), with
-`KeepsOn` as `Spec.CallFrame`. The frame's memory moves to the callee's
+/-- **The frame after a call that keeps `KeepsOn`**: lvcc's
+`FrB.overwrite_keepOn` (TrackerTheorems/VCG/CallFrame.lean), with
+`KeepsOn` as `Spec.CallFrame` (`callFrameRule`). The frame's memory moves to the callee's
 return memory `M'`. Its entry memory moves by the same `KeepsOn`. No slot of
 the frame is among the written blocks. -/
 def CallFrameRule : Prop :=
@@ -123,6 +121,24 @@ def CallFrameRule : Prop :=
     LvccNautyProofs.Spec.CallFrame M M' bs cs → (∀ s ∈ flat S, s.b ∉ bs) → MemOK M' → Mem.Fresh m₀ →
     ∃ m₁ : Mem, m₁.next = m₀.next ∧ (∀ b, b ∉ bs → m₁.blocks b = m₀.blocks b) ∧
       LvccNautyProofs.Spec.CallFrame m₀ m₁ bs cs ∧ FrB true L m₁ A S M'
+
+/-- `Spec.CallFrame` is lvcc's `KeepsOn`, field for field. -/
+theorem callFrame_of_keepsOn {m M : Mem} {bs : List BlockId} {cs : List PlaceCon} (h : KeepsOn m M bs cs) :
+    LvccNautyProofs.Spec.CallFrame m M bs cs :=
+  ⟨h.next_le, h.old, h.shape, h.dead, h.priv, h.fresh, h.clock_le, h.ambNext_le, h.choice, h.rep,
+    h.choiceKept, h.cons, h.rest⟩
+
+/-- lvcc's `KeepsOn` is `Spec.CallFrame`, field for field. -/
+theorem keepsOn_of_callFrame {m M : Mem} {bs : List BlockId} {cs : List PlaceCon}
+    (h : LvccNautyProofs.Spec.CallFrame m M bs cs) : KeepsOn m M bs cs :=
+  ⟨h.next_le, h.old, h.shape, h.dead, h.priv, h.fresh, h.clock_le, h.ambNext_le, h.choice, h.rep,
+    h.choiceKept, h.cons, h.rest⟩
+
+/-- **`CallFrameRule` holds**: lvcc's `FrB.overwrite_keepOn` through the bridge. -/
+theorem callFrameRule : CallFrameRule (L := L) := by
+  intro m₀ A S M hF M' bs cs hC hd hok hf
+  obtain ⟨m₁, h1, h2, h3, h4⟩ := hF.overwrite_keepOn (keepsOn_of_callFrame hC) hd hok hf
+  exact ⟨m₁, h1, h2, callFrame_of_keepsOn h3, h4⟩
 
 variable {NL E I W K}
 
@@ -271,7 +287,7 @@ theorem allTables_of_blocks {m m' : Mem} (hok : MemOK m)
     rw [hs _ (lt_of_blocks hok h1) fun h' => hnk (List.mem_append_left _ (List.mem_append_left _ h'))]
     exact h1, h2, h3⟩
 
-theorem passable_of_ptrTo {m : Mem} {q : Ptr} {b : BlockId} {off : Nat} (h : PtrTo m q b off)
+theorem passable_of_ptrTo {m : Mem} {q : Ptr} {b : BlockId} {off : Nat} (h : Spec.PtrTo m q b off)
     (ha : m.isAlive b) : Passable m (.ptr q) := by
   obtain ⟨blk, hb, hal⟩ := ha
   rcases h with h | ⟨-, b₁, i, -, rfl, hc⟩
@@ -319,7 +335,7 @@ theorem callPre {n : Nat} {G : TrackerTheorems.Graphs.Graph n} {bg bl bpt bo bop
     (hagree : ∀ x, x < m₀.next → x ≠ dnwB NL → x ≠ dnwSzB NL → M₂.blocks x = m₀.blocks x)
     (hnext : m₀.next ≤ M₂.next) {bw : BlockId} {q : Ptr} (hbw : m₀.next ≤ bw)
     (hDA : DynAt M₂ (dnwB NL) (dnwSzB NL) 8 (some (bw, 1000 * TrackerTheorems.Graphs.words n)))
-    (hq : PtrTo M₂ q bw 0) (hWB : WritableAt M₂ bw)
+    (hq : Spec.PtrTo M₂ q bw 0) (hWB : WritableAt M₂ bw)
     (hdw : ∀ b ∈ [dnwB NL, dnwSzB NL], WritableAt M₂ b ∧ ∀ blk, M₂.blocks b = some blk → blk.shared = false) :
     AllTables NL M₂ ∧ NautyPre NL n G bg bl bpt bo bopt bst bh bw
       [pb bg, pb bl, pb bpt, .ptr (.addr 0), pb bo, pb bopt, pb bst, .ptr q, iv (1000 * mw n), iv (mw n), iv n, pb bh]
@@ -342,7 +358,7 @@ theorem callPre {n : Nat} {G : TrackerTheorems.Graphs.Graph n} {bg bl bpt bo bop
     (fun e => hns (e ▸ dnwSz_static))) hnext hD.tables, ?_, ?_, ?_, ?_,
     fun x hx => Nat.lt_of_lt_of_le (hD.keptLt x (List.mem_append_left _ (List.mem_append_left _ (dyn_static n x hx))))
       hnext, fun x hx => Nat.lt_of_lt_of_le (hD.keptLt x (List.mem_append_left _ (List.mem_append_left _ hx))) hnext⟩
-  · have hpt : ∀ x : BlockId, PtrTo M₂ (.blk x 0 .whole) x 0 := fun x => .inl rfl
+  · have hpt : ∀ x : BlockId, Spec.PtrTo M₂ (.blk x 0 .whole) x 0 := fun x => .inl rfl
     refine ⟨⟨⟨_, rfl, hpt _⟩, ⟨_, rfl, hpt _⟩, ⟨_, rfl, hpt _⟩, rfl, ⟨_, rfl, hpt _⟩, ⟨_, rfl, hpt _⟩,
       ⟨_, rfl, hpt _⟩, ⟨q, rfl, hq⟩, rfl, rfl, rfl, ⟨_, rfl, hpt _⟩, trivial⟩, rfl, rfl, hD.n1, hD.nMax,
       fun i => cellsAt_of_blocks (harg bg (by simp)) (hD.rows i), ⟨m₀, hD.statics, fun x hx h1 h2 => ?_⟩,
@@ -428,7 +444,7 @@ theorem const_live {n : Nat} {G : TrackerTheorems.Graphs.Graph n} {bg bl bpt bo 
 theorem reach_tail {n : Nat} {bg bl bpt bo bopt bst bh : BlockId}
     (hIK : VCG.IKeep I K) (hDyn : Dynalloc1Rule NL E I W K) {G : TrackerTheorems.Graphs.Graph n}
     (hNS : ∀ bw, NautyCallSpec NL E I W n G bg bl bpt bo bopt bst bh bw)
-    (hnr : ¬ L.NoreturnFn (fd uNauty "nauty")) (hCF : CallFrameRule (L := L))
+    (hnr : ¬ L.NoreturnFn (fd uNauty "nauty"))
     {Q : State × List Event → Prop} {log : List Event} {stk : List Frame} (hstk : Internal stk)
     {m₀ m₁ M : Mem} {b c : BlockId} {kk : Cont} (p : Nat → SrcPos)
     (hD : DPre NL n G bg bl bpt bo bopt bst bh m₀) (hfn : FnBlock m₀ (NL.blk uNauty "nauty") uNauty "nauty")
@@ -650,7 +666,7 @@ theorem reach_tail {n : Nat} {bg bl bpt bo bopt bst bh : BlockId}
       rcases hx with rfl | rfl
       · exact dnw_static
       · exact dnwSz_static
-    obtain ⟨m₃, hn₃, hb₃, hcf₃, hF₃⟩ := hCF hF₂ hKO hslot hok₃ (hCO₂.choose_spec.fresh)
+    obtain ⟨m₃, hn₃, hb₃, hcf₃, hF₃⟩ := callFrameRule hF₂ hKO hslot hok₃ (hCO₂.choose_spec.fresh)
     have hCO₃ := LvccNautyProofs.C.DenseFrame.cf_trans hCO₂ hcf₃ fun x hx hlt => by
       have hlt' : x < m₀.next := by rw [hn₂, hn] at hlt; exact hlt
       unfold callBlocks at hx
@@ -806,10 +822,10 @@ set_option maxHeartbeats 4000000 in
 (literal pointer slots, `m` and `n` literal `int`s): every run under an
 invariant kept by `IKeep` returns, the trace quiet, `lab` holding the
 canonical labelling and `h` the canonical graph of `run`, `stats->errstatus`
-0, and the memory changed only in the call's write set. The two rules the pin
-lacks (`Dynalloc1Rule`, `CallFrameRule`) and `nauty()`'s statement
-(`NautyCallSpec`) are premises. -/
-theorem denseBody (hIK : VCG.IKeep I K) (hDyn : Dynalloc1Rule NL E I W K) (hCF : CallFrameRule (L := L))
+0, and the memory changed only in the call's write set. The rule the pin
+lacks (`Dynalloc1Rule`) and `nauty()`'s statement (`NautyCallSpec`) are
+premises. -/
+theorem denseBody (hIK : VCG.IKeep I K) (hDyn : Dynalloc1Rule NL E I W K)
     {n : Nat} {G : TrackerTheorems.Graphs.Graph n} {bg bl bpt bo bopt bst bh : BlockId}
     (hNS : ∀ bw, NautyCallSpec NL E I W n G bg bl bpt bo bopt bst bh bw)
     (hnr : ¬ L.NoreturnFn (fd uNauty "nauty")) (hKc : ∀ b, K b → b ∈ constBlocks NL)
@@ -865,7 +881,7 @@ theorem denseBody (hIK : VCG.IKeep I K) (hDyn : Dynalloc1Rule NL E I W K) (hCF :
   refine reach_head (heap := true) hT hIK p hK hF hu hopt.1 hLo hdp hrdg ⟨dblk, hdb, hdr.2.1⟩
     (lt_of_blocks hD.ok hdb) hD.opts.2.2.1 hD.n1 hD.nMax (graph_ints hD.ok hD.n1 hD.rows) (graph_noLoop G) hres
     hBit hBal (by assumption) fun m₁ M₁ hK₁ hn₁ hb₁ hmv₁ hF₁ hI₁ => ?_
-  refine reach_tail hIK hDyn hNS hnr hCF hstk p hD hfn (fun h => (hD.writes bopt (by simp)).2 (hKc _ h))
+  refine reach_tail hIK hDyn hNS hnr hstk p hD hfn (fun h => (hD.writes bopt (by simp)).2 (hKc _ h))
     (fun x blk hx => const_live hD x (hKc x hx) blk) hK₁ hn₁ hb₁ (r := m) (hmv₁ m _ (LvccNautyProofs.Spec.ChangesOnly.refl hD.ok.fresh _)) hF₁ hI₁
     fun m₄ M₄ log₄ hF₄ hK₄ hn₄ hb₄ hco₄ hlog hpos hlab hcg herr hI₄ => ?_
   refine reach_nullSeqEnd hIK hI₄ fun hI₅ => ?_
