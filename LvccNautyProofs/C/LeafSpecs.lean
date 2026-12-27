@@ -30,6 +30,9 @@ step, through `reach_ofView`.
 * `fmptnOSpec_blk`: `FmptnSpec` with `8 ∣ ofix ∧ 8 ∣ omcr` (the v17 conjunct
   proposed), under the body's named premise `IteIdxRule`.
 
+The `void` leaves' Posts (shortprune, longprune, breakout, fmptn) add that the
+function returns no value (`r = .void`), which a caller's `reach_vcg_callGStmt` asks.
+
 `cheapBody` and `orbjoinBody` return a value: their continuations now carry
 the activation's unit (`a'.unit = u`), as `OpenSpec`'s does.
 
@@ -52,7 +55,7 @@ theorem shortpruneOSpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : 
       (fun args m => args = [pb b1, .ptr (.blk b2 o2 .whole), iv (mw n)] ∧ AllTables S m ∧
         ArgsAre m args [pb b1, .ptr (.blk b2 o2 .whole), iv (mw n)] ∧ n ≤ nMax ∧ SetAt m n b1 0 s1 ∧
         SetAt m n b2 o2 s2 ∧ Writes S m [b1] ∧ b1 ≠ b2)
-      (fun _ m _ M => SetAt M n b1 0 (s1.inter s2) ∧ ChangesOnly m M [b1]) := by
+      (fun _ m r M => SetAt M n b1 0 (s1.inter s2) ∧ ChangesOnly m M [b1] ∧ r = .void) := by
   obtain ⟨Kp, hIK, hKc, -⟩ := hI
   rintro log Q m stk args - hIe hok ⟨rfl, hAT, -, hn, ⟨a, hC1, hr1⟩, ⟨bw, hC2, hr2⟩, hWr, h12⟩ hk
   have hfr : Mem.Fresh m := hok.fresh
@@ -80,7 +83,7 @@ theorem shortpruneOSpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : 
   intro a' M₂ hfn hu hc hSet hok₂ hI₂
   refine Only.reachSame hIK only_nullStop rfl rfl hI₂ fun hI₃ => ?_
   exact hk .stop M₂ a' .void log hI₃ hfn hu (by simpa [Cont.scopes, Mem.freeAll] using hok₂)
-    (by simp only [Cont.scopes, Mem.freeAll]; exact ⟨trivial, hSet, hc⟩)
+    (by simp only [Cont.scopes, Mem.freeAll]; exact ⟨trivial, hSet, hc, trivial⟩)
 
 /-- info: 'LvccNautyProofs.Spec.shortpruneOSpec_blk' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms shortpruneOSpec_blk
@@ -100,7 +103,7 @@ theorem longpruneOSpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : S
         ArgsAre m args [pb bt, pb bf, pb bw, .ptr (.blk bw (8 * 2 * TrackerTheorems.Graphs.words n * autos.size) .whole),
           iv (mw n)] ∧ n ≤ nMax ∧ SetAt m n bt 0 tcell ∧ SetAt m n bf 0 fixedpts ∧ StoreAt m n bw autos ∧
         autos.size ≤ 500 ∧ Writes S m [bt, bf] ∧ bt ≠ bf ∧ bt ≠ bw)
-      (fun _ m _ M => SetAt M n bt 0 (longprune tcell fixedpts autos) ∧ ChangesOnly m M [bt, bf]) := by
+      (fun _ m r M => SetAt M n bt 0 (longprune tcell fixedpts autos) ∧ ChangesOnly m M [bt, bf] ∧ r = .void) := by
   obtain ⟨Kp, hIK, hKc, -⟩ := hI
   rintro log Q m stk args - hIe hok ⟨rfl, hlv, hAT, -, hn, ⟨tw, hCt, hrt⟩, ⟨fx, hCf, hrf⟩, hSt, -, hWr, htf, htw⟩ hk
   have hfr : Mem.Fresh m := hok.fresh
@@ -132,7 +135,7 @@ theorem longpruneOSpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : S
   intro a' M₂ hfn hu hc hSet hok₂ hI₂
   refine Only.reachSame hIK only_nullStop rfl rfl hI₂ fun hI₃ => ?_
   exact hk .stop M₂ a' .void log hI₃ hfn hu (by simpa [Cont.scopes, Mem.freeAll] using hok₂)
-    (by simp only [Cont.scopes, Mem.freeAll]; exact ⟨trivial, hSet, sco_mono hc (by simp)⟩)
+    (by simp only [Cont.scopes, Mem.freeAll]; exact ⟨trivial, hSet, sco_mono hc (by simp), trivial⟩)
 
 /-- info: 'LvccNautyProofs.Spec.longpruneOSpec_blk' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms longpruneOSpec_blk
@@ -170,9 +173,9 @@ theorem breakoutOSpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : St
         NatsAt m bl 0 lab ∧ PtnAt m inf bpt 0 ptn ∧ level < inf ∧ inf ≤ n + 2 ∧ tc < n ∧ tv < n ∧ IsPerm n lab ∧
         ptn.size = n ∧ (∃ j, tc ≤ j ∧ j < n ∧ lab[j]! = tv) ∧
         LiveAt m ba (8 * TrackerTheorems.Graphs.words n) 8 ∧ Writes S m [bl, bpt, ba] ∧ bl ≠ bpt ∧ ba ≠ bl ∧ ba ≠ bpt)
-      (fun _ m _ M => NatsAt M bl 0 (breakout n lab ptn level tc tv).1 ∧
+      (fun _ m r M => NatsAt M bl 0 (breakout n lab ptn level tc tv).1 ∧
         PtnAt M inf bpt 0 (breakout n lab ptn level tc tv).2.1 ∧ SetAt M n ba 0 (breakout n lab ptn level tc tv).2.2 ∧
-        ChangesOnly m M [bl, bpt, ba]) := by
+        ChangesOnly m M [bl, bpt, ba] ∧ r = .void) := by
   obtain ⟨Kp, hIK, hKc, -⟩ := hI
   rintro log Q m stk args - hIe hok ⟨rfl, hAT, -, hn, ⟨cl₀, hlC, hla⟩, ⟨cp, hpC, hpa⟩, hlev, hinf, htc, htv, hperm,
     hps, hj, hL, hWr, hlp, hal, hap⟩ hk
@@ -225,7 +228,7 @@ theorem breakoutOSpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : St
   refine Only.reachSame hIK only_nullStop rfl rfl hI₂ fun hI₃ => ?_
   refine hk .stop M₂ a' .void log hI₃ hfn hu (by simpa [Cont.scopes, Mem.freeAll] using hok₂) ?_
   simp only [Cont.scopes, Mem.freeAll, breakout_eq]
-  exact ⟨trivial, ⟨_, hCl, IntArr.of_cl _⟩, ⟨_, hCp, PtnArr.set hpa (by rw [hps]; exact htc) hlev⟩, hSa, hc⟩
+  exact ⟨trivial, ⟨_, hCl, IntArr.of_cl _⟩, ⟨_, hCp, PtnArr.set hpa (by rw [hps]; exact htc) hlev⟩, hSa, hc, trivial⟩
 
 /-- info: 'LvccNautyProofs.Spec.breakoutOSpec_blk' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms breakoutOSpec_blk
@@ -356,8 +359,8 @@ theorem fmptnOSpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : State
         IsPerm n lab ∧ PtnClosed n ptn level ∧
         LiveAt m bw (max ofix omcr + 8 * TrackerTheorems.Graphs.words n) 8 ∧ Writes S m [bw] ∧ bw ≠ bl ∧ bw ≠ bpt ∧
         (ofix + 8 * TrackerTheorems.Graphs.words n ≤ omcr ∨ omcr + 8 * TrackerTheorems.Graphs.words n ≤ ofix))
-      (fun _ m _ M => SetAt M n bw ofix (fmptn lab ptn level n).1 ∧ SetAt M n bw omcr (fmptn lab ptn level n).2 ∧
-        ChangesOnly m M [bw]) := by
+      (fun _ m r M => SetAt M n bw ofix (fmptn lab ptn level n).1 ∧ SetAt M n bw omcr (fmptn lab ptn level n).2 ∧
+        ChangesOnly m M [bw] ∧ r = .void) := by
   obtain ⟨Kp, hIK, hKc, -⟩ := hI
   rintro log Q m stk args - hIe hok ⟨rfl, ⟨ha1, ha2⟩, hAT, -, hn, ⟨cl₀, hlC, hla⟩, ⟨cp, hpC, hpa⟩, hlev, hinf,
     hperm, hPC, hL, hWr, hwl, hwp, hd⟩ hk
@@ -413,7 +416,7 @@ theorem fmptnOSpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : State
   intro a' M₂ hfn hu hc hS1 hS2 hok₂ hI₂
   refine Only.reachSame hIK only_nullStop rfl rfl hI₂ fun hI₃ => ?_
   exact hk .stop M₂ a' .void log hI₃ hfn hu (by simpa [Cont.scopes, Mem.freeAll] using hok₂)
-    (by simp only [Cont.scopes, Mem.freeAll]; exact ⟨trivial, hS1, hS2, hc⟩)
+    (by simp only [Cont.scopes, Mem.freeAll]; exact ⟨trivial, hS1, hS2, hc, trivial⟩)
 
 /-- info: 'LvccNautyProofs.Spec.fmptnOSpec_blk' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms fmptnOSpec_blk
