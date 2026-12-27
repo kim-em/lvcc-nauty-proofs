@@ -342,6 +342,15 @@ def ArgChoices (args : List Val) (m M : Mem) : Prop :=
 theorem ArgChoices.refl (args : List Val) (m : Mem) : ArgChoices args m m :=
   ⟨fun _ _ _ => ⟨fun h => .inl h, fun _ h => h⟩, fun _ _ _ => rfl, fun _ _ => .inl rfl⟩
 
+/-- A call that keeps everything but blocks, `next`, the clock and the external
+calls (`Keeps`) changes no choice: `ArgChoices` holds of it. -/
+theorem ArgChoices.of_keeps {m M : Mem} (h : Keeps m M) (args : List Val) : ArgChoices args m M := by
+  have e := h.rest
+  have hc : M.ambChoice = m.ambChoice := by rw [← e]
+  have hr : M.ambRep = m.ambRep := by rw [← e]
+  exact ⟨fun _ _ _ => ⟨fun h0 => .inl (by rw [hc]; exact h0), fun _ hv => by rw [hc]; exact hv⟩,
+    fun _ _ _ => by rw [hc], fun _ _ => .inl (by simp only [Mem.choiceOf, hc, hr])⟩
+
 /-! ## WP1: nautil.c -/
 
 /-- `permset(set1, set2, m, perm)` (v16: `set1` at offset `o1` of `b1` and
@@ -532,7 +541,7 @@ def nautyVersionId : Int := 29300
 def CheckSpec (u : Nat) (f : String) (n : Nat) : Prop :=
   OSpec (L := L) E I W u (fd u f) (fb u f)
     (fun args m => AllTables S m ∧ ArgsAre m args [iv 64, iv (mw n), iv n, iv nautyVersionId] ∧ 1 ≤ n ∧ n ≤ nMax)
-    (fun _ m _ M => ChangesOnly m M [])
+    (fun args m _ M => ChangesOnly m M [] ∧ ArgChoices args m M)
 
 /-- The scratch state with unit `u`'s arrays freed. -/
 def Dyns.clear (u : Nat) (d : Dyns) : Dyns :=

@@ -65,7 +65,8 @@ theorem nautilCheck {L : Linked} (S : NautyLink L) (E : EnvSpec) (I W : State ×
     refine reach_nullEnd hIK (by assumption) fun hI₂ => Only.reachSame hIK only_nullStop rfl rfl hI₂ fun hI₃ => ?_
     obtain ⟨hKp, hOKp⟩ := hF.ret (k := .endBlock (List.range' m.next 4) .stop) (by simp [Cont.scopes, scopes])
     exact hk .stop _ _ .void log hI₃ rfl rfl (by simpa [Mem.freeAll, Cont.scopes] using hOKp)
-      ⟨rfl, ChangesOnly.of_keeps (by simpa [Mem.freeAll, Cont.scopes] using hKp) _⟩
+      ⟨rfl, ChangesOnly.of_keeps (by simpa [Mem.freeAll, Cont.scopes] using hKp) _,
+        ArgChoices.of_keeps (by simpa [Mem.freeAll, Cont.scopes] using hKp) _⟩
 
 /-- **`naugraph_check` meets `CheckSpec`.** -/
 theorem naugraphCheck {L : Linked} (S : NautyLink L) (E : EnvSpec) (I W : State × List Event → Prop) (n : Nat)
@@ -98,6 +99,7 @@ theorem naugraphCheck {L : Linked} (S : NautyLink L) (E : EnvSpec) (I W : State 
     refine reach_nullEnd hIK (by assumption) fun hI₂ => Only.reachSame hIK only_nullStop rfl rfl hI₂ fun hI₃ => ?_
     obtain ⟨hKp, hOKp⟩ := hF.ret (k := .endBlock (List.range' m.next 4) .stop) (by simp [Cont.scopes, scopes])
     exact hk .stop _ _ .void log hI₃ rfl rfl (by simpa [Mem.freeAll, Cont.scopes] using hOKp)
-      ⟨rfl, ChangesOnly.of_keeps (by simpa [Mem.freeAll, Cont.scopes] using hKp) _⟩
+      ⟨rfl, ChangesOnly.of_keeps (by simpa [Mem.freeAll, Cont.scopes] using hKp) _,
+        ArgChoices.of_keeps (by simpa [Mem.freeAll, Cont.scopes] using hKp) _⟩
 
 end LvccNautyProofs.C.Check
