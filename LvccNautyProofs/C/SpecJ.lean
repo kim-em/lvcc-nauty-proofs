@@ -15,8 +15,8 @@ conjunct by `argVals_ambJoin` (VCG/CallLibc.lean). Not a Spec: `ASpecDJ.of_liter
 makes any `ASpecD` one, so the conjunct only strengthens `Pre`.
 -/
 
-namespace LvccNautyProofs.Spec
-open VerifiedCC VerifiedCC.C VerifiedCC.Sem VerifiedCC.Logic LeanCFrontend LeanCFrontend.Ast
+namespace LvccNautyProofs.C
+open VerifiedCC VerifiedCC.C VerifiedCC.Sem VerifiedCC.Logic LeanCFrontend LeanCFrontend.Ast LvccNautyProofs.Spec
 
 /-- **`ASpecD` with the arguments' ambiguities joinable at the entry memory**
 (AmbJoin ruling (c)): what a body with `.amb` arguments is proved against;
@@ -35,7 +35,7 @@ theorem ASpecDJ.of_literal {L : Linked} {S : NautyLink L} {E : EnvSpec} {I W : S
   unfold ASpecDJ ASpecD at *
   exact VCG.OpenSpec.mono h (fun _ _ _ hp => ⟨hp.1, hp.2.1.1, hp.2.2⟩) (fun _ _ _ _ _ _ _ hq => hq)
 
-/-- info: 'LvccNautyProofs.Spec.ASpecDJ.of_literal' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+/-- info: 'LvccNautyProofs.C.ASpecDJ.of_literal' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ASpecDJ.of_literal
 
-end LvccNautyProofs.Spec
+end LvccNautyProofs.C
