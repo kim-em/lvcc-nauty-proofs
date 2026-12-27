@@ -164,7 +164,7 @@ theorem nextelementOSpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W :
   rw [next_size, next_names]
   refine C.Vcg.nextR S.target (S.units 1 nautil rfl)
     (S.resolves 1 nautil "leftbit" rfl (.inr (.inl (by decide)))) hIK log ws _ pos bs off m stk hlen hw1 hw3 hp0
-    (by omega) hok (fun b hb => hAT.2 b (hKc b hb))
+    (by omega) hok (fun b hb => hAT.2.1 b (hKc b hb))
     ⟨hfr hbk, ⟨blk, hbk, hal, hobj, by rw [hlen] at hsz; exact hsz⟩, fun i hi => hv i (by rw [hlen]; exact hi)⟩
     ⟨hfr hlb, ⟨lblk, hlb, hd.1, hd.2.1, by omega⟩, fun j hj => by
       rw [C.Vcg.lbN_eq, Nat.zero_add]; exact hlv j hj⟩
