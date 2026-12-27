@@ -149,6 +149,7 @@ noncomputable def blocksG (b : BlockId) : Option Block :=
   else if h : ∃ q ∈ tabPairs, S.blk q.1 q.2 = b then some (tabBlk (Classical.choose h).2)
   else if h : ∃ q ∈ specialsG T c S, S.blk 0 q.1 = b then some (stBlk (Classical.choose h).2)
   else if b ∈ staticBlocks S then some (stBlk (pad 64 []))
+  else if h : ∃ q ∈ fnPairs, S.blk q.1 q.2 = b then some (fnBlock (Classical.choose h).1 (Classical.choose h).2)
   else none
 
 /-- **The memory.** -/
@@ -223,6 +224,20 @@ theorem blocksG_zero {x : String} (hx : (0, x) ∈ staticPairs) (hn : x ∉ (spe
 
 theorem memG_blocks : (memG T c S).blocks = blocksG T c S := rfl
 
+/-- **A function's block.** -/
+theorem blocksG_fn {q : Nat × String} (hq : q ∈ fnPairs) : blocksG T c S (S.blk q.1 q.2) = some (fnBlock q.1 q.2) := by
+  have hnk := fn_not_kept S hq
+  have hs : S.blk q.1 q.2 ∉ staticBlocks S := fun h => hnk (List.mem_append_left _ (List.mem_append_left _ h))
+  have hc : S.blk q.1 q.2 ∉ constBlocks S := fun h => hnk (List.mem_append_left _ (List.mem_append_right _ h))
+  have hk : S.blk q.1 q.2 ≠ S.blk 0 "nauty_kill_request" := fun h => hc (h ▸ kill_mem S)
+  have ht : ¬ ∃ q' ∈ tabPairs, S.blk q'.1 q'.2 = S.blk q.1 q.2 := fun ⟨_, hq', he⟩ => hc (he ▸ tab_const S hq')
+  have hsp : ¬ ∃ q' ∈ specialsG T c S, S.blk 0 q'.1 = S.blk q.1 q.2 :=
+    fun ⟨_, hq', he⟩ => hs (he ▸ specialsG_blk_static T c S hq')
+  have hex : ∃ q' ∈ fnPairs, S.blk q'.1 q'.2 = S.blk q.1 q.2 := ⟨q, hq, rfl⟩
+  simp only [blocksG, Nat.not_le.2 (fn_lt S hq), ↓reduceIte, hk, ht, hsp, hs, hex, ↓reduceDIte]
+  obtain ⟨hm, he⟩ := Classical.choose_spec hex
+  rw [fn_inj S hm hq he]
+
 /-! ## `MemOK` -/
 
 theorem z8_mem {x : AByte} (h : x ∈ z8) : x = .int 0 := (List.mem_replicate.1 h).2
@@ -275,12 +290,15 @@ theorem heapBytesG_len (k : Nat) : (heapBytesG T c S k).length ≤ 16000 := by
 theorem lowBlocks_mem {b : Nat} {blk : Block}
     (h : (if h : ∃ q ∈ tabPairs, S.blk q.1 q.2 = b then some (tabBlk (Classical.choose h).2)
       else if h : ∃ q ∈ specialsG T c S, S.blk 0 q.1 = b then some (stBlk (Classical.choose h).2)
-      else if b ∈ staticBlocks S then some (stBlk (pad 64 [])) else none) = some blk) :
-    b ∈ lowBlocks S ∧ ∃ sz bs, sz ≤ 4096 ∧ blk = mkBlk sz 8 none false .unit bs := by
+      else if b ∈ staticBlocks S then some (stBlk (pad 64 []))
+      else if h : ∃ q ∈ fnPairs, S.blk q.1 q.2 = b then some (fnBlock (Classical.choose h).1 (Classical.choose h).2)
+      else none) = some blk) :
+    (b ∈ lowBlocks S ∧ ∃ sz bs, sz ≤ 4096 ∧ blk = mkBlk sz 8 none false .unit bs) ∨
+      (b ∈ fnBlocks S ∧ ∃ q : Nat × String, blk = fnBlock q.1 q.2) := by
   by_cases ht : ∃ q ∈ tabPairs, S.blk q.1 q.2 = b
   · simp only [ht, ↓reduceDIte, Option.some.injEq] at h
     obtain ⟨q, hq, he⟩ := ht
-    refine ⟨List.mem_append_right _ (List.mem_map.2 ⟨q, hq, he⟩), _, _, ?_, h.symm⟩
+    refine .inl ⟨List.mem_append_right _ (List.mem_map.2 ⟨q, hq, he⟩), _, _, ?_, h.symm⟩
     simp only [tabBytes]
     split
     · rw [bitBytes, length_intTab]; decide
@@ -293,12 +311,16 @@ theorem lowBlocks_mem {b : Nat} {blk : Block}
     by_cases hs : ∃ q ∈ specialsG T c S, S.blk 0 q.1 = b
     · simp only [hs, ↓reduceDIte, Option.some.injEq] at h
       obtain ⟨q, hq, he⟩ := hs
-      exact ⟨List.mem_append_left _ (he ▸ specialsG_blk_static T c S hq), 64, _, by decide, h.symm⟩
+      exact .inl ⟨List.mem_append_left _ (he ▸ specialsG_blk_static T c S hq), 64, _, by decide, h.symm⟩
     · simp only [hs, ↓reduceDIte] at h
       by_cases hst : b ∈ staticBlocks S
       · simp only [hst, ↓reduceIte, Option.some.injEq] at h
-        exact ⟨List.mem_append_left _ hst, 64, _, by decide, h.symm⟩
-      · simp [hst] at h
+        exact .inl ⟨List.mem_append_left _ hst, 64, _, by decide, h.symm⟩
+      · simp only [hst, ↓reduceIte] at h
+        by_cases hf : ∃ q ∈ fnPairs, S.blk q.1 q.2 = b
+        · simp only [hf, ↓reduceDIte, Option.some.injEq] at h
+          exact .inr ⟨by obtain ⟨q, hq, rfl⟩ := hf; exact List.mem_map_of_mem hq, _, h.symm⟩
+        · simp [hf] at h
 
 /-- **Every block**: a heap block, `nauty_kill_request`'s, or a low block. -/
 theorem blocksG_cases {b : Nat} {blk : Block} (h : (memG T c S).blocks b = some blk) :
@@ -306,7 +328,8 @@ theorem blocksG_cases {b : Nat} {blk : Block} (h : (memG T c S).blocks b = some 
         blk = heapBlk bs.length (heapAddrG (b - base S)) bs) ∨
       (b = S.blk 0 "nauty_kill_request" ∧ blk = killBlk) ∨
       (b < base S ∧ b ≠ S.blk 0 "nauty_kill_request" ∧ b ∈ lowBlocks S ∧
-        ∃ sz bs, sz ≤ 4096 ∧ blk = mkBlk sz 8 none false .unit bs) := by
+        ∃ sz bs, sz ≤ 4096 ∧ blk = mkBlk sz 8 none false .unit bs) ∨
+      (b ∈ fnBlocks S ∧ ∃ q : Nat × String, blk = fnBlock q.1 q.2) := by
   rw [memG_blocks] at h
   unfold blocksG at h
   by_cases hb : base S ≤ b
@@ -321,30 +344,38 @@ theorem blocksG_cases {b : Nat} {blk : Block} (h : (memG T c S).blocks b = some 
     · simp only [hk, ↓reduceIte, Option.some.injEq] at h
       exact .inr (.inl ⟨hk, h.symm⟩)
     · simp only [hk, ↓reduceIte] at h
-      exact .inr (.inr ⟨hlt, hk, lowBlocks_mem T c S h⟩)
+      rcases lowBlocks_mem T c S h with h' | h'
+      · exact .inr (.inr (.inl ⟨hlt, hk, h'⟩))
+      · exact .inr (.inr (.inr h'))
 
 /-- The placement. -/
 noncomputable def plG (b : Nat) : Nat :=
   if base S ≤ b then heapAddrG (b - base S)
   else if b = S.blk 0 "nauty_kill_request" then killAd
+  else if b ∈ fnBlocks S then fnAddr ((fnBlocks S).idxOf b)
   else 4096 * ((lowBlocks S).idxOf b + 1)
 
 theorem extentG {b : Nat} {blk : Block} (h : (memG T c S).blocks b = some blk) :
     (base S ≤ b ∧ b - base S < nH c ∧ plG S b = heapAddrG (b - base S) ∧ blk.size ≤ 16000) ∨
       (b = S.blk 0 "nauty_kill_request" ∧ plG S b = killAd ∧ blk.size = 64) ∨
-      (b ∈ lowBlocks S ∧ plG S b = 4096 * ((lowBlocks S).idxOf b + 1) ∧ blk.size ≤ 4096) := by
-  rcases blocksG_cases T c S h with ⟨hb, hk, bs, hbs, rfl⟩ | ⟨rfl, rfl⟩ | ⟨hb, hk, hl, sz, bs, hsz, rfl⟩
+      (b ∈ lowBlocks S ∧ plG S b = 4096 * ((lowBlocks S).idxOf b + 1) ∧ blk.size ≤ 4096) ∨
+      (b ∈ fnBlocks S ∧ plG S b = fnAddr ((fnBlocks S).idxOf b) ∧ blk.size = 1) := by
+  rcases blocksG_cases T c S h with ⟨hb, hk, bs, hbs, rfl⟩ | ⟨rfl, rfl⟩ | ⟨hb, hk, hl, sz, bs, hsz, rfl⟩ |
+    ⟨hf, q, rfl⟩
   · exact .inl ⟨hb, hk, by simp [plG, hb], show bs.length ≤ 16000 from hbs ▸ heapBytesG_len T c S _⟩
   · exact .inr (.inl ⟨rfl, by simp [plG, Nat.not_le.2 (kill_lt S)], rfl⟩)
-  · exact .inr (.inr ⟨hl, by simp [plG, Nat.not_le.2 hb, hk], hsz⟩)
+  · exact .inr (.inr (.inl ⟨hl, by simp [plG, Nat.not_le.2 hb, hk, low_not_fn S hl], hsz⟩))
+  · exact .inr (.inr (.inr ⟨hf, by simp [plG, Nat.not_le.2 (fn_lt' S hf), fn_ne_kill S hf, hf], rfl⟩))
 
 variable {c} in
 theorem consistentG (hc : c ≤ 1000) : Consistent (memG T c S) (plG S) := by
+  have hfa : ∀ i, fnAddr i = 2 ^ 19 + 8 * (i + 1) := fun _ => rfl
   have hha : ∀ k, heapAddrG k = if k < 15 then 2 ^ 20 * (k + 1) else 2 ^ 20 * (k + 2) := fun _ => rfl
   have hka : killAd = 2 ^ 20 * 16 := rfl
   have hab : addrBound = 2 ^ 47 := rfl
   refine ⟨fun b blk hb => ?_, fun b b' blk blk' hne hb hb' _ _ => ?_, fun c hc => by cases hc⟩
-  · rcases blocksG_cases T c S hb with ⟨hb₁, hk, bs, hbs, rfl⟩ | ⟨rfl, rfl⟩ | ⟨hb₁, hk, hl, sz, bs, hsz, rfl⟩
+  · rcases blocksG_cases T c S hb with ⟨hb₁, hk, bs, hbs, rfl⟩ | ⟨rfl, rfl⟩ | ⟨hb₁, hk, hl, sz, bs, hsz, rfl⟩ |
+      ⟨hf, q, rfl⟩
     · have hpl : plG S b = heapAddrG (b - base S) := by simp [plG, hb₁]
       have hl : bs.length ≤ 16000 := hbs ▸ heapBytesG_len T c S (b - base S)
       unfold nH at hk
@@ -359,31 +390,40 @@ theorem consistentG (hc : c ≤ 1000) : Consistent (memG T c S) (plG S) := by
       · simp only [killBlk, mkBlk]; rw [hpl, hka, hab]; omega
       · intro a ha; simp only [killBlk, mkBlk, Option.some.injEq] at ha; rw [hpl, ha]
     · have hi := idx_lt S hl
-      rw [show plG S b = 4096 * ((lowBlocks S).idxOf b + 1) by simp [plG, Nat.not_le.2 hb₁, hk]]
+      rw [show plG S b = 4096 * ((lowBlocks S).idxOf b + 1) by simp [plG, Nat.not_le.2 hb₁, hk, low_not_fn S hl]]
       refine Block.placed_of_le ?_ (by omega) ?_ (fun a ha => by simp [mkBlk] at ha)
       · show 4096 * ((lowBlocks S).idxOf b + 1) % 8 = 0; omega
       · show 4096 * ((lowBlocks S).idxOf b + 1) + sz ≤ addrBound; rw [hab]; omega
-  · rcases extentG T c S hb with ⟨h1, h2, h3, h4⟩ | ⟨h1, h2, h3⟩ | ⟨h1, h2, h3⟩ <;>
-    rcases extentG T c S hb' with ⟨h1', h2', h3', h4'⟩ | ⟨h1', h2', h3'⟩ | ⟨h1', h2', h3'⟩
-    all_goals (try simp only [hha, hka] at h2 h3 h2' h3')
-    all_goals have hne' : @Ne Nat b b' := hne
-    · rw [h3, h3']; split <;> split <;> omega
-    · rw [h3, h2']; split <;> omega
-    · rw [h3, h2']; have := idx_lt S h1'; split <;> omega
-    · rw [h2, h3']; split <;> omega
-    · exact absurd (h1.trans h1'.symm) hne
-    · rw [h2, h2']; have := idx_lt S h1'; omega
-    · rw [h2, h3']; have := idx_lt S h1; split <;> omega
-    · rw [h2, h2']; have := idx_lt S h1; omega
-    · rw [h2, h2']
-      have : (lowBlocks S).idxOf b ≠ (lowBlocks S).idxOf b' := fun e => hne (idx_inj S h1 h1' e)
-      omega
+    · have hi := fn_idx_lt S hf
+      rw [show plG S b = fnAddr ((fnBlocks S).idxOf b) by
+        simp [plG, Nat.not_le.2 (fn_lt' S hf), fn_ne_kill S hf, hf], hfa]
+      refine Block.placed_of_le ?_ (by omega) ?_ (fun a ha => by simp [fnBlock] at ha)
+      · show (2 ^ 19 + 8 * ((fnBlocks S).idxOf b + 1)) % 8 = 0; omega
+      · show 2 ^ 19 + 8 * ((fnBlocks S).idxOf b + 1) + 1 ≤ addrBound; rw [hab]; omega
+  · have hne' : @Ne Nat b b' := hne
+    rcases extentG T c S hb with ⟨h1, h2, h3, h4⟩ | ⟨h1, h2, h3⟩ | ⟨h1, h2, h3⟩ | ⟨h1, h2, h3⟩ <;>
+    rcases extentG T c S hb' with ⟨h1', h2', h3', h4'⟩ | ⟨h1', h2', h3'⟩ | ⟨h1', h2', h3'⟩ | ⟨h1', h2', h3'⟩
+    all_goals (try simp only [hha, hka, hfa] at h2 h3 h2' h3')
+    all_goals (try have := idx_lt S h1)
+    all_goals (try have := idx_lt S h1')
+    all_goals (try have := fn_idx_lt S h1)
+    all_goals (try have := fn_idx_lt S h1')
+    all_goals (try rw [h3]) <;> (try rw [h2]) <;> (try rw [h3']) <;> (try rw [h2'])
+    all_goals first
+      | omega
+      | (split <;> omega)
+      | (split <;> split <;> omega)
+      | exact absurd (h1.trans h1'.symm) hne
+      | (have : (lowBlocks S).idxOf b ≠ (lowBlocks S).idxOf b' := fun e => hne (idx_inj S h1 h1' e)
+         omega)
+      | (have : (fnBlocks S).idxOf b ≠ (fnBlocks S).idxOf b' := fun e => hne (idx_inj' h1 h1' e)
+         omega)
 
 theorem blkG_died {b : Nat} {blk : Block} (h : (memG T c S).blocks b = some blk) : blk.died = none := by
-  rcases blocksG_cases T c S h with ⟨-, -, _, -, rfl⟩ | ⟨-, rfl⟩ | ⟨-, -, -, _, _, -, rfl⟩ <;> rfl
+  rcases blocksG_cases T c S h with ⟨-, -, _, -, rfl⟩ | ⟨-, rfl⟩ | ⟨-, -, -, _, _, -, rfl⟩ | ⟨-, _, rfl⟩ <;> rfl
 
 theorem blkG_exposed {b : Nat} {blk : Block} (h : (memG T c S).blocks b = some blk) : blk.exposed = blk.shared := by
-  rcases blocksG_cases T c S h with ⟨-, -, _, -, rfl⟩ | ⟨-, rfl⟩ | ⟨-, -, -, _, _, -, rfl⟩ <;> rfl
+  rcases blocksG_cases T c S h with ⟨-, -, _, -, rfl⟩ | ⟨-, rfl⟩ | ⟨-, -, -, _, _, -, rfl⟩ | ⟨-, _, rfl⟩ <;> rfl
 
 /-- A shared block's bytes: integers, or fragments of pointers to heap blocks. -/
 theorem sharedG_byte {b : Nat} {blk : Block} (h : (memG T c S).blocks b = some blk) (hs : blk.shared = true)
@@ -400,11 +440,12 @@ theorem sharedG_byte {b : Nat} {blk : Block} (h : (memG T c S).blocks b = some b
       · exact .inl h
       · exact .inr (.inr h)
     · rw [List.getElem?_eq_none (Nat.le_of_not_lt hi), Option.getD_none]; exact .inr (.inl rfl)
-  rcases blocksG_cases T c S h with ⟨-, hk, bs, hbs, rfl⟩ | ⟨-, rfl⟩ | ⟨-, -, -, _, _, -, rfl⟩
+  rcases blocksG_cases T c S h with ⟨-, hk, bs, hbs, rfl⟩ | ⟨-, rfl⟩ | ⟨-, -, -, _, _, -, rfl⟩ | ⟨-, _, rfl⟩
   · exact hgd _ (fun x hx => heapBytesG_byte T c S hk (hbs ▸ hx))
   · exact hgd _ (fun x hx => by
       simp only [pad, List.length_nil, List.nil_append, List.mem_replicate] at hx
       exact .inl ⟨0, hx.2⟩)
+  · cases hs
   · cases hs
 
 theorem heapG_shared {k : Nat} (hk : k < nH c) :
@@ -452,10 +493,25 @@ theorem blocksG_noAmb {b : BlockId} {blk : Block} (h : (memG T c S).blocks b = s
           exact stBlk_noAmb (specialsG_noAmb T c S _ (Classical.choose_spec hs).1) i
         · split at h
           · rw [← Option.some.inj h]; exact stBlk_noAmb (noAmb_pad _ nil_noAmb) i
-          · cases h
+          · split at h
+            · rw [← Option.some.inj h]; exact fun _ _ _ _ _ e => by cases e
+            · cases h
 
 theorem memG_amb : AmbFresh (memG T c S) ∧ AmbAdj (memG T c S) :=
   amb_of rfl (fun _ => rfl) rfl fun _ _ h => blocksG_noAmb T c S h
+
+/-- **No pointer cell of `memG` holds an ambiguous pointer** (v17 item 14). -/
+theorem ptrCellG_not_amb {b : BlockId} {off al : Nat} {q : Ptr} (h : ptrCellAt (memG T c S) b off al = some q) :
+    ∀ b₁ b₂ i s, q ≠ .amb b₁ b₂ i s := by
+  intro b₁ b₂ i s hq
+  subst hq
+  unfold ptrCellAt at h
+  split at h
+  · rename_i blk hb
+    split at h
+    · exact blocksG_noAmb T c S hb off _ _ _ _ _ (wholePtr_head h)
+    · cases h
+  · cases h
 
 variable {c} in
 /-- **`MemOK` holds.** -/
@@ -512,7 +568,8 @@ theorem xtabG {q : Nat × String} (hq : q ∈ tabPairs) : XBlk (memG T c S) (S.b
 
 /-- **`AllTables` holds.** -/
 theorem allTablesG : AllTables S (memG T c S) := by
-  refine ⟨fun u hu => ⟨?_, ?_, ?_⟩, fun b hb => ?_⟩
+  refine ⟨fun u hu => ⟨?_, ?_, ?_⟩, fun b hb => ?_, fun b hb => ?_,
+    fnBlocks_of S fun q hq => blocksG_fn T c S hq⟩
   · have hx : XBlk (memG T c S) (S.blk u "bit") 8 bitBytes := xtabG T c S (tab_mem u hu).1
     refine ⟨by obtain ⟨blk, hg, ha, ho, hs, -⟩ := hx.ex; exact ⟨blk, hg, ha, ho, by rw [hs, len_bit]; decide⟩,
       fun i hi => ?_⟩
@@ -532,6 +589,19 @@ theorem allTablesG : AllTables S (memG T c S) := by
     rw [hx.cell (by decide) (by decide) ⟨j, rfl⟩ (by rw [len_count]; omega) (slice_intTab hj) true]
     exact congrArg some (wrap4 (popc8_le j))
   · exact Nat.lt_of_lt_of_le (const_lt S hb) (Nat.le_add_right _ _)
+  · have hc : (∃ q ∈ tabPairs, b = S.blk q.1 q.2) ∨ b = S.blk 0 "nauty_kill_request" := by
+      unfold constBlocks at hb
+      rcases List.mem_append.1 hb with h | h
+      · obtain ⟨u, hu, h⟩ := List.mem_flatMap.1 h
+        obtain ⟨x, hx, rfl⟩ := List.mem_map.1 h
+        exact .inl ⟨(u, x), List.mem_append_left _ (List.mem_flatMap.2 ⟨u, hu, List.mem_map.2 ⟨x, hx, rfl⟩⟩), rfl⟩
+      · rcases List.mem_cons.1 h with rfl | h
+        · exact .inr rfl
+        · rw [List.mem_singleton] at h; subst h
+          exact .inl ⟨(uNauty, "stdout"), List.mem_append_right _ (List.mem_singleton_self _), rfl⟩
+    rcases hc with ⟨q, hq, rfl⟩ | rfl
+    · exact ⟨_, blocksG_tab T c S hq, rfl, tabBytes_pos q.2⟩
+    · exact ⟨_, blocksG_kill T c S, rfl, by decide⟩
 
 /-! ## The heap apart, the scratch arrays unallocated -/
 
@@ -613,27 +683,43 @@ theorem zeroCellG {b : BlockId} (hb : blocksG T c S b = some (stBlk (pad 64 []))
 
 /-- **The scratch arrays' state**: none allocated, each size 0. -/
 theorem dynsAtG : DynsAt S (memG T c S) nV Dyns.none := by
-  intro e he
+  refine ⟨fun e he => ?_, dynBlocks_none_nodup S nV⟩
   have hb : S.blk e.1 e.2.2.1 ∈ dynBlocks S nV Dyns.none := by
+    simp only [dynBlocks, List.mem_flatMap]
+    exact ⟨e, he, by simp⟩
+  have hp : S.blk e.1 e.2.1 ∈ dynBlocks S nV Dyns.none := by
     simp only [dynBlocks, List.mem_flatMap]
     exact ⟨e, he, by simp⟩
   have hn : e.2.2.2.2.2 = none := by
     simp only [dynTable, Dyns.none, List.mem_cons, List.mem_nil_iff, or_false] at he
     rcases he with rfl | rfl | rfl | rfl <;> rfl
-  unfold DynAt; rw [hn]
-  exact zeroCellG T c S (blocksG_other T c S (dyn_static S _ hb) (not_specialG_dyn T c S hb)) 8 (by decide)
-    (Nat.dvd_refl 8) false
+  refine ⟨?_, fun b hb' blk hg => ?_, fun b cap h => by rw [hn] at h; cases h⟩
+  · unfold DynAt; rw [hn]
+    exact ⟨zeroCellG T c S (blocksG_other T c S (dyn_static S _ hb) (not_specialG_dyn T c S hb)) 8 (by decide)
+      (Nat.dvd_refl 8) false,
+      .inr (zeroCellG T c S (blocksG_other T c S (dyn_static S _ hp) (not_specialG_dyn T c S hp)) 8 (by decide)
+      (Nat.dvd_refl 8) false)⟩
+  · have hd : b ∈ dynBlocks S nV Dyns.none := by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hb'
+      rcases hb' with rfl | rfl
+      · exact hp
+      · exact hb
+    rw [memG_blocks, blocksG_other T c S (dyn_static S _ hd) (not_specialG_dyn T c S hd)] at hg
+    cases hg; rfl
 
-theorem writableG_of {b : BlockId} {blk : Block} (hg : blocksG T c S b = some blk) :
+theorem writableG_of {b : BlockId} (hf : b ∈ staticBlocks S ∨ base S ≤ b) {blk : Block}
+    (hg : blocksG T c S b = some blk) :
     blk.kind = .object true ∧ blockConstFree blk = true ∧ blockVolFree blk = true := by
+  have hn := not_fn S hf
   unfold blocksG at hg
   repeat' split at hg
   all_goals first
     | (rw [← Option.some.inj hg]; exact ⟨rfl, rfl, rfl⟩)
     | exact absurd hg (by simp)
+    | exact absurd ‹∃ q ∈ fnPairs, S.blk q.1 q.2 = b› hn
 
 theorem writes_dynG : Writes S (memG T c S) (dynBlocks S nV Dyns.none) := fun b hb =>
-  ⟨fun _ hg => writableG_of T c S hg, staticBlocks_not_const S b (dyn_static S b hb)⟩
+  ⟨fun _ hg => writableG_of T c S (.inl (dyn_static S b hb)) hg, staticBlocks_not_const S b (dyn_static S b hb)⟩
 
 theorem zstatG {x : String} (hx : (0, x) ∈ staticPairs := by decide)
     (hn : x ∉ (specialsG T c S).map Prod.fst := by rw [specialsG_names]; decide) :
@@ -1034,7 +1120,17 @@ theorem nautyStateG {d : Defined} (hF : Fits T d) : NautyState S (memG T c S) (H
     options := ?_
     tcells := ?_
     unshared := ?_
-    writable := fun b _ blk hg => writableG_of T c S (by rw [memG_blocks] at hg; exact hg) }
+    lt := fun b hb => by
+      rcases List.mem_append.1 hb with hb | hb
+      · exact Nat.lt_of_lt_of_le (kept_lt S hb) (Nat.le_add_right _ _)
+      · exact (heapG_mem c S hb).2
+    statsLive := show LiveAt _ (base S + 5) _ _ from liveG T c S (k := 5) (by unfold nH; omega)
+      (by simp [heapBytesG, statsBytesG, u8s, len_ints4, bytesOfInt]) (by decide)
+    ambHeap := fun b _ off q hq b₁ b₂ i h e => absurd e (ptrCellG_not_amb T c S hq b₁ b₂ i h)
+    writable := fun b hb blk hg => writableG_of T c S (by
+      rcases List.mem_append.1 hb with h | h
+      · exact .inl h
+      · exact .inr (heapG_mem c S (List.mem_cons_of_mem _ h)).1) (by rw [memG_blocks] at hg; exact hg) }
   · show LiveAt _ (base S + 4) _ _
     exact liveG T c S (k := 4) (by unfold nH; omega) (by simp only [heapBytesG, length_intTab, hw]; omega) (by decide)
   · show SetAt _ _ (base S + 4) (8 * Graphs.words nV * i) _
@@ -1058,7 +1154,8 @@ theorem nautyStateG {d : Defined} (hF : Fits T d) : NautyState S (memG T c S) (H
     exact hx.cell1 (by decide) (by decide) true hi2 (wrap4_i32 (htv i hi2).1 (htv i hi2).2)
   · refine ⟨sptrG T c S (specialsG_mem T c S), ?_, sptrG T c S (k := 14) (off := fmOff T) (x := "fmptr")
       (specialsG_mem T c S), hcap, hcap ▸ hau,
-      fun i hi => ⟨?_, ?_⟩⟩
+      ⟨fun i hi => ⟨?_, ?_⟩, show LiveAt _ (base S + 14) _ _ from liveG T c S (k := 14) (by unfold nH; omega)
+        (by simp only [heapBytesG, length_intTab, workWords, hw, hcap]; omega) (by decide)⟩⟩
     · have := sptrG T c S (k := 14) (off := 8 * workWords) (x := "worktop") (specialsG_mem T c S)
       rw [hcap, hw]; exact this
     · show SetAt _ _ (base S + 14) _ _

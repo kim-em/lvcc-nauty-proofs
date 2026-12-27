@@ -118,6 +118,7 @@ import LvccNautyProofs.Top.StartClosed
 import LvccNautyProofs.Top.MainPrefix
 import LvccNautyProofs.Top.MainInternal
 import LvccNautyProofs.Top.NonVacuous
+import LvccNautyProofs.Top.NonVacuousFns
 import LvccNautyProofs.Top.NonVacuousSearch
 import LvccNautyProofs.Top.NonVacuousGen
 import LvccNautyProofs.Top.NonVacuousSmall
