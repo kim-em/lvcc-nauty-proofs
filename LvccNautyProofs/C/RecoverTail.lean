@@ -7,6 +7,7 @@ import LvccNautyProofs.C.StateFrame
 import LvccNautyProofs.Model.Search.Recover
 import TrackerTheorems.VCG.ReachMember
 import TrackerTheorems.VCG.PtrEq
+import TrackerTheorems.VCG.AmbLoad
 import TrackerTheorems.Digits.Facts
 
 /-!
@@ -102,11 +103,15 @@ structure SFrame (m M : Mem) (X : List BlockId) : Prop where
   blocks : ∀ b, b ∉ X → M.blocks b = m.blocks b
   shape : ∀ b, (M.blocks b).map eraseC = (m.blocks b).map eraseC
   rest : ∃ cs, M = { m with blocks := M.blocks, constraints := cs ++ m.constraints }
+  /-- Every byte written is an integer's (v17 `ambHeap`, `CellsKept`). -/
+  ints : ∀ b blk', M.blocks b = some blk' → ∃ blk, m.blocks b = some blk ∧
+    ∀ j, blk'.contents j = blk.contents j ∨ ∃ x, blk'.contents j = .int x
 
 namespace SFrame
 variable {m m₁ m₂ m₃ M : Mem} {X Y : List BlockId}
 
-theorem refl (m : Mem) : SFrame m m [] := ⟨fun _ _ => rfl, fun _ => rfl, ⟨[], by cases m; rfl⟩⟩
+theorem refl (m : Mem) : SFrame m m [] :=
+  ⟨fun _ _ => rfl, fun _ => rfl, ⟨[], by cases m; rfl⟩, fun _ blk h => ⟨blk, h, fun _ => .inl rfl⟩⟩
 
 theorem mono (h : SFrame m M X) (hXY : ∀ b, b ∈ X → b ∈ Y) : SFrame m M Y :=
   { h with blocks := fun b hb => h.blocks b fun hx => hb (hXY b hx) }
@@ -123,17 +128,43 @@ theorem trans (h₁ : SFrame m₁ m₂ X) (h₂ : SFrame m₂ m₃ Y) {Z : List 
     cases m₁; cases m₂; cases m₃
     simp only [Mem.mk.injEq] at e₁ e₂ ⊢
     simp_all
+  ints b blk₃ h₃ := by
+    obtain ⟨blk₂, h₂', c₂⟩ := h₂.ints b blk₃ h₃
+    obtain ⟨blk₁, h₁', c₁⟩ := h₁.ints b blk₂ h₂'
+    refine ⟨blk₁, h₁', fun j => ?_⟩
+    rcases c₂ j with e | e
+    · rw [e]; exact c₁ j
+    · exact .inr e
 
-theorem setMem (m : Mem) (b off : Nat) (bs : List AByte) : SFrame m (VerifiedCC.Logic.setMem m b off bs) [b] where
+theorem setMem (m : Mem) (b off : Nat) (bs : List AByte)
+    (hbs : ∀ a ∈ bs, ∃ x, a = AByte.int x := by simp) : SFrame m (VerifiedCC.Logic.setMem m b off bs) [b] where
   blocks x hx := setMem_blocks_ne (by simpa using hx)
   shape x := by
     rw [setMem_blocks]; split
     · subst x; cases m.blocks b <;> rfl
     · rfl
   rest := ⟨[], by rw [List.nil_append]; exact setMem_eq⟩
+  ints x blk' hx := by
+    rw [setMem_blocks] at hx
+    split at hx
+    · subst x
+      cases hb : m.blocks b with
+      | none => rw [hb] at hx; cases hx
+      | some blk =>
+        rw [hb] at hx
+        cases hx
+        refine ⟨blk, rfl, fun j => ?_⟩
+        simp only [Mem.setBytes]
+        split
+        · rename_i hj
+          right
+          rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega : j - off < bs.length), Option.getD_some]
+          exact hbs _ (List.getElem_mem _)
+        · left; rfl
+    · exact ⟨blk', hx, fun _ => .inl rfl⟩
 
 theorem addCons (m : Mem) (cs : List PlaceCon) : SFrame m (VerifiedCC.Logic.VCG.addCons m cs) [] :=
-  ⟨fun _ _ => rfl, fun _ => rfl, ⟨cs, rfl⟩⟩
+  ⟨fun _ _ => rfl, fun _ => rfl, ⟨cs, rfl⟩, fun _ blk h => ⟨blk, h, fun _ => .inl rfl⟩⟩
 
 theorem aliveB (h : SFrame m M X) (b : BlockId) : M.aliveB b = m.aliveB b := by
   have e := h.shape b
@@ -164,14 +195,58 @@ theorem norm (h : SFrame m M X) (q : Ptr) : M.norm q = m.norm q := by
 theorem choiceOf (h : SFrame m M X) (i : Nat) : M.choiceOf i = m.choiceOf i := by
   simp only [Mem.choiceOf, h.choice, h.rep]
 
-theorem ptrTo (h : SFrame m M X) {q : Ptr} {b : BlockId} {off : Nat} (hp : PtrTo m q b off) : PtrTo M q b off := by
-  unfold PtrTo at hp ⊢
+theorem ptrTo (h : SFrame m M X) {q : Ptr} {b : BlockId} {off : Nat} (hp : Spec.PtrTo m q b off) :
+    Spec.PtrTo M q b off := by
+  unfold Spec.PtrTo at hp ⊢
   rw [h.norm]
   rcases hp with hp | ⟨h1, b₁, i, h2, h3, h4⟩
   · exact .inl hp
   · exact .inr ⟨h1, b₁, i, h2, h3, by rw [h.choiceOf]; exact h4⟩
 
 theorem blocksFrame (h : SFrame m M X) : BlocksFrame m M X := h.blocks
+
+theorem shapeKept (h : SFrame m M X) : ShapeKept m M := by
+  intro b blk hb
+  have es := h.shape b
+  rw [hb] at es
+  cases hM : M.blocks b with
+  | none => rw [hM] at es; cases es
+  | some blk' =>
+    rw [hM] at es
+    simp only [Option.map_some, Option.some.injEq] at es
+    have e1 := congrArg Block.owner es
+    have e2 := congrArg Block.shared es
+    have e3 := congrArg Block.exposed es
+    have e4 := congrArg Block.alive es
+    have e5 := congrArg Block.size es
+    exact ⟨blk', rfl, e1, e2, e3, e4, e5⟩
+
+theorem cellsKept (h : SFrame m M X) : CellsKept m M := by
+  intro b off q hq
+  unfold ptrCellAt at hq ⊢
+  cases hM : M.blocks b with
+  | none => simp only [hM, reduceCtorEq] at hq
+  | some blk' =>
+    simp only [hM] at hq
+    obtain ⟨blk, hm, hc⟩ := h.ints b blk' hM
+    have es := h.shape b
+    rw [hM, hm] at es
+    simp only [Option.map_some, Option.some.injEq] at es
+    simp only [hm]
+    by_cases hr : ReadOK blk' off 8 8
+    · simp only [hr, ↓reduceIte] at hq
+      have hbytes : Mem.getBytes blk off 8 = Mem.getBytes blk' off 8 := by
+        unfold Mem.getBytes
+        refine List.map_congr_left fun k hk => ?_
+        have hf := wholePtr_getBytes hq (List.mem_range.mp hk)
+        rcases hc (off + k) with e | ⟨x, e⟩
+        · exact e.symm
+        · rw [hf] at e; cases e
+      have hr' : ReadOK (eraseC blk') off 8 8 := hr
+      rw [es] at hr'
+      have hr'' : ReadOK blk off 8 8 := hr'
+      simp only [hr'', ↓reduceIte, hbytes]; exact hq
+    · simp only [hr, ↓reduceIte, reduceCtorEq] at hq
 
 theorem ptrsFrame (h : SFrame m M X) : PtrsFrame m M X := by
   intro slot o b off hs ⟨q, h1, h2⟩
@@ -190,7 +265,8 @@ theorem changesOnly (h : SFrame m M X) (hfr : Mem.Fresh m) {bs : List BlockId} (
   refine ⟨cs, ⟨Nat.le_of_eq hn.symm, fun b _ hb => h.blocks b fun hx => hb (hX b hx), fun b _ _ => ?_,
     fun b blk hb hg => (by rw [hnone b hb] at hg; cases hg), fun b blk hb hg => (by rw [hnone b hb] at hg; cases hg),
     fun b hb => hnone b (by rw [hn] at hb; exact hb), (by rw [e]; exact Nat.le_refl _), (by rw [e]; exact Nat.le_refl _),
-    fun i v hv => (by rw [h.choice]; exact hv), (by rw [e]), ?_⟩⟩
+    fun i v hv => (by rw [h.choice]; exact hv), fun i j hij => (by rw [h.rep]; exact hij),
+    fun i c hc => (by rw [h.choiceOf]; exact hc), (by rw [e]), ?_⟩⟩
   · have es := h.shape b
     cases h₂ : m.blocks b with
     | none =>
