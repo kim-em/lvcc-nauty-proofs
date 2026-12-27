@@ -122,7 +122,7 @@ theorem NautyState.keeps {m M : Mem} {H : Heap} {inf n : Nat} {ctx : Hex.GraphIs
     ⟨List.mem_cons_of_mem _ (List.mem_append_right _ (List.mem_flatMap.mpr ⟨q, hq, by simp⟩)),
       List.mem_cons_of_mem _ (List.mem_append_right _ (List.mem_flatMap.mpr ⟨q, hq, by simp⟩))⟩
   have hX := fun b (h1 : b ∈ [H.g, H.lab, H.ptn, H.orbits, H.canong, H.stats, H.active, H.fixedpts, H.firstcode,
-      H.canoncode, H.firsttc, H.firstlab, H.canonlab, H.workperm, H.work]) =>
+      H.canoncode, H.firsttc, H.firstlab, H.canonlab, H.workperm, H.work, H.dw]) =>
     (show b ∈ H.g :: heapBlocks H by
       rcases List.mem_cons.mp h1 with h | h
       · exact h ▸ List.mem_cons_self
@@ -149,6 +149,7 @@ theorem NautyState.keeps {m M : Mem} {H : Heap} {inf n : Nat} {ctx : Hex.GraphIs
       orbits := ⟨hP "orbits" _ (by decide) (hX _ (by simp)) hs.orbits.1,
         NatsAt.frame hF (hHn _ (hX _ (by simp))) hs.orbits.2⟩
       stats := hP "stats" _ (by decide) (hX _ (by simp)) hs.stats
+      defltwork := hP "defltwork" _ (by decide) (hX _ (by simp)) hs.defltwork
       grpsize := ⟨let ⟨x, hx⟩ := hs.grpsize.1; ⟨x, CellsAt.frame hF (hHn _ (hX _ (by simp))) hx⟩,
         let ⟨k, hk, hi⟩ := hs.grpsize.2; ⟨k, hk, CellsAt.frame hF (hHn _ (hX _ (by simp))) hi⟩⟩
       lab := NatsAt.frame hF (hHn _ (hX _ (by simp))) hs.lab

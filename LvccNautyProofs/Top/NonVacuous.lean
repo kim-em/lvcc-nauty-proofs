@@ -243,10 +243,12 @@ def heapBytes : Nat → List AByte
   | 11 => intTab 4 (fun _ => 0) nV                            -- firstlab
   | 12 => intTab 4 (fun _ => 0) nV                            -- canonlab
   | 13 => intTab 4 (fun _ => 0) nV                            -- workperm
-  | _ => intTab 8 (fun _ => 0) workWords                      -- work
+  | 14 => intTab 8 (fun _ => 0) workWords                     -- work
+  | _ => intTab 8 (fun _ => 0) (2 * Graphs.words nV)          -- defltwork
 
-/-- Heap block `k`'s address: 16-aligned, the blocks apart. -/
-def heapAddr (k : Nat) : Nat := 2 ^ 20 * (k + 1)
+/-- Heap block `k`'s address: 16-aligned, the blocks apart, and past
+`killAd` from block 15 (`defltwork`'s) on. -/
+def heapAddr (k : Nat) : Nat := 2 ^ 20 * (k + 1) + 2 ^ 20 * (k / 15)
 
 variable {L : Linked} (S : NautyLink L)
 
@@ -259,7 +261,7 @@ def H : Heap :=
   { lab := base S, ptn := base S + 1, orbits := base S + 2, g := base S + 3, canong := base S + 4,
     stats := base S + 5, active := base S + 6, fixedpts := base S + 7, firstcode := base S + 8,
     canoncode := base S + 9, firsttc := base S + 10, firstlab := base S + 11, canonlab := base S + 12,
-    workperm := base S + 13, work := base S + 14, tcells := [] }
+    workperm := base S + 13, work := base S + 14, dw := base S + 15, tcells := [] }
 
 /-- A pointer to heap block `k`. -/
 def hp (k off : Nat) : Ptr := .blk (base S + k) off .whole
@@ -285,7 +287,7 @@ def specials : List (String × List AByte) :=
    ("firsttc", pad 64 (fr (hp S 10 0))), ("firstlab", pad 64 (fr (hp S 11 0))),
    ("canonlab", pad 64 (fr (hp S 12 0))), ("workperm", pad 64 (fr (hp S 13 0))),
    ("workspace", pad 64 (fr (hp S 14 0))), ("worktop", pad 64 (fr (hp S 14 (8 * workWords)))),
-   ("fmptr", pad 64 (fr (hp S 14 0))),
+   ("fmptr", pad 64 (fr (hp S 14 0))), ("defltwork", pad 64 (fr (hp S 15 0))),
    ("getcanon", pad 64 (ints4 [1])), ("tc_level", pad 64 (ints4 [100])),
    ("eqlev_canon", pad 64 (ints4 [-1])), ("noncheaplevel", pad 64 (ints4 [1])),
    ("invarproc", pad 64 (fr (.addr 0))), ("usernodeproc", pad 64 (fr (.addr 0))),
@@ -299,7 +301,7 @@ static's 64 zero bytes, and no other block (so `MemOK`'s placement has
 finitely many blocks to place). -/
 noncomputable def blocks (b : BlockId) : Option Block :=
   if base S ≤ b then
-    if b - base S < 15 then some (heapBlk (heapBytes (b - base S)).length (heapAddr (b - base S)) (heapBytes (b - base S)))
+    if b - base S < 16 then some (heapBlk (heapBytes (b - base S)).length (heapAddr (b - base S)) (heapBytes (b - base S)))
     else none
   else if b = S.blk 0 "nauty_kill_request" then some killBlk
   else if h : ∃ q ∈ tabPairs, S.blk q.1 q.2 = b then some (tabBlk (Classical.choose h).2)
@@ -309,7 +311,7 @@ noncomputable def blocks (b : BlockId) : Option Block :=
   else none
 
 /-- **The memory.** -/
-noncomputable def mem : Mem := { Mem.empty with blocks := blocks S, next := base S + 15 }
+noncomputable def mem : Mem := { Mem.empty with blocks := blocks S, next := base S + 16 }
 
 /-! ## The blocks, looked up -/
 
@@ -359,7 +361,7 @@ theorem blk0_inj {x y : String} (hx : (0, x) ∈ staticPairs) (hy : (0, y) ∈ s
 
 theorem specials_names : (specials S).map Prod.fst =
     ["n", "m", "g", "canong", "orbits", "stats", "active", "fixedpts", "firstcode", "canoncode", "firsttc",
-      "firstlab", "canonlab", "workperm", "workspace", "worktop", "fmptr", "getcanon", "tc_level",
+      "firstlab", "canonlab", "workperm", "workspace", "worktop", "fmptr", "defltwork", "getcanon", "tc_level",
       "eqlev_canon", "noncheaplevel", "invarproc", "usernodeproc", "userautomproc", "userlevelproc",
       "usercanonproc", "dispatch"] := rfl
 
@@ -369,7 +371,7 @@ theorem specials_static {q : String × List AByte} (hq : q ∈ specials S) : (0,
   revert this; generalize q.1 = x; intro hx
   simp only [List.mem_cons, List.mem_nil_iff, or_false] at hx
   rcases hx with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
 
 theorem specials_blk_static {q : String × List AByte} (hq : q ∈ specials S) : S.blk 0 q.1 ∈ staticBlocks S := by
   rw [staticBlocks_eq]; exact List.mem_map.2 ⟨_, specials_static S hq, rfl⟩
@@ -449,7 +451,7 @@ theorem blocks_other {b : BlockId} (hs : b ∈ staticBlocks S) (hn : ¬ ∃ q �
     ↓reduceDIte, hs]
 
 /-- **Heap block `k`.** -/
-theorem blocks_heap {k : Nat} (hk : k < 15) :
+theorem blocks_heap {k : Nat} (hk : k < 16) :
     blocks S (base S + k) = some (heapBlk (heapBytes k).length (heapAddr k) (heapBytes k)) := by
   simp only [blocks, Nat.le_add_right, ↓reduceIte, Nat.add_sub_cancel_left, hk]
 
@@ -505,9 +507,10 @@ theorem xblk_static {b : BlockId} {c : List AByte} (hb : blocks S b = some (stBl
     XBlk (mem S) b 8 c :=
   xblk_stBlk S hb
 
-theorem dvd_heapAddr (k : Nat) : 16 ∣ heapAddr k := Nat.dvd_mul_right_of_dvd (by decide) _
+theorem dvd_heapAddr (k : Nat) : 16 ∣ heapAddr k := by
+  unfold heapAddr; exact Nat.dvd_add (Nat.dvd_mul_right_of_dvd (by decide) _) (Nat.dvd_mul_right_of_dvd (by decide) _)
 
-theorem xblk_heap {k : Nat} (hk : k < 15) : XBlk (mem S) (base S + k) 16 (heapBytes k) := by
+theorem xblk_heap {k : Nat} (hk : k < 16) : XBlk (mem S) (base S + k) 16 (heapBytes k) := by
   refine ⟨⟨heapBlk (heapBytes k).length (heapAddr k) (heapBytes k), blocks_heap S hk, rfl, rfl, rfl,
     .inr ⟨heapAddr k, rfl, dvd_heapAddr k⟩, .inr ⟨heapAddr k, rfl, dvd_heapAddr k⟩, rfl, fun _ => rfl⟩⟩
 
@@ -583,10 +586,10 @@ theorem snull {x : String} (hq : (x, pad 64 (fr (.addr 0))) ∈ specials S) :
   (xblk_static S (blocks_special S hq) (pad_fr _)).ptr (by decide) (by decide) (by rw [pad_fr]; decide)
     (slice_pad_fr _)
 
-theorem hlive (k : Nat) (hk : k < 15) {sz w : Nat} (hsz : sz ≤ (heapBytes k).length) (hw : w ∣ 16) :
+theorem hlive (k : Nat) (hk : k < 16) {sz w : Nat} (hsz : sz ≤ (heapBytes k).length) (hw : w ∣ 16) :
     LiveAt (mem S) (base S + k) sz w := (xblk_heap S hk).live hsz hw
 
-theorem hcell (k : Nat) (hk : k < 15) {off w : Nat} {v : Int} (hw : 0 < w) (hw16 : w ∣ 16) (hoff : w ∣ off)
+theorem hcell (k : Nat) (hk : k < 16) {off w : Nat} {v : Int} (hw : 0 < w) (hw16 : w ∣ 16) (hoff : w ∣ off)
     (hn : off + w ≤ (heapBytes k).length) (hb : slice (heapBytes k) off w = (bytesOfInt w v).map .int)
     (s : Bool) {v' : Int} (hv : wrapInt s w v = v') : CellsAt (mem S) (base S + k) off w s [v'] := by
   refine ⟨hlive S k hk (by simpa using hn) (Nat.dvd_trans (Nat.dvd_refl w) hw16), fun i hi => ?_⟩
@@ -599,13 +602,13 @@ theorem statsCell {off w : Nat} {v : Int} (hw : 0 < w) (hw16 : w ∣ 16) (hoff :
     CellsAt (mem S) (H S).stats off w s [v'] :=
   hcell S 5 (by decide) hw hw16 hoff hn hb s hv
 
-theorem heap_tab {k w len : Nat} {f : Nat → Nat} (hk : k < 15) (he : heapBytes k = intTab w f len) (hw : 0 < w)
+theorem heap_tab {k w len : Nat} {f : Nat → Nat} (hk : k < 16) (he : heapBytes k = intTab w f len) (hw : 0 < w)
     (hw16 : w ∣ 16) (s : Bool) {g : Nat → Int} (hg : ∀ i, i < len → wrapInt s w (f i) = g i) :
     CellsAt (mem S) (base S + k) 0 w s ((List.range len).map g) :=
   XBlk.tab (he ▸ xblk_heap S hk) hw hw16 s hg
 
 /-- An empty set at offset 0 of a heap block of two zero words. -/
-theorem emptySet {k : Nat} (hk : k < 15) (he : heapBytes k = intTab 8 (fun _ => 0) (Graphs.words nV)) :
+theorem emptySet {k : Nat} (hk : k < 16) (he : heapBytes k = intTab 8 (fun _ => 0) (Graphs.words nV)) :
     SetAt (mem S) nV (base S + k) 0 VSet.empty := by
   refine ⟨List.replicate (Graphs.words nV) 0, ?_, RefineModel.rep_empty nV⟩
   have := heap_tab S hk he (by decide) (by decide) false (g := fun _ => 0) (fun i _ => by simp [wrapInt])
@@ -941,9 +944,9 @@ theorem nautyState : NautyState S (mem S) (H S) inf ctx st := by
       · exact Nat.lt_of_lt_of_le (kept_lt S hb) (Nat.le_add_right _ _)
       · simp only [heapBlocks, H, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_nil_iff,
           or_false] at hb
-        have e : (mem S).next = base S + 15 := rfl
+        have e : (mem S).next = base S + 16 := rfl
         rw [e]
-        rcases hb with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+        rcases hb with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
           simp
     statsLive := hlive S 5 (by decide) (by decide) (by decide)
     ambHeap := fun b _ off q hq b₁ b₂ i h e => absurd e (ptrCell_not_amb S hq b₁ b₂ i h)
@@ -976,6 +979,7 @@ theorem nautyState : NautyState S (mem S) (H S) inf ctx st := by
       sint S (mem_specials S) (by decide) (by decide), snull S (mem_specials S), snull S (mem_specials S),
       snull S (mem_specials S), snull S (mem_specials S), snull S (mem_specials S),
       ⟨0, zstat S⟩, ⟨0, zstat S⟩, ⟨0, zstat S⟩⟩
+    defltwork := sptr S (mem_specials S)
     tcells := fun p hp => absurd hp (by simp [H])
     unshared := fun b hb blk hg => by
       obtain ⟨c, hc⟩ := blocks_low S hb
@@ -993,7 +997,7 @@ with alignment 1, type `unknown`, owner `envHeap`), revealed at a
 theorem heap_is_malloc : ∀ b ∈ heapBlocks (H S), ∃ sz a bs blk,
     (Mem.empty.alloc sz 1 .unknown (.object true) .envHeap false).1.blocks Mem.empty.next = some blk ∧
       16 ∣ a ∧ (mem S).blocks b = some (revealWrite blk a bs) := by
-  have hk : ∀ k, k < 15 → ∃ sz a bs blk,
+  have hk : ∀ k, k < 16 → ∃ sz a bs blk,
       (Mem.empty.alloc sz 1 .unknown (.object true) .envHeap false).1.blocks Mem.empty.next = some blk ∧
         16 ∣ a ∧ (mem S).blocks (base S + k) = some (revealWrite blk a bs) := by
     intro k hk
@@ -1001,7 +1005,7 @@ theorem heap_is_malloc : ∀ b ∈ heapBlocks (H S), ∃ sz a bs blk,
     exact ⟨_, _, _, blk, hb, dvd_heapAddr k, by rw [mem_blocks, blocks_heap S hk, he]⟩
   intro b hb
   simp only [heapBlocks, H, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_nil_iff, or_false] at hb
-  rcases hb with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  rcases hb with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · simpa using hk 0 (by decide)
   all_goals exact hk _ (by decide)
 

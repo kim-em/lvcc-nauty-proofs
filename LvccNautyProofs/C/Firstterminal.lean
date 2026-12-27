@@ -598,7 +598,7 @@ section
 variable {L : Linked} {S : NautyLink L}
 
 theorem heap_mem {H : Heap} {b : BlockId} (hb : b ∈ [H.g, H.lab, H.ptn, H.orbits, H.canong, H.stats, H.active,
-    H.fixedpts, H.firstcode, H.canoncode, H.firsttc, H.firstlab, H.canonlab, H.workperm, H.work]) :
+    H.fixedpts, H.firstcode, H.canoncode, H.firsttc, H.firstlab, H.canonlab, H.workperm, H.work, H.dw]) :
     b ∈ H.g :: heapBlocks H := by
   rcases List.mem_cons.mp hb with h | h
   · exact h ▸ List.mem_cons_self
@@ -612,13 +612,13 @@ theorem tcell_mem {H : Heap} {q : BlockId × BlockId} (hq : q ∈ H.tcells) :
 /-- The heap's fixed blocks are distinct. -/
 theorem heap_fixed_nodup {H : Heap} (hap : HeapApart S H) :
     [H.g, H.lab, H.ptn, H.orbits, H.canong, H.stats, H.active, H.fixedpts, H.firstcode, H.canoncode, H.firsttc,
-      H.firstlab, H.canonlab, H.workperm, H.work].Nodup :=
+      H.firstlab, H.canonlab, H.workperm, H.work, H.dw].Nodup :=
   hap.1.sublist ((List.sublist_append_left _ _).cons_cons _)
 
 /-- No tcell block is a fixed heap block. -/
 theorem heap_tcell_ne {H : Heap} (hap : HeapApart S H) {b : BlockId}
     (hb : b ∈ [H.lab, H.ptn, H.orbits, H.canong, H.stats, H.active, H.fixedpts, H.firstcode, H.canoncode,
-      H.firsttc, H.firstlab, H.canonlab, H.workperm, H.work]) {q : BlockId × BlockId} (hq : q ∈ H.tcells) :
+      H.firsttc, H.firstlab, H.canonlab, H.workperm, H.work, H.dw]) {q : BlockId × BlockId} (hq : q ∈ H.tcells) :
     b ≠ q.1 ∧ b ≠ q.2 := by
   have h := (List.nodup_append.mp (List.nodup_cons.mp hap.1).2).2.2 b hb
   exact ⟨h _ (List.mem_flatMap.mpr ⟨q, hq, by simp⟩), h _ (List.mem_flatMap.mpr ⟨q, hq, by simp⟩)⟩
@@ -764,6 +764,7 @@ theorem NautyState.frameFT {m M : Mem} {H : Heap} {inf n : Nat} {ctx : Hex.Graph
       orbits := ⟨hP _ _ _ _ (hS "orbits" (by decide) (by decide)) hs.orbits.1,
         NatsAt.frame hF (hX _ (by simp)) hs.orbits.2⟩
       stats := hP _ _ _ _ (hS "stats" (by decide) (by decide)) hs.stats
+      defltwork := hP _ _ _ _ (hS "defltwork" (by decide) (by decide)) hs.defltwork
       grpsize := ⟨hg1, hg2⟩
       lab := NatsAt.frame hF (hX _ (by simp)) hs.lab
       ptn := PtnAt.frame hF (hX _ (by simp)) hs.ptn

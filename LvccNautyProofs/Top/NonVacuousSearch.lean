@@ -74,7 +74,7 @@ theorem heapBytes_len (k : Nat) : (heapBytes k).length ≤ 16000 := by
 low block (`lowBlocks`) of at most 4096 bytes, aligned to 8, not shared, at no
 address. -/
 theorem blocks_cases {b : Nat} {blk : Block} (h : (mem S).blocks b = some blk) :
-    (base S ≤ b ∧ b - base S < 15 ∧ ∃ bs : List AByte, (∀ x ∈ bs, ∃ v, x = .int v) ∧ bs.length ≤ 16000 ∧
+    (base S ≤ b ∧ b - base S < 16 ∧ ∃ bs : List AByte, (∀ x ∈ bs, ∃ v, x = .int v) ∧ bs.length ≤ 16000 ∧
         blk = heapBlk bs.length (heapAddr (b - base S)) bs) ∨
       (b = S.blk 0 "nauty_kill_request" ∧ blk = killBlk) ∨
       (b < base S ∧ b ≠ S.blk 0 "nauty_kill_request" ∧ b ∈ lowBlocks S ∧
@@ -84,7 +84,7 @@ theorem blocks_cases {b : Nat} {blk : Block} (h : (mem S).blocks b = some blk) :
   unfold NonVacuous.blocks at h
   by_cases hb : base S ≤ b
   · simp only [hb, ↓reduceIte] at h
-    by_cases hk : b - base S < 15
+    by_cases hk : b - base S < 16
     · simp only [hk, ↓reduceIte, Option.some.injEq] at h
       exact .inl ⟨hb, hk, _, fun x hx => heapBytes_int _ hx, heapBytes_len _, h.symm⟩
     · simp [hk] at h
@@ -194,7 +194,7 @@ theorem idx_inj {b b' : Nat} (hb : b ∈ lowBlocks S) (hb' : b' ∈ lowBlocks S)
 
 /-- Each block's place and extent: `[pl b, pl b + size)`. -/
 theorem extent {b : Nat} {blk : Block} (h : (mem S).blocks b = some blk) :
-    (base S ≤ b ∧ b - base S < 15 ∧ pl S b = heapAddr (b - base S) ∧ blk.size ≤ 16000) ∨
+    (base S ≤ b ∧ b - base S < 16 ∧ pl S b = heapAddr (b - base S) ∧ blk.size ≤ 16000) ∨
       (b = S.blk 0 "nauty_kill_request" ∧ pl S b = killAd ∧ blk.size = 64) ∨
       (b ∈ lowBlocks S ∧ pl S b = 4096 * ((lowBlocks S).idxOf b + 1) ∧ blk.size ≤ 4096) ∨
       (b ∈ fnBlocks S ∧ pl S b = fnAddr ((fnBlocks S).idxOf b) ∧ blk.size = 1) := by
@@ -206,7 +206,7 @@ theorem extent {b : Nat} {blk : Block} (h : (mem S).blocks b = some blk) :
   · exact .inr (.inr (.inr ⟨hf, pl_fn S hf, rfl⟩))
 
 theorem consistent : Consistent (mem S) (pl S) := by
-  have hha : ∀ k, heapAddr k = 2 ^ 20 * (k + 1) := fun _ => rfl
+  have hha : ∀ k, heapAddr k = 2 ^ 20 * (k + 1) + 2 ^ 20 * (k / 15) := fun _ => rfl
   have hka : killAd = 2 ^ 20 * 16 := rfl
   have hfa : ∀ i, fnAddr i = 2 ^ 19 + 8 * (i + 1) := fun _ => rfl
   have hab : addrBound = 2 ^ 47 := rfl
@@ -216,7 +216,7 @@ theorem consistent : Consistent (mem S) (pl S) := by
     · have hpl : pl S b = heapAddr (b - base S) := by simp [pl, hb₁]
       refine Block.placed_of_le (Nat.mod_one _) ?_ ?_ ?_
       · rw [hpl, hha]; omega
-      · have h15 : b - base S < 15 := hk
+      · have h15 : b - base S < 16 := hk
         simp only [heapBlk, mkBlk]; rw [hpl, hha, hab]; omega
       · intro a ha; simp only [heapBlk, mkBlk, Option.some.injEq] at ha; rw [hpl, ha]
     · have hpl : pl S (S.blk 0 "nauty_kill_request") = killAd := by simp [pl, Nat.not_le.2 (kill_lt S)]
@@ -258,9 +258,9 @@ theorem blk_died {b : Nat} {blk : Block} (h : (mem S).blocks b = some blk) : blk
 theorem blk_exposed {b : Nat} {blk : Block} (h : (mem S).blocks b = some blk) : blk.exposed = blk.shared := by
   rcases blocks_cases S h with ⟨-, -, _, -, -, rfl⟩ | ⟨-, rfl⟩ | ⟨-, -, -, _, _, -, rfl⟩ | ⟨-, _, rfl⟩ <;> rfl
 
-theorem blocks_none {b : Nat} (hb : base S + 15 ≤ b) : NonVacuous.blocks S b = none := by
+theorem blocks_none {b : Nat} (hb : base S + 16 ≤ b) : NonVacuous.blocks S b = none := by
   have h1 : base S ≤ b := by omega
-  have h2 : ¬ b - base S < 15 := by omega
+  have h2 : ¬ b - base S < 16 := by omega
   simp only [NonVacuous.blocks, h1, h2, ↓reduceIte]
 
 /-- **`MemOK` holds.** -/
@@ -330,7 +330,7 @@ theorem allTables : AllTables S (mem S) := by
       fun j hj => ?_⟩
     rw [hx.cell (by decide) (by decide) ⟨j, rfl⟩ (by rw [len_count]; omega) (slice_intTab hj) true]
     exact congrArg some (wrap4 (popc8_le j))
-  · exact Nat.lt_of_lt_of_le (const_lt S hb) (Nat.le_add_right _ 15)
+  · exact Nat.lt_of_lt_of_le (const_lt S hb) (Nat.le_add_right _ 16)
   · have hc : (∃ q ∈ tabPairs, b = S.blk q.1 q.2) ∨ b = S.blk 0 "nauty_kill_request" := by
       unfold constBlocks at hb
       rcases List.mem_append.1 hb with h | h
@@ -348,14 +348,14 @@ theorem allTables : AllTables S (mem S) := by
 /-! ## The heap apart, the scratch arrays unallocated -/
 
 /-- The heap's blocks, `H.g` first: `base S` plus these. -/
-def heapIdx : List Nat := [3, 0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+def heapIdx : List Nat := [3, 0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
 
 theorem heap_eq : (H S).g :: heapBlocks (H S) = heapIdx.map (base S + ·) := rfl
 
-theorem heap_mem {b : Nat} (hb : b ∈ (H S).g :: heapBlocks (H S)) : base S ≤ b ∧ b < base S + 15 := by
+theorem heap_mem {b : Nat} (hb : b ∈ (H S).g :: heapBlocks (H S)) : base S ≤ b ∧ b < base S + 16 := by
   rw [heap_eq] at hb
   obtain ⟨k, hk, rfl⟩ := List.mem_map.1 hb
-  have : k < 15 := (by decide : ∀ k ∈ heapIdx, k < 15) k hk
+  have : k < 16 := (by decide : ∀ k ∈ heapIdx, k < 16) k hk
   omega
 
 /-- **`HeapApart` holds.** -/

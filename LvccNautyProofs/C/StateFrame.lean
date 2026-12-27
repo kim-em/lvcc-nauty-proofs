@@ -242,8 +242,8 @@ theorem heap_ne_ptn {H : Heap} (hap : HeapApart S H) :
   case refine_15 =>
     intro p hp
     obtain ⟨a, c⟩ := p
-    exact ⟨fun e => h.2.2.1.2.2.2.2.2.2.2.2.2.2.2.2.2 ⟨(a, c), hp, Or.inl e.symm⟩,
-      fun e => h.2.2.1.2.2.2.2.2.2.2.2.2.2.2.2.2 ⟨(a, c), hp, Or.inr (Or.inl e.symm)⟩⟩
+    exact ⟨fun e => h.2.2.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2 ⟨(a, c), hp, Or.inl e.symm⟩,
+      fun e => h.2.2.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2 ⟨(a, c), hp, Or.inr (Or.inl e.symm)⟩⟩
   all_goals (intro e; simp_all)
 end
 
@@ -281,7 +281,7 @@ theorem NautyState.frameRecover {m M : Mem} {H : Heap} {inf n : Nat} {ctx : Hex.
     intro b hb
     rcases List.mem_cons.mp hb with h | h
     · exact h ▸ List.mem_cons_self
-    · exact List.mem_cons_of_mem _ (List.mem_append_left _ h)
+    · exact List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_append_left [H.dw] h))
   have hX := fun b (h1 : b ∈ [H.g, H.lab, H.ptn, H.orbits, H.canong, H.stats, H.active, H.fixedpts, H.firstcode,
       H.canoncode, H.firsttc, H.firstlab, H.canonlab, H.workperm, H.work]) h2 => hH b (hcore b h1) h2
   exact
@@ -293,6 +293,7 @@ theorem NautyState.frameRecover {m M : Mem} {H : Heap} {inf n : Nat} {ctx : Hex.
       orbits := ⟨hP _ _ _ _ (hS "orbits" (by decide) (by decide)) hs.orbits.1,
         NatsAt.frame hF (hX _ (by simp) n3) hs.orbits.2⟩
       stats := hP _ _ _ _ (hS "stats" (by decide) (by decide)) hs.stats
+      defltwork := hP _ _ _ _ (hS "defltwork" (by decide) (by decide)) hs.defltwork
       grpsize := ⟨let ⟨x, hx⟩ := hs.grpsize.1; ⟨x, CellsAt.frame hF (hX _ (by simp) n5) hx⟩,
         let ⟨k, hk, hi⟩ := hs.grpsize.2; ⟨k, hk, CellsAt.frame hF (hX _ (by simp) n5) hi⟩⟩
       lab := NatsAt.frame hF (hX _ (by simp) n2) hs.lab

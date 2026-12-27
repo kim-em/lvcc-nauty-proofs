@@ -80,9 +80,9 @@ variable {L : Linked} (S : NautyLink L)
 /-- Eight zero bytes. -/
 def z8 : List AByte := List.replicate 8 (.int 0)
 
-/-- **The heap's bytes**: blocks 0 to 14 as `NonVacuous.heapBytes` lays
-them out, holding `T`; then chain node `i` (block `15 + 2 i`: `next`, then
-`tcellptr` to block `16 + 2 i`) and its cell (16 zero bytes). -/
+/-- **The heap's bytes**: blocks 0 to 15 as `NonVacuous.heapBytes` lays
+them out, holding `T`; then chain node `i` (block `16 + 2 i`: `next`, then
+`tcellptr` to block `17 + 2 i`) and its cell (16 zero bytes). -/
 def heapBytesG : Nat → List AByte
   | 0 => intTab 4 (fun j => T.lab[j]!) nV
   | 1 => intTab 4 (fun j => ptnEnc T.ptn[j]!) nV
@@ -99,8 +99,9 @@ def heapBytesG : Nat → List AByte
   | 12 => intTab 4 (fun j => T.canonlab[j]!) nV
   | 13 => intTab 4 (fun _ => 0) nV
   | 14 => intTab 8 (autoWord T.autos) workWords
-  | k + 15 =>
-    if k % 2 = 0 then (if k / 2 + 1 < c then fr (hp S (k + 17) 0) else z8) ++ fr (hp S (k + 16) 0)
+  | 15 => intTab 8 (fun _ => 0) (2 * Graphs.words nV)
+  | k + 16 =>
+    if k % 2 = 0 then (if k / 2 + 1 < c then fr (hp S (k + 18) 0) else z8) ++ fr (hp S (k + 17) 0)
     else List.replicate 16 (.int 0)
 
 /-- Heap block `k`'s address: `NonVacuous.heapAddr` for the first 15, the
@@ -108,7 +109,7 @@ chain's past `killAd`. -/
 def heapAddrG (k : Nat) : Nat := if k < 15 then heapAddr k else 2 ^ 20 * (k + 2)
 
 /-- The number of heap blocks. -/
-abbrev nH : Nat := 15 + 2 * c
+abbrev nH : Nat := 16 + 2 * c
 
 /-- The pointer `fmptr` holds: `2 m autos.size` words into the workspace. -/
 def fmOff : Nat := 8 * 2 * Graphs.words nV * T.autos.size
@@ -124,7 +125,7 @@ def specialsG : List (String × List AByte) :=
    ("firsttc", pad 64 (fr (hp S 10 0))), ("firstlab", pad 64 (fr (hp S 11 0))),
    ("canonlab", pad 64 (fr (hp S 12 0))), ("workperm", pad 64 (fr (hp S 13 0))),
    ("workspace", pad 64 (fr (hp S 14 0))), ("worktop", pad 64 (fr (hp S 14 (8 * workWords)))),
-   ("fmptr", pad 64 (fr (hp S 14 (fmOff T)))),
+   ("fmptr", pad 64 (fr (hp S 14 (fmOff T)))), ("defltwork", pad 64 (fr (hp S 15 0))),
    ("getcanon", pad 64 (ints4 [1])), ("tc_level", pad 64 (ints4 [100])),
    ("samerows", pad 64 (ints4 [(T.samerows : Int)])), ("comp_canon", pad 64 (ints4 [T.compCanon])),
    ("eqlev_first", pad 64 (ints4 [(T.eqlevFirst : Int)])), ("eqlev_canon", pad 64 (ints4 [T.eqlevCanon])),
@@ -132,7 +133,7 @@ def specialsG : List (String × List AByte) :=
    ("canonlevel", pad 64 (ints4 [(T.canonlevel : Int)])), ("noncheaplevel", pad 64 (ints4 [(T.noncheaplevel : Int)])),
    ("allsamelevel", pad 64 (ints4 [(T.allsamelevel : Int)])), ("cosetindex", pad 64 (ints4 [(T.cosetindex : Int)])),
    ("stabvertex", pad 64 (ints4 [(T.stabvertex : Int)])),
-   ("tcnode0", pad 64 (if 0 < c then fr (hp S 15 0) else [])),
+   ("tcnode0", pad 64 (if 0 < c then fr (hp S 16 0) else [])),
    ("invarproc", pad 64 (fr (.addr 0))), ("usernodeproc", pad 64 (fr (.addr 0))),
    ("userautomproc", pad 64 (fr (.addr 0))), ("userlevelproc", pad 64 (fr (.addr 0))),
    ("usercanonproc", pad 64 (fr (.addr 0))),
@@ -157,11 +158,11 @@ noncomputable def memG : Mem := { Mem.empty with blocks := blocksG T c S, next :
 
 /-- **The ghost heap**: `NonVacuous.H`, with the chain and the written extents `d`. -/
 def HG (d : Defined) : Heap :=
-  { H S with tcells := (List.range c).map (fun i => (base S + 15 + 2 * i, base S + 16 + 2 * i)), dfn := d }
+  { H S with tcells := (List.range c).map (fun i => (base S + 16 + 2 * i, base S + 17 + 2 * i)), dfn := d }
 
 theorem specialsG_names : (specialsG T c S).map Prod.fst =
     ["n", "m", "g", "canong", "orbits", "stats", "active", "fixedpts", "firstcode", "canoncode", "firsttc",
-     "firstlab", "canonlab", "workperm", "workspace", "worktop", "fmptr", "getcanon", "tc_level", "samerows",
+     "firstlab", "canonlab", "workperm", "workspace", "worktop", "fmptr", "defltwork", "getcanon", "tc_level", "samerows",
      "comp_canon", "eqlev_first", "eqlev_canon", "gca_first", "gca_canon", "canonlevel", "noncheaplevel",
      "allsamelevel", "cosetindex", "stabvertex", "tcnode0", "invarproc", "usernodeproc", "userautomproc",
      "userlevelproc", "usercanonproc", "dispatch"] := rfl
@@ -175,7 +176,7 @@ theorem specialsG_static {q : String × List AByte} (hq : q ∈ specialsG T c S)
   simp only [List.mem_cons, List.mem_nil_iff, or_false] at h
   rcases h with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl <;> decide
+    rfl | rfl | rfl | rfl <;> decide
 
 theorem specialsG_blk_static {q : String × List AByte} (hq : q ∈ specialsG T c S) :
     S.blk 0 q.1 ∈ staticBlocks S := by
@@ -254,9 +255,9 @@ theorem heapBytesG_byte {k : Nat} (hk : k < nH c) {x : AByte} (h : x ∈ heapByt
     (∃ v, x = .int v) ∨ ∃ k' i, k' < nH c ∧ x = .frag (hp S k' 0) i := by
   match k, hk, h with
   | 0, _, h | 1, _, h | 2, _, h | 3, _, h | 4, _, h | 6, _, h | 7, _, h | 8, _, h | 9, _, h | 10, _, h
-  | 11, _, h | 12, _, h | 13, _, h | 14, _, h => exact .inl (intTab_int h)
+  | 11, _, h | 12, _, h | 13, _, h | 14, _, h | 15, _, h => exact .inl (intTab_int h)
   | 5, _, h => exact .inl (statsBytesG_int T h)
-  | k + 15, hk, h =>
+  | k + 16, hk, h =>
     simp only [heapBytesG] at h
     split at h
     · rename_i he
@@ -278,10 +279,10 @@ theorem len_ints4 (cs : List Int) : (ints4 cs).length = 4 * cs.length := by
 
 theorem heapBytesG_len (k : Nat) : (heapBytesG T c S k).length ≤ 16000 := by
   match k with
-  | 0 | 1 | 2 | 3 | 4 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 =>
+  | 0 | 1 | 2 | 3 | 4 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 =>
     simp only [heapBytesG, length_intTab, words_nV, workWords, nV]; omega
   | 5 => simp [heapBytesG, statsBytesG, u8s, len_ints4, bytesOfInt]
-  | k + 15 =>
+  | k + 16 =>
     simp only [heapBytesG]
     split
     · split <;> simp [fr, z8]
@@ -382,7 +383,11 @@ theorem extentG {b : Nat} {blk : Block} (h : (memG T c S).blocks b = some blk) :
 variable {c} in
 theorem consistentG (hc : c ≤ 1000) : Consistent (memG T c S) (plG S) := by
   have hfa : ∀ i, fnAddr i = 2 ^ 19 + 8 * (i + 1) := fun _ => rfl
-  have hha : ∀ k, heapAddrG k = if k < 15 then 2 ^ 20 * (k + 1) else 2 ^ 20 * (k + 2) := fun _ => rfl
+  have hha : ∀ k, heapAddrG k = if k < 15 then 2 ^ 20 * (k + 1) else 2 ^ 20 * (k + 2) := fun k => by
+    unfold heapAddrG heapAddr
+    split
+    · rw [Nat.div_eq_of_lt ‹_›, Nat.mul_zero, Nat.add_zero]
+    · rfl
   have hka : killAd = 2 ^ 20 * 16 := rfl
   have hab : addrBound = 2 ^ 47 := rfl
   refine ⟨fun b blk hb => ?_, fun b b' blk blk' hne hb hb' _ _ => ?_, fun c hc => by cases hc⟩
@@ -618,13 +623,13 @@ theorem allTablesG : AllTables S (memG T c S) := by
 /-! ## The heap apart, the scratch arrays unallocated -/
 
 /-- The chain's blocks, as offsets past `base S`. -/
-def chainIdx : List Nat := (List.range c).flatMap fun i => [15 + 2 * i, 16 + 2 * i]
+def chainIdx : List Nat := (List.range c).flatMap fun i => [16 + 2 * i, 17 + 2 * i]
 
 theorem heapG_eq (d : Defined) : (HG c S d).g :: heapBlocks (HG c S d) = (heapIdx ++ chainIdx c).map (base S + ·) := by
   simp only [HG, H, heapBlocks, heapIdx, chainIdx, List.map_flatMap, List.flatMap_map, List.map_cons,
     List.map_nil, List.cons_append, List.nil_append, Nat.add_zero, Nat.add_assoc]
 
-theorem chainIdx_mem {k : Nat} (h : k ∈ chainIdx c) : 15 ≤ k ∧ k < nH c := by
+theorem chainIdx_mem {k : Nat} (h : k ∈ chainIdx c) : 16 ≤ k ∧ k < nH c := by
   simp only [chainIdx, List.mem_flatMap, List.mem_range, List.mem_cons, List.mem_nil_iff, or_false] at h
   obtain ⟨i, hi, rfl | rfl⟩ := h <;> (unfold nH; omega)
 
@@ -632,7 +637,7 @@ theorem chainIdx_nodup : (chainIdx c).Nodup := by
   induction c with
   | zero => exact List.nodup_nil
   | succ c ih =>
-    have e : chainIdx (c + 1) = chainIdx c ++ [15 + 2 * c, 16 + 2 * c] := by
+    have e : chainIdx (c + 1) = chainIdx c ++ [16 + 2 * c, 17 + 2 * c] := by
       simp [chainIdx, List.range_succ, List.flatMap_append]
     rw [e, List.nodup_append]
     refine ⟨ih, by simp, fun a ha b hb => ?_⟩
@@ -646,7 +651,7 @@ theorem heapG_mem {d : Defined} {b : Nat} (hb : b ∈ (HG c S d).g :: heapBlocks
   rw [heapG_eq] at hb
   obtain ⟨k, hk, rfl⟩ := List.mem_map.1 hb
   rcases List.mem_append.1 hk with hk | hk
-  · have : k < 15 := (by decide : ∀ k ∈ heapIdx, k < 15) k hk
+  · have : k < 16 := (by decide : ∀ k ∈ heapIdx, k < 16) k hk
     unfold nH; omega
   · have := chainIdx_mem c hk
     omega
@@ -658,7 +663,7 @@ theorem heapApartG (d : Defined) : HeapApart S (HG c S d) := by
     refine List.pairwise_map.2 ((List.nodup_append.2 ⟨by decide, chainIdx_nodup c, ?_⟩).imp
       fun h e => h (Nat.add_left_cancel e))
     intro a ha b hb
-    have h1 : a < 15 := (by decide : ∀ k ∈ heapIdx, k < 15) a ha
+    have h1 : a < 16 := (by decide : ∀ k ∈ heapIdx, k < 16) a ha
     have := (chainIdx_mem c hb).1
     omega
   · exact absurd (static_lt S hs) (Nat.not_lt.2 (heapG_mem c S hb).1)
@@ -752,7 +757,9 @@ theorem static_lt_nextG : ∀ b ∈ staticBlocks S, b < (memG T c S).next := fun
 /-! ## Reading the heap -/
 
 theorem dvd_heapAddrG (k : Nat) : 16 ∣ heapAddrG k := by
-  unfold heapAddrG heapAddr; split <;> exact Nat.dvd_mul_right_of_dvd (by decide) _
+  unfold heapAddrG; split
+  · exact dvd_heapAddr _
+  · exact Nat.dvd_mul_right_of_dvd (by decide) _
 
 theorem xblkG_heap {k : Nat} (hk : k < nH c) : XBlk (memG T c S) (base S + k) 16 (heapBytesG T c S k) :=
   ⟨⟨_, blocksG_heap T c S hk, rfl, rfl, rfl, .inr ⟨heapAddrG k, rfl, dvd_heapAddrG k⟩,
@@ -980,18 +987,18 @@ theorem natsIfG {k : Nat} (hk : k < 15) {a : Array Nat} (he : heapBytesG T c S k
   · exact liveG T c S (by unfold nH; omega) (by rw [he, length_intTab]; exact Nat.le_refl _) (by decide)
 
 theorem tcellG (i : Nat) (hi : i < c) :
-    LiveAt (memG T c S) (base S + 15 + 2 * i) 16 8 ∧
-      LiveAt (memG T c S) (base S + 16 + 2 * i) (8 * Graphs.words nV) 8 := by
-  have k1 : 2 * i + 15 < nH c := by unfold nH; omega
-  have k2 : (2 * i + 1) + 15 < nH c := by unfold nH; omega
+    LiveAt (memG T c S) (base S + 16 + 2 * i) 16 8 ∧
+      LiveAt (memG T c S) (base S + 17 + 2 * i) (8 * Graphs.words nV) 8 := by
+  have k1 : 2 * i + 16 < nH c := by unfold nH; omega
+  have k2 : (2 * i + 1) + 16 < nH c := by unfold nH; omega
   have l1 := liveG T c S k1 (sz := 16) (w := 8) (by
     simp only [heapBytesG, show 2 * i % 2 = 0 by omega, ↓reduceIte]
     split <;> simp [fr, z8]) (by decide)
   have l2 := liveG T c S k2 (sz := 16) (w := 8) (by
     simp only [heapBytesG, show (2 * i + 1) % 2 = 1 by omega]
     simp) (by decide)
-  rw [show base S + (2 * i + 15) = base S + 15 + 2 * i by omega] at l1
-  rw [show base S + (2 * i + 1 + 15) = base S + 16 + 2 * i by omega] at l2
+  rw [show base S + (2 * i + 16) = base S + 16 + 2 * i by omega] at l1
+  rw [show base S + (2 * i + 1 + 16) = base S + 17 + 2 * i by omega] at l2
   exact ⟨l1, by rw [words_nV]; exact l2⟩
 
 theorem tcellsG (d : Defined) : ∀ p ∈ (HG c S d).tcells,
@@ -1017,14 +1024,14 @@ theorem slice_tail8 (a bs : List AByte) (ha : a.length = 8) (hb : 8 ≤ bs.lengt
   rw [List.getElem?_append_right (by omega), ha, Nat.add_sub_cancel_left]
 
 /-- A node's bytes: `next` then `tcellptr`. -/
-theorem nodeBytes (i : Nat) : heapBytesG T c S (2 * i + 15) =
-    (if i + 1 < c then fr (hp S (2 * i + 17) 0) else z8) ++ fr (hp S (2 * i + 16) 0) := by
+theorem nodeBytes (i : Nat) : heapBytesG T c S (2 * i + 16) =
+    (if i + 1 < c then fr (hp S (2 * i + 18) 0) else z8) ++ fr (hp S (2 * i + 17) 0) := by
   simp only [heapBytesG, show 2 * i % 2 = 0 by omega, ↓reduceIte, show 2 * i / 2 = i by omega]
 
 theorem tcnode0G :
     NextAt (memG T c S) (S.blk 0 "tcnode0") 0 (((List.range c).map
-      (fun i => (base S + 15 + 2 * i, base S + 16 + 2 * i))).head?.map (·.1)) := by
-  have hq : ("tcnode0", pad 64 (if 0 < c then fr (hp S 15 0) else [])) ∈ specialsG T c S := by
+      (fun i => (base S + 16 + 2 * i, base S + 17 + 2 * i))).head?.map (·.1)) := by
+  have hq : ("tcnode0", pad 64 (if 0 < c then fr (hp S 16 0) else [])) ∈ specialsG T c S := by
     simp [specialsG]
   rcases Nat.eq_zero_or_pos c with h0 | h0
   · subst h0
@@ -1037,30 +1044,30 @@ theorem tcnode0G :
     exact sptrG T (k + 1) S hq
 
 theorem nodeG (i : Nat) (hi : i < c) :
-    NextAt (memG T c S) (base S + 15 + 2 * i) 0
-      (((List.range c).map (fun i => (base S + 15 + 2 * i, base S + 16 + 2 * i)))[i + 1]?.map (·.1)) ∧
-    PtrToAt (memG T c S) (base S + 15 + 2 * i) 8 (base S + 16 + 2 * i) 0 := by
-  have k1 : 2 * i + 15 < nH c := by unfold nH; omega
+    NextAt (memG T c S) (base S + 16 + 2 * i) 0
+      (((List.range c).map (fun i => (base S + 16 + 2 * i, base S + 17 + 2 * i)))[i + 1]?.map (·.1)) ∧
+    PtrToAt (memG T c S) (base S + 16 + 2 * i) 8 (base S + 17 + 2 * i) 0 := by
+  have k1 : 2 * i + 16 < nH c := by unfold nH; omega
   have hx := xblkG_heap T c S k1
   rw [nodeBytes] at hx
-  rw [show base S + (2 * i + 15) = base S + 15 + 2 * i by omega] at hx
+  rw [show base S + (2 * i + 16) = base S + 16 + 2 * i by omega] at hx
   have tl : ∀ a : List AByte, a.length = 8 →
-      XBlk (memG T c S) (base S + 15 + 2 * i) 16 (a ++ fr (hp S (2 * i + 16) 0)) →
-      PtrToAt (memG T c S) (base S + 15 + 2 * i) 8 (base S + 16 + 2 * i) 0 := by
+      XBlk (memG T c S) (base S + 16 + 2 * i) 16 (a ++ fr (hp S (2 * i + 17) 0)) →
+      PtrToAt (memG T c S) (base S + 16 + 2 * i) 8 (base S + 17 + 2 * i) 0 := by
     intro a ha hx
-    have h2 := slice_head8 (fr (hp S (2 * i + 16) 0)) [] (by simp [fr])
+    have h2 := slice_head8 (fr (hp S (2 * i + 17) 0)) [] (by simp [fr])
     rw [List.append_nil] at h2
-    refine ⟨hp S (2 * i + 16) 0, hx.ptr (by decide) (by decide) (by simp [ha, fr])
+    refine ⟨hp S (2 * i + 17) 0, hx.ptr (by decide) (by decide) (by simp [ha, fr])
       (by rw [slice_tail8 _ _ ha (by simp [fr]), h2]), .inl ?_⟩
-    rw [show base S + 16 + 2 * i = base S + (2 * i + 16) by omega]; rfl
+    rw [show base S + 17 + 2 * i = base S + (2 * i + 17) by omega]; rfl
   by_cases h : i + 1 < c
   · rw [if_pos h] at hx
     refine ⟨?_, tl _ (by simp [fr]) hx⟩
     rw [List.getElem?_map, List.getElem?_range h]
     simp only [Option.map_some, NextAt]
-    refine ⟨hp S (2 * i + 17) 0, hx.ptr (by decide) (by decide) (by simp [fr])
+    refine ⟨hp S (2 * i + 18) 0, hx.ptr (by decide) (by decide) (by simp [fr])
       (slice_head8 _ _ (by simp [fr])), .inl ?_⟩
-    rw [show base S + 15 + 2 * (i + 1) = base S + (2 * i + 17) by omega]; rfl
+    rw [show base S + 16 + 2 * (i + 1) = base S + (2 * i + 18) by omega]; rfl
   · rw [if_neg h] at hx
     refine ⟨?_, tl _ (by simp [z8]) hx⟩
     rw [List.getElem?_map, List.getElem?_eq_none (by simp; omega)]
@@ -1134,6 +1141,7 @@ theorem nautyStateG {d : Defined} (hF : Fits T d) : NautyState S (memG T c S) (H
     chain := ?_
     dispatch := ?_
     options := ?_
+    defltwork := sptrG T c S (specialsG_mem T c S)
     tcells := ?_
     unshared := ?_
     lt := fun b hb => by

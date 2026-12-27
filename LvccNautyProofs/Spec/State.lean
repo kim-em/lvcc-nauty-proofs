@@ -127,6 +127,11 @@ structure Heap where
   canonlab : BlockId
   workperm : BlockId
   work : BlockId
+  /-- `defltwork`'s block (nauty.c's `DYNALLOC1` of `defltwork`, `defltwork_sz`):
+  no search function writes it or its static; `nauty()`'s tail frees it
+  (`nauty_freedyn`'s `DYNFREE(defltwork, defltwork_sz)`, on the path as
+  `n ≥ 320` is). Not in `heapCore`, so never in a node call's frame. -/
+  dw : BlockId
   /-- The `tcnode` chain: level `l`'s node and its `tcell` (nauty.c:559-587). -/
   tcells : List (BlockId × BlockId)
   /-- What the search has written of the unwritten arrays (v7). -/
@@ -239,7 +244,7 @@ end
 /-- The blocks of the ghost heap. -/
 def heapBlocks (H : Heap) : List BlockId :=
   [H.lab, H.ptn, H.orbits, H.canong, H.stats, H.active, H.fixedpts, H.firstcode, H.canoncode, H.firsttc,
-    H.firstlab, H.canonlab, H.workperm, H.work] ++ H.tcells.flatMap fun p => [p.1, p.2]
+    H.firstlab, H.canonlab, H.workperm, H.work, H.dw] ++ H.tcells.flatMap fun p => [p.1, p.2]
 
 /-- The statics of nauty.c, nautil.c and naugraph.c (with `MAXN` 0), as their
 units resolve them: what a call into nauty may change besides its arguments. -/
@@ -337,6 +342,9 @@ structure NautyState {L : Linked} (S : NautyLink L) (m : Mem) (H : Heap) (inf : 
   dispatch : DispatchAt S m n
   /-- The option copies the search reads. -/
   options : OptionsAt S m
+  /-- `defltwork`'s pointer (the `DYNALLOC1` in `nauty()`): the tail's
+  `DYNFREE(defltwork, defltwork_sz)` reads it after the search. -/
+  defltwork : PtrToAt m (S.blk 0 "defltwork") 0 H.dw 0
   /-- The `tcnode` chain: each level's node block and `tcell` block live, the
   cell of room for `words n` words (its contents are each level's own). -/
   tcells : ∀ p ∈ H.tcells, LiveAt m p.1 16 8 ∧ LiveAt m p.2 (8 * TrackerTheorems.Graphs.words n) 8
