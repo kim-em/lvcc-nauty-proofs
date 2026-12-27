@@ -88,9 +88,13 @@ def startBlocks : List BlockId :=
 
 /-- **`nauty()`'s precondition at naugraph.c:676** (module documentation). -/
 structure NautyPre (n : Nat) (G : TrackerTheorems.Graphs.Graph n) (bg bl bpt bo bopt bst bh bw : BlockId)
-    (args : List Val) (m : Mem) : Prop where
-  args : ArgsAre m args [pb bg, pb bl, pb bpt, .ptr (.addr 0), pb bo, pb bopt, pb bst, pb bw,
+    (vs : List Val) (m : Mem) : Prop where
+  args : ArgsAre m vs [pb bg, pb bl, pb bpt, .ptr (.addr 0), pb bo, pb bopt, pb bst, pb bw,
     iv (1000 * mw n), iv (mw n), iv n, pb bh]
+  /-- `options` and `stats` are densenauty's own `options` and `stats` parameters, literal
+  (`DensenautySpec`'s exact templates: canonio's `&options`, `&stats`). -/
+  optsArg : vs[5]? = some (pb bopt)
+  statsArg : vs[6]? = some (pb bst)
   n1 : 1 ≤ n
   nMax : n ≤ nMax
   rows : ∀ i : Fin n, WordsAt m bg (8 * TrackerTheorems.Graphs.words n * i.val) (row G i)
