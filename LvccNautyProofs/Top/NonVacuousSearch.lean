@@ -276,7 +276,7 @@ theorem allTables : AllTables S (mem S) := by
       fun j hj => ?_⟩
     rw [hx.cell (by decide) (by decide) ⟨j, rfl⟩ (by rw [len_count]; omega) (slice_intTab hj) true]
     exact congrArg some (wrap4 (popc8_le j))
-  · exact Nat.lt_of_lt_of_le (lt_sum_succ (List.mem_append_right _ hb)) (Nat.le_add_right _ 15)
+  · exact Nat.lt_of_lt_of_le (const_lt S hb) (Nat.le_add_right _ 15)
 
 /-! ## The heap apart, the scratch arrays unallocated -/
 
@@ -297,7 +297,7 @@ theorem heapApart : HeapApart S (H S) := by
   · rw [heap_eq]
     exact List.pairwise_map.2 ((by decide : heapIdx.Nodup).imp fun h e => h (Nat.add_left_cancel e))
   · exact absurd (static_lt S hs) (Nat.not_lt.2 (heap_mem S hb).1)
-  · exact absurd (lt_sum_succ (List.mem_append_right _ hc) : b < base S) (Nat.not_lt.2 (heap_mem S hb).1)
+  · exact absurd (const_lt S hc) (Nat.not_lt.2 (heap_mem S hb).1)
 
 theorem mem_static {u : Nat} {x : String} (h : (u, x) ∈ staticPairs) :
     S.blk u x ∈ staticPairs.map fun q => S.blk q.1 q.2 := List.mem_map.2 ⟨(u, x), h, rfl⟩

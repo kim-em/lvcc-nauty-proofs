@@ -116,4 +116,31 @@ theorem staticBlocks_not_const : ∀ b ∈ staticBlocks S, b ∉ constBlocks S :
     List.contains_iff_mem.2 (List.mem_map.2 ⟨q', hq', h2.symm.trans h1⟩)
   rw [hmem] at this; cases this
 
+/-- The scratch arrays' pointer and size statics, in `dynTable`'s order. -/
+def dynPairs : List (Nat × String) :=
+  [(1, "workperm"), (1, "workperm_sz"), (2, "workperm"), (2, "workperm_sz"), (2, "workset"), (2, "workset_sz"),
+    (2, "bucket"), (2, "bucket_sz")]
+
+/-- The kernel's check of the scratch arrays' names: each resolves, and the
+symbols are distinct. -/
+def dynSymsB : Bool :=
+  (dynPairs.all fun q => (symOfB q.1 q.2).isSome) && (dynPairs.map fun q => symOfB q.1 q.2).Nodup
+
+theorem dynSyms_ok : dynSymsB = true := by decide +kernel
+
+/-- **The unallocated scratch arrays' blocks are pairwise distinct** (v17
+item 22 (i), at `Dyns.none`). -/
+theorem dynBlocks_none_nodup (n : Nat) : (dynBlocks S n Dyns.none).Nodup := by
+  have hc := dynSyms_ok
+  rw [dynSymsB, Bool.and_eq_true] at hc
+  obtain ⟨hs, hn⟩ := hc
+  have hs := List.all_eq_true.1 hs
+  have hn := of_decide_eq_true hn
+  have he : dynBlocks S n Dyns.none = dynPairs.map fun q => S.blk q.1 q.2 := by
+    simp [dynBlocks, dynTable, Dyns.none, dynPairs]
+  rw [he]
+  have hm := syms_map S hs
+  rw [← hm] at hn
+  exact (List.pairwise_map.1 hn).imp fun h e => h (congrArg _ e)
+
 end LvccNautyProofs.Top
