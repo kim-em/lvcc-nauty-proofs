@@ -34,7 +34,7 @@ theorem changesOnly_of_keeps_addCons {m M : Mem} {cs : List PlaceCon} (h : Keeps
     (bs : List BlockId) : Spec.ChangesOnly m M bs := by
   obtain ⟨cs', hc⟩ := Spec.ChangesOnly.of_keeps h bs
   refine ⟨cs' ++ cs, hc.next_le, hc.old, hc.shape, hc.dead, hc.priv, hc.fresh, hc.clock_le, hc.ambNext_le,
-    hc.choice, by rw [hc.cons]; simp [VCG.addCons], ?_⟩
+    hc.choice, hc.rep, hc.choiceKept, by rw [hc.cons]; simp [VCG.addCons], ?_⟩
   have e := hc.rest
   cases m; cases M
   simp only [Spec.callRest, VCG.addCons, Mem.mk.injEq] at e ⊢
