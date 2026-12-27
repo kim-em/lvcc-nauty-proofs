@@ -382,7 +382,7 @@ theorem pv_sok (hT : L.target = Target.x86_64_linux) {heap : Bool} (hF : FrB hea
 
 /-- **`x o s`** for an `int` local `x` and the static `s`, as a
 condition. -/
-theorem cv_cmpStatic (hT : L.target = Target.x86_64_linux) (hF : Fr L m₀ A S M) {s : String} {b : BlockId}
+theorem cv_cmpStatic (hT : L.target = Target.x86_64_linux) {heap : Bool} (hF : FrB heap L m₀ A S M) {s : String} {b : BlockId}
     {P : Ast.Program} {w : Int} (hu : L.units[A.unit]? = some P) (hs : SOK L A P m₀ s b) (hi : IntAt m₀ b 0 w)
     {x : String} {sl : Slot} {level : Int} (hl : look S x = some sl) (hlay : sl.lay = .int 4 true 4) (hv : sl.v = .int level)
     {t : QualType} (ht : t = .mk (.int .int) {} none) (hlo : LayOK L A t (.int 4 true 4)) (o : CmpOp)
