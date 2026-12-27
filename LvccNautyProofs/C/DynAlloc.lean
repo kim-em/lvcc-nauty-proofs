@@ -30,9 +30,8 @@ premise of each site, re-pointed to VCG PR B's `DYNALLOC1` composite. From a rea
 state `o'`: `o` itself when it was big enough, else a fresh block of `need` elements; the other
 arrays' `DynAt` kept when their blocks are apart from these; the statics writable and unshared;
 only `Quiet` events. The protected blocks are live and nonempty (R2, `grow_reach`'s `hKl`).
-`alloc_error` is the composite's to discharge. INTERIM (v17 item 20): `NullAt` of the pointer
-when `o` is `none`, until `DynAt none` holds it (then removed). INTERIM (v17 item 21): the
-statics unshared, until `DynsAt` holds it. -/
+`alloc_error` is the composite's to discharge. The statics are unshared: callers supply
+this from `DynsAt`'s entries, or for `dnwork` from `StartStatics.unshared`. -/
 def Dynalloc1At (st : Stmt) (u : Nat) (name szname : String) (w n need : Nat) : Prop :=
   ∀ {Q : State × List Event → Prop} {log : List Event} {m₀ : Mem} {A : Act} {Sc : List Scope} {M : Mem}
     {kk : Cont} {stk : List Frame} {bm bnn : BlockId} {o : Option (BlockId × Nat)},
@@ -40,7 +39,6 @@ def Dynalloc1At (st : Stmt) (u : Nat) (name szname : String) (w n need : Nat) : 
     look Sc "m" = some ⟨"m", bm, .int 4 true 4, .int (mw n)⟩ →
     look Sc "n" = some ⟨"n", bnn, .int 4 true 4, .int n⟩ → 1 ≤ n → n ≤ nMax → 0 < need →
     DynAt M (NL.blk u name) (NL.blk u szname) w o →
-    (o = none → NullAt M (NL.blk u name) 0) →
     (∀ bo cap, o = some (bo, cap) → need ≤ cap) →
     (∀ b ∈ [NL.blk u name, NL.blk u szname], b < m₀.next ∧ WritableAt M b ∧ ¬ K b ∧
       ∀ blk, M.blocks b = some blk → blk.shared = false) →
@@ -109,7 +107,7 @@ theorem dynalloc_site {st : Stmt} {u : Nat} {name szname : String} {w n need : N
       (∃ evs, log' = log ++ evs ∧ Quiet evs) →
       I (.stmt .null kk A stk M', log') → Reach (openLTS L E) I W Q (.stmt .null kk A stk M', log')) :
     Reach (openLTS L E) I W Q (.stmt st kk A stk M, log) := by
-  refine hD hIK hF hstk hu hlm hln hn1 hn hneed hE.dyn hE.null hR ?_ hK hKl hI ?_
+  refine hD hIK hF hstk hu hlm hln hn1 hn hneed hE.dyn hR ?_ hK hKl hI ?_
   · intro b hb
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hb
     rcases hb with rfl | rfl
@@ -120,7 +118,7 @@ theorem dynalloc_site {st : Stmt} {u : Nat} {name szname : String} {w n need : N
   have hMb' : ∀ b, b < M.next → b ≠ NL.blk u name → b ≠ NL.blk u szname → M'.blocks b = M.blocks b :=
     fun b h1 h2 h3 => hMb b h1 h2 h3 (hko b)
   have h1 := hst (NL.blk u name) (by simp); have h2 := hst (NL.blk u szname) (by simp)
-  refine hk m₁ M' log' o' hF' hK' hm hcf hn' hMb' ⟨hdyn, h1.1, h2.1, h1.2, h2.2, fun h0 => by simp [h0] at hs, ?_⟩ hs
+  refine hk m₁ M' log' o' hF' hK' hm hcf hn' hMb' ⟨hdyn, h1.1, h2.1, h1.2, h2.2, ?_⟩ hs
     ?_ ?_ ?_ hq hI'
   · intro x hx
     by_cases e : o' = o
@@ -146,7 +144,7 @@ theorem dynalloc_site {st : Stmt} {u : Nat} {name szname : String} {w n need : N
     refine ⟨hsurv bp' bsz' w' o'' (by simp [hp.1, hp.2]) (by simp [hs'.1, hs'.2]) hp' hs'' hw
       (fun x hx' => ⟨(hx x hx').1, hko x⟩) he.dyn, writableAt_of_blocks ep he.wp, writableAt_of_blocks es he.ws,
       fun blk h => he.up blk (ep ▸ h), fun blk h => he.us blk (es ▸ h),
-      fun h0 => nullAt_of_blocks ep (he.null h0), fun x hx' => ?_⟩
+      fun x hx' => ?_⟩
     have := hx x hx'
     simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at this
     exact writableAt_of_blocks (hMb' x this.1 this.2.1 this.2.2) (he.wa x hx')
@@ -202,7 +200,7 @@ theorem dynAt_of_blocks_choices {m M : Mem} {bp bsz : BlockId} {w : Nat} {st : O
     (hco : ∀ q, ptrCellAt m bp 0 8 = some q → ∀ b₁ b₂ i s, q = .amb b₁ b₂ i s → M.choiceOf i = m.choiceOf i)
     (h : DynAt m bp bsz w st) : DynAt M bp bsz w st := by
   match st, h with
-  | none, h => exact cellsAt_of_blocks hbs h
+  | none, h => exact ⟨cellsAt_of_blocks hbs h.1, nullAt_of_blocks hbp h.2⟩
   | some (blk, cap), ⟨hc, hs, ⟨q, hq, hpq⟩, hl⟩ =>
     have he : M.blocks blk = m.blocks blk := hst blk (by simp)
     exact ⟨hc, cellsAt_of_blocks hbs hs, ⟨q, by rw [ptrCellAt_of_blocks hbp]; exact hq,
