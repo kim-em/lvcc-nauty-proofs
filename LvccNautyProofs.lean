@@ -120,6 +120,7 @@ import LvccNautyProofs.Top.MainOut
 import LvccNautyProofs.Top.MainOutTrace
 import LvccNautyProofs.Top.MainOutTail
 import LvccNautyProofs.Top.PutbyteBody
+import LvccNautyProofs.Top.MainFree
 import LvccNautyProofs.Top.MainInternal
 import LvccNautyProofs.Top.NonVacuous
 import LvccNautyProofs.Top.NonVacuousFns
