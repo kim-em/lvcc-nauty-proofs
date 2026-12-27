@@ -134,9 +134,9 @@ theorem ChainAt.frame {tcs : List (BlockId × BlockId)} (h0 : S.blk 0 "tcnode0" 
 
 omit hP in
 theorem DispatchAt.frame {n : Nat} (hd : S.blk uNauty "dispatch" ∉ X) (h : DispatchAt S m n) : DispatchAt S M n := by
-  obtain ⟨h1, h2, h3, h4, h5, h6⟩ := h
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩ := h
   exact ⟨PtrAt.frame hF hd h1, PtrAt.frame hF hd h2, PtrAt.frame hF hd h3, PtrAt.frame hF hd h4,
-    PtrAt.frame hF hd h5, PtrAt.frame hF hd h6⟩
+    PtrAt.frame hF hd h5, PtrAt.frame hF hd h6, PtrAt.frame hF hd h7, NullAt.frame hF hd h8⟩
 
 /-- The statics `OptionsAt` reads. -/
 def optionNames : List String :=

@@ -184,7 +184,9 @@ def parentNode (H : Heap) (level : Nat) : BlockId :=
 
 /-- **The dispatch copy** (`dispatchvec`, 8 bytes a field): `isautom` 0,
 `testcanlab` 8, `updatecan` 16, `refine` 24 (`refine1` when `m == 1`, that
-is `n ≤ 64`; nauty.c:276-277), `cheapautom` 40, `targetcell` 48. The
+is `n ≤ 64`; nauty.c:276-277), `cheapautom` 40, `targetcell` 48, and, for
+`nauty()`'s tail after the search (`OPTCALL(dispatch.freedyn)`,
+`OPTCALL(dispatch.cleanup)`), `freedyn` 56 and the null `cleanup` 80. The
 functions are naugraph.c's (unit 2). `NautyLink.ext` makes each block the
 one units 0 and 1 resolve. -/
 def DispatchAt (m : Mem) (n : Nat) : Prop :=
@@ -192,7 +194,7 @@ def DispatchAt (m : Mem) (n : Nat) : Prop :=
   let d := S.blk uNauty "dispatch"
   PtrAt m d 0 (fp "isautom") ∧ PtrAt m d 8 (fp "testcanlab") ∧ PtrAt m d 16 (fp "updatecan") ∧
     PtrAt m d 24 (fp (if n ≤ 64 then "refine1" else "refine")) ∧ PtrAt m d 40 (fp "cheapautom") ∧
-    PtrAt m d 48 (fp "targetcell")
+    PtrAt m d 48 (fp "targetcell") ∧ PtrAt m d 56 (fp "naugraph_freedyn") ∧ NullAt m d 80
 
 /-- **The option copies the search reads** (nauty.c:99-110, set by `nauty()`
 from canonio's options):

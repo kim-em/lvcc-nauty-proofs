@@ -135,8 +135,8 @@ theorem dispatch_copied {m : Mem} {bs : List AByte}
 nothing, `refine` stays at 24. -/
 theorem dispatchAt_big {m : Mem} {n : Nat} (hn : 64 < n) (h : DispatchGraphAt S m (S.blk uNauty "dispatch")) :
     DispatchAt S m n := by
-  obtain ⟨h0, h8, h16, h24, -, h40, h48, -⟩ := h
-  refine ⟨h0, h8, h16, ?_, h40, h48⟩
+  obtain ⟨h0, h8, h16, h24, -, h40, h48, h56, -, -, h80⟩ := h
+  refine ⟨h0, h8, h16, ?_, h40, h48, h56, h80⟩
   simpa [show ¬ n ≤ 64 by omega] using h24
 
 /-- **The search's dispatch for `m_arg == 1`** (`n ≤ 64`): 277 writes
@@ -147,18 +147,28 @@ theorem dispatchAt_small {m : Mem} {n : Nat} (hn : n ≤ 64) (h : DispatchGraphA
     (hr : ReadAt m (S.blk uNauty "dispatch") 24 8 8) :
     DispatchAt S (setMem m (S.blk uNauty "dispatch") 24 (ptrFrags (.blk (S.blk uNaugraph "refine1") 0 .whole))) n := by
   have h24 := ptrCellAt_storePtrMem hr (.blk (S.blk uNaugraph "refine1") 0 .whole)
-  obtain ⟨h0, h8, h16, -, -, h40, h48, -⟩ := h
+  obtain ⟨h0, h8, h16, -, -, h40, h48, h56, -, -, h80⟩ := h
   have hl : (ptrFrags (.blk (S.blk uNaugraph "refine1") 0 .whole)).length = 8 := by simp [ptrFrags]
   have k := fun (off : Nat) (hd : off + 8 ≤ 24 ∨ 24 + 8 ≤ off) =>
     ptrCellAt_setMem_disjoint (m := m) (b := S.blk uNauty "dispatch") (off := 24)
       (bs := ptrFrags (.blk (S.blk uNaugraph "refine1") 0 .whole)) (off' := off) (al' := 8) (by rw [hl]; exact hd)
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · unfold PtrAt; rw [k 0 (by decide)]; exact h0
   · unfold PtrAt; rw [k 8 (by decide)]; exact h8
   · unfold PtrAt; rw [k 16 (by decide)]; exact h16
   · simpa [hn, PtrAt] using h24
   · unfold PtrAt; rw [k 40 (by decide)]; exact h40
   · unfold PtrAt; rw [k 48 (by decide)]; exact h48
+  · unfold PtrAt; rw [k 56 (by decide)]; exact h56
+  · rcases h80 with h80 | h80
+    · left; unfold PtrAt; rw [k 80 (by decide)]; exact h80
+    · right
+      obtain ⟨⟨blk, hb, h1, h2, h3, h4⟩, hc⟩ := h80
+      refine ⟨⟨_, setMem_blocks_self hb, h1, h2, by simp only [Mem.setBytes]; omega, h4⟩, fun i hi => ?_⟩
+      have hi0 : i = 0 := by simpa using hi
+      subst hi0
+      rw [cellValAt_setMem_disjoint (by rw [hl]; omega)]
+      exact hc 0 hi
 
 /-! ### The dispatch functions' blocks at startup -/
 

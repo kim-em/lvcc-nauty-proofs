@@ -287,6 +287,17 @@ theorem heapBytesG_len (k : Nat) : (heapBytesG T c S k).length ≤ 16000 := by
     · split <;> simp [fr, z8]
     · simp
 
+/-- Every special static's bytes fit a `sz ≤ 4096` block. -/
+theorem specialsG_len : ∀ q ∈ specialsG T c S, q.2.length ≤ 4096 := by
+  intro q hq
+  simp only [specialsG, List.mem_cons, List.mem_nil_iff, or_false] at hq
+  repeat' rcases hq with rfl | hq
+  all_goals first
+    | exact pad64_len (by rw [ints4_len]; decide)
+    | exact pad64_len (by rw [fr_len]; decide)
+    | exact pad64_len (by split <;> simp [fr_len])
+    | (rw [dispatchBytes, List.length_append, dispatchPtrs_bytes]; decide)
+
 theorem lowBlocks_mem {b : Nat} {blk : Block}
     (h : (if h : ∃ q ∈ tabPairs, S.blk q.1 q.2 = b then some (tabBlk (Classical.choose h).2)
       else if h : ∃ q ∈ specialsG T c S, S.blk 0 q.1 = b then some (stBlk (Classical.choose h).2)
@@ -310,8 +321,9 @@ theorem lowBlocks_mem {b : Nat} {blk : Block}
   · simp only [ht, ↓reduceDIte] at h
     by_cases hs : ∃ q ∈ specialsG T c S, S.blk 0 q.1 = b
     · simp only [hs, ↓reduceDIte, Option.some.injEq] at h
+      have hlen := specialsG_len T c S _ (Classical.choose_spec hs).1
       obtain ⟨q, hq, he⟩ := hs
-      exact .inl ⟨List.mem_append_left _ (he ▸ specialsG_blk_static T c S hq), 64, _, by decide, h.symm⟩
+      exact .inl ⟨List.mem_append_left _ (he ▸ specialsG_blk_static T c S hq), _, _, hlen, h.symm⟩
     · simp only [hs, ↓reduceDIte] at h
       by_cases hst : b ∈ staticBlocks S
       · simp only [hst, ↓reduceIte, Option.some.injEq] at h
@@ -666,9 +678,13 @@ theorem not_specialG_dyn {b : Nat} (hb : b ∈ dynBlocks S nV Dyns.none) :
   rcases hb with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   all_goals exact absurd (blk_inj_static S hs (by decide) he).1 (by decide)
 
-theorem xblkG_static {b : BlockId} {bs : List AByte} (hb : blocksG T c S b = some (stBlk bs)) (hc : bs.length = 64) :
+theorem xblkG_stBlk {b : BlockId} {bs : List AByte} (hb : blocksG T c S b = some (stBlk bs)) :
     XBlk (memG T c S) b 8 bs :=
-  ⟨⟨_, hb, rfl, rfl, hc.symm, .inl (Nat.dvd_refl 8), .inl (Nat.dvd_refl 8), rfl, fun _ => rfl⟩⟩
+  ⟨⟨_, hb, rfl, rfl, rfl, .inl (Nat.dvd_refl 8), .inl (Nat.dvd_refl 8), rfl, fun _ => rfl⟩⟩
+
+theorem xblkG_static {b : BlockId} {bs : List AByte} (hb : blocksG T c S b = some (stBlk bs)) (_hc : bs.length = 64) :
+    XBlk (memG T c S) b 8 bs :=
+  xblkG_stBlk T c S hb
 
 theorem zeroCellG {b : BlockId} (hb : blocksG T c S b = some (stBlk (pad 64 []))) (w : Nat) (hw : 0 < w) (h8 : w ∣ 8)
     (s : Bool) : CellsAt (memG T c S) b 0 w s [0] := by
@@ -1241,15 +1257,19 @@ theorem nautyStateG {d : Defined} (hF : Fits T d) : NautyState S (memG T c S) (H
     refine ⟨hx.live (by decide) (by decide), by decide, _, hb, ?_⟩
     decide
   · exact chainG T c S d
-  · have hl : (dispatchBytes S).length = 64 := by
-      rw [dispatchBytes, List.length_append, length_flatMap_uniform _ 8 _ (fun _ _ => by simp [fr])]; rfl
-    have hx := xblkG_static T c S (blocksG_special T c S (x := "dispatch") (bs := dispatchBytes S)
-      (specialsG_mem T c S)) hl
-    have hj : ∀ j (hj : j < 7), ptrCellAt (memG T c S) (S.blk 0 "dispatch") (8 * j) 8 =
+  · have hl : (dispatchBytes S).length = 96 := by
+      rw [dispatchBytes, List.length_append, dispatchPtrs_bytes]; rfl
+    have hx := xblkG_stBlk T c S (blocksG_special T c S (x := "dispatch") (bs := dispatchBytes S)
+      (specialsG_mem T c S))
+    have hj : ∀ j (hj : j < 8), ptrCellAt (memG T c S) (S.blk 0 "dispatch") (8 * j) 8 =
         some ((dispatchPtrs S)[j]'(by simp [dispatchPtrs]; omega)) := fun j hj =>
       hx.ptr (by decide) (Nat.dvd_mul_right 8 j) (by rw [hl]; omega) (slice_frs _ _ _)
-    exact ⟨hj 0 (by decide), hj 1 (by decide), hj 2 (by decide), hj 3 (by decide), hj 5 (by decide),
-      hj 6 (by decide)⟩
+    refine ⟨hj 0 (by decide), hj 1 (by decide), hj 2 (by decide), hj 3 (by decide), hj 5 (by decide),
+      hj 6 (by decide), hj 7 (by decide), .inr ⟨hx.live (by rw [hl]; decide) (by decide), fun i hi => ?_⟩⟩
+    simp only [List.length_singleton, Nat.lt_one_iff] at hi; subst hi
+    simp only [Nat.mul_zero, Nat.add_zero, List.getElem_singleton]
+    exact (hx.cell (v := 0) (by decide) (by decide) (by decide) (by rw [hl]; decide) (dispatch_slice80 S) false).trans
+      (by simp [wrapInt])
   · exact ⟨sintG T c S (specialsG_mem T c S) (by decide), zstatG T c S, zstatG T c S, zstatG T c S, zstatG T c S,
       sintG T c S (specialsG_mem T c S) (by decide), snullG T c S (specialsG_mem T c S),
       snullG T c S (specialsG_mem T c S), snullG T c S (specialsG_mem T c S), snullG T c S (specialsG_mem T c S),

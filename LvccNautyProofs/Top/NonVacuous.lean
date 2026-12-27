@@ -91,8 +91,8 @@ theorem heapBlk_alloc (m : Mem) (h0 : m.clock = 0) (sz a : Nat) (bs : List AByte
     by simp [Mem.alloc, Mem.update], ?_⟩
   simp [heapBlk, mkBlk, h0, revealWrite, Block.setContents]
 
-/-- A static block: 64 bytes, aligned to 8, of the unit, not shared. -/
-def stBlk (bs : List AByte) : Block := mkBlk 64 8 none false .unit bs
+/-- A static block: its bytes (64, `dispatch`'s 96), aligned to 8, of the unit, not shared. -/
+def stBlk (bs : List AByte) : Block := mkBlk bs.length 8 none false .unit bs
 
 /-- `nauty_kill_request`'s address (past the heap's, 16-aligned). -/
 def killAd : Nat := 2 ^ 20 * 16
@@ -267,11 +267,13 @@ def hp (k off : Nat) : Ptr := .blk (base S + k) off .whole
 /-- A pointer to naugraph's function `f`. -/
 def fp (f : String) : Ptr := .blk (S.blk uNaugraph f) 0 .whole
 
-/-- The dispatch copy's bytes (`DispatchAt`; `refine`, as `n > 64`). -/
+/-- The dispatch copy's bytes (`DispatchAt`; `refine`, as `n > 64`), through
+`freedyn` at 56; then zero bytes (`check`, `init`, the null `cleanup` at 80). -/
 def dispatchPtrs : List Ptr :=
-  ["isautom", "testcanlab", "updatecan", "refine", "refine1", "cheapautom", "targetcell"].map (fp S)
+  ["isautom", "testcanlab", "updatecan", "refine", "refine1", "cheapautom", "targetcell",
+    "naugraph_freedyn"].map (fp S)
 
-def dispatchBytes : List AByte := (dispatchPtrs S).flatMap fr ++ List.replicate 8 (.int 0)
+def dispatchBytes : List AByte := (dispatchPtrs S).flatMap fr ++ List.replicate 32 (.int 0)
 
 /-- **The statics nauty.c's search reads that hold something other than
 zero bytes**, with their bytes (64, padded). -/
@@ -495,9 +497,13 @@ theorem blocks_shape {b : BlockId} (hf : ¬ ∃ q ∈ fnPairs, S.blk q.1 q.2 = b
 
 /-! ## The blocks hold their bytes -/
 
-theorem xblk_static {b : BlockId} {c : List AByte} (hb : blocks S b = some (stBlk c)) (hc : c.length = 64) :
+theorem xblk_stBlk {b : BlockId} {c : List AByte} (hb : blocks S b = some (stBlk c)) :
     XBlk (mem S) b 8 c :=
-  ⟨⟨_, hb, rfl, rfl, hc.symm, .inl (Nat.dvd_refl 8), .inl (Nat.dvd_refl 8), rfl, fun _ => rfl⟩⟩
+  ⟨⟨_, hb, rfl, rfl, rfl, .inl (Nat.dvd_refl 8), .inl (Nat.dvd_refl 8), rfl, fun _ => rfl⟩⟩
+
+theorem xblk_static {b : BlockId} {c : List AByte} (hb : blocks S b = some (stBlk c)) (_hc : c.length = 64) :
+    XBlk (mem S) b 8 c :=
+  xblk_stBlk S hb
 
 theorem dvd_heapAddr (k : Nat) : 16 ∣ heapAddr k := Nat.dvd_mul_right_of_dvd (by decide) _
 
@@ -671,6 +677,43 @@ theorem slice_frs (ps : List Ptr) (tl : List AByte) {j : Nat} (hj : j < ps.lengt
   rw [List.getElem?_append_left (by rw [length_flatMap_uniform _ 8 _ hu]; omega),
     getElem?_flatMap_uniform fr 8 ps hu j i h1]
   simp [List.getElem?_eq_getElem hj, fr, h1]
+
+/-- A slice past a prefix is the rest's. -/
+theorem slice_append_right (a b : List AByte) {off w : Nat} (h : a.length ≤ off) :
+    slice (a ++ b) off w = slice b (off - a.length) w := by
+  simp only [slice]
+  apply List.map_congr_left
+  intro i _
+  rw [List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD, List.getElem?_append_right (by omega)]
+  congr 2
+  omega
+
+/-- `dispatch`'s pointers' bytes: 64. -/
+theorem dispatchPtrs_bytes : ((dispatchPtrs S).flatMap fr).length = 64 := by
+  rw [length_flatMap_uniform _ 8 _ (fun _ _ => by simp [fr])]; rfl
+
+/-- `dispatch`'s `cleanup` (80) is zero bytes. -/
+theorem dispatch_slice80 : slice (dispatchBytes S) 80 8 = (bytesOfInt 8 0).map .int := by
+  rw [dispatchBytes, slice_append_right _ _ (by rw [dispatchPtrs_bytes]; decide), dispatchPtrs_bytes]
+  exact slice_zeros (by decide)
+
+/-- `pad 64` of a short list has length at most 4096. -/
+theorem pad64_len {bs : List AByte} (h : bs.length ≤ 64) : (pad 64 bs).length ≤ 4096 := by
+  simp only [pad, List.length_append, List.length_replicate]; omega
+
+theorem fr_len (p : Ptr) : (fr p).length = 8 := by simp [fr]
+
+theorem ints4_len (v : Int) : (ints4 [v]).length = 4 := by simp [ints4, bytesOfInt]
+
+/-- Every special static's bytes fit a `sz ≤ 4096` block. -/
+theorem specials_len : ∀ q ∈ specials S, q.2.length ≤ 4096 := by
+  intro q hq
+  simp only [specials, List.mem_cons, List.mem_nil_iff, or_false] at hq
+  repeat' rcases hq with rfl | hq
+  all_goals first
+    | exact pad64_len (by rw [ints4_len]; decide)
+    | exact pad64_len (by rw [fr_len]; decide)
+    | (rw [dispatchBytes, List.length_append, dispatchPtrs_bytes]; decide)
 
 theorem intArr_id : IntArr ((List.range nV).map fun (i : Nat) => (i : Int)) (Array.range nV) :=
   ⟨by simp, fun i hi => by simp at hi; simp [hi]⟩
@@ -917,14 +960,18 @@ theorem nautyState : NautyState S (mem S) (H S) inf ctx st := by
     chain := ⟨.inr (zeroCell S (blocks_zero S (by decide) (by rw [specials_names]; decide)) 8 (by decide)
       (by decide) false), fun i h => absurd h (by simp [H])⟩
     dispatch := by
-      have hl : (dispatchBytes S).length = 64 := by
-        rw [dispatchBytes, List.length_append, length_flatMap_uniform _ 8 _ (fun _ _ => by simp [fr])]; rfl
-      have hx := xblk_static S (blocks_special S (x := "dispatch") (c := dispatchBytes S) (mem_specials S)) hl
-      have hj : ∀ j (hj : j < 7), ptrCellAt (mem S) (S.blk 0 "dispatch") (8 * j) 8 =
+      have hl : (dispatchBytes S).length = 96 := by
+        rw [dispatchBytes, List.length_append, dispatchPtrs_bytes]; rfl
+      have hx := xblk_stBlk S (blocks_special S (x := "dispatch") (c := dispatchBytes S) (mem_specials S))
+      have hj : ∀ j (hj : j < 8), ptrCellAt (mem S) (S.blk 0 "dispatch") (8 * j) 8 =
           some ((dispatchPtrs S)[j]'(by simp [dispatchPtrs]; omega)) := fun j hj =>
         hx.ptr (by decide) (Nat.dvd_mul_right 8 j) (by rw [hl]; omega) (slice_frs _ _ _)
-      exact ⟨hj 0 (by decide), hj 1 (by decide), hj 2 (by decide), hj 3 (by decide), hj 5 (by decide),
-        hj 6 (by decide)⟩
+      refine ⟨hj 0 (by decide), hj 1 (by decide), hj 2 (by decide), hj 3 (by decide), hj 5 (by decide),
+        hj 6 (by decide), hj 7 (by decide), .inr ⟨hx.live (by rw [hl]; decide) (by decide), fun i hi => ?_⟩⟩
+      simp only [List.length_singleton, Nat.lt_one_iff] at hi; subst hi
+      simp only [Nat.mul_zero, Nat.add_zero, List.getElem_singleton]
+      exact (hx.cell (v := 0) (by decide) (by decide) (by decide) (by rw [hl]; decide) (dispatch_slice80 S) false).trans
+        (by simp [wrapInt])
     options := ⟨sint S (mem_specials S) (by decide) (by decide), zstat S, zstat S, zstat S, zstat S,
       sint S (mem_specials S) (by decide) (by decide), snull S (mem_specials S), snull S (mem_specials S),
       snull S (mem_specials S), snull S (mem_specials S), snull S (mem_specials S),

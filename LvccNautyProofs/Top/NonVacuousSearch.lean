@@ -110,8 +110,9 @@ theorem blocks_cases {b : Nat} {blk : Block} (h : (mem S).blocks b = some blk) :
       · simp only [ht, ↓reduceDIte] at h
         by_cases hs : ∃ q ∈ specials S, S.blk 0 q.1 = b
         · simp only [hs, ↓reduceDIte, Option.some.injEq] at h
+          have hlen := specials_len S _ (Classical.choose_spec hs).1
           obtain ⟨q, hq, he⟩ := hs
-          exact .inl ⟨hlt, hk, List.mem_append_left _ (he ▸ specials_blk_static S hq), 64, _, by decide, h.symm⟩
+          exact .inl ⟨hlt, hk, List.mem_append_left _ (he ▸ specials_blk_static S hq), _, _, hlen, h.symm⟩
         · simp only [hs, ↓reduceDIte] at h
           by_cases hst : b ∈ staticBlocks S
           · simp only [hst, ↓reduceIte, Option.some.injEq] at h
