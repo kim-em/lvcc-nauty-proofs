@@ -252,6 +252,7 @@ theorem dynBlocks_fresh_some {L : Linked} {S : NautyLink L} {n : Nat} {d d' : Dy
       subst h
       obtain ⟨-, -, -, blk, hb, -⟩ := hd
       simp [hb]
+  have hD := fun e he => (hD.1 e he).1
   have h0 := hD _ (by simp [dynTable] : (1, "workperm", "workperm_sz", 4, n, d'.nuWorkperm) ∈ dynTable n d')
   have h1 := hD _ (by simp [dynTable] : (2, "workperm", "workperm_sz", 4, n, d'.ngWorkperm) ∈ dynTable n d')
   have h2 := hD _ (by simp [dynTable] :
@@ -303,8 +304,9 @@ local macro "tn_fold" : tactic => `(tactic| first
 set_option maxHeartbeats 8000000 in
 /-- **`maketargetcell` meets its specification** (`tc_level` 100, `digraph` 0),
 on literal arguments, `targetcell`'s specification `hTc` a hypothesis (an
-`ASpecD` whose Post carries `FreshDyns`). The extra premises are the lead's
-approved interim texts: the Pre conjuncts `hDynLt` (v17 item 6), the `FnBlock`s
+`ASpecD`, whose Post carries `FreshDyns`, v17 item 8; its Pre the scratch blocks
+below `next`, `hDynLt`, item 7). The extra premises are the lead's
+approved interim texts: the `FnBlock`s
 of `targetcell` and `bestcell`, `hDynOut`, `bl ∉ [bt, bsz]` (item 18, with
 `[bt, bsz, bpos].Nodup`), `btc = S.blk uNaugraph "targetcell"` (item 16), and
 `hnr`.
@@ -333,16 +335,15 @@ theorem maketargetcellASpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I 
     (hnr : ¬ L.NoreturnFn (fd uNaugraph "targetcell"))
     (hTc : ASpecD S E I W uNaugraph (fd uNaugraph "targetcell") (fb uNaugraph "targetcell") n d
       (fun args m => args = [pb bg, pb bl, pb bpt, iv level, iv 100, iv 0, iv hint, iv (mw n), iv n] ∧
-        (∀ b ∈ dynBlocks S n d, b < m.next) ∧ FnBlock m (S.blk uNaugraph "bestcell") uNaugraph "bestcell" ∧
+        FnBlock m (S.blk uNaugraph "bestcell") uNaugraph "bestcell" ∧
         AllTables S m ∧ ArgsAre m args [pb bg, pb bl, pb bpt, iv level, iv 100, iv 0, iv hint, iv (mw n), iv n] ∧ n ≤ nMax ∧
         RowsAt m n bg 0 ctx.g ∧ NatsAt m bl 0 lab ∧ PtnAt m inf bpt 0 ptn ∧ level < inf ∧ inf ≤ n + 2 ∧ -1 ≤ hint ∧ hint < n ∧
         IsPerm n lab ∧ PtnClosed n ptn level ∧ (∃ i, i < n ∧ ptn[i]! > level))
-      (fun d' _ m r M => FreshDyns n d d' m.next ∧
-        (r = iv (targetcell ctx lab ptn level 100 hint) ∧ ChangesOnly m M (dynBlocks S n d ++ [])))) :
+      (fun d' _ m r M => r = iv (targetcell ctx lab ptn level 100 hint) ∧ ChangesOnly m M (dynBlocks S n d ++ []))) :
     ASpec S E I W uNautil (fd uNautil "maketargetcell") (fb uNautil "maketargetcell") n d
       (fun args m => args = [pb bg, pb bl, pb bpt, iv level, pb bt, pb bsz, pb bpos, iv 100, iv 0, iv hint, pb btc,
           iv (mw n), iv n] ∧
-        (∀ b ∈ dynBlocks S n d, b < m.next) ∧ FnBlock m (S.blk uNaugraph "targetcell") uNaugraph "targetcell" ∧
+        FnBlock m (S.blk uNaugraph "targetcell") uNaugraph "targetcell" ∧
         FnBlock m (S.blk uNaugraph "bestcell") uNaugraph "bestcell" ∧
         (∀ b ∈ [bl, bpt, bt, bsz, bpos], b ∉ dynBlocks S n d) ∧ bl ∉ [bt, bsz] ∧
         AllTables S m ∧ ArgsAre m args [pb bg, pb bl, pb bpt, iv level, pb bt, pb bsz, pb bpos, iv 100, iv 0, iv hint, pb btc,
@@ -354,8 +355,8 @@ theorem maketargetcellASpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I 
       IntAt M bpos 0 cp ∧ IntAt M bsz 0 (cellEnd ptn level cp + 1 - cp) ∧ SetAt M n bt 0 (cellSet lab ptn level cp) ∧
       ChangesOnly m M (dynBlocks S n d ++ [bt, bsz, bpos]) ∧ r = .void) := by
   obtain ⟨Kp, hIK, hKc, -⟩ := hI
-  rintro log Q m stk args hstk hIe hok ⟨hAT, ⟨rfl, hDynLt, hfnT, hfnB, hDynOut, hLabOut, -, -, hn, hRows, hLab, ⟨cp, hpC, hpa⟩,
-    hlev, hinf, hh1, hh2, hPerm, hPC, hex, hLt, hLsz, hLpos, hbtc, hWr3, hnd⟩, hDA, hDR, hWr⟩ hk
+  rintro log Q m stk args hstk hIe hok ⟨hAT, ⟨rfl, hfnT, hfnB, hDynOut, hLabOut, -, -, hn, hRows, hLab, ⟨cp, hpC, hpa⟩,
+    hlev, hinf, hh1, hh2, hPerm, hPC, hex, hLt, hLsz, hLpos, hbtc, hWr3, hnd⟩, hDA, hDR, hWr, hDynLt⟩ hk
   have hfr : Mem.Fresh m := hok.fresh
   unfold nMax at hn
   unfold VerifiedCC.Logic.VCG.entryState at hIe ⊢
@@ -382,7 +383,7 @@ theorem maketargetcellASpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I 
   rw [hp] at hI' ⊢
   have hT : L.target = .x86_64_linux := S.target
   subst hbtc
-  have hK : ∀ b, Kp b → b < m.next := fun b hb => hAT.2 b (hKc b hb)
+  have hK : ∀ b, Kp b → b < m.next := fun b hb => hAT.2.1 b (hKc b hb)
   have hnew : ∀ s ∈ flat [⟨m.next, 13, namedSlots ["g", "lab", "ptn", "level", "tcell", "tcellsize", "cellpos",
       "tc_level", "digraph", "hint", "targetcell", "m", "n"]
       [pb bg, pb bl, pb bpt, iv level, pb bt, pb bsz, pb bpos, iv 100, iv 0, iv hint, pb (S.blk uNaugraph "targetcell"),
@@ -475,16 +476,17 @@ theorem maketargetcellASpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I 
       · exact hal _ _ _ hLp
       all_goals simp [Passable, Val.Indet, iv]
   case cpre =>
-    have hbs : ∀ b ∈ constBlocks S, M_3.blocks b = m.blocks b := fun b hb => hbl b (hAT.2 b hb)
-    have hAT2 := allTables_of_blocks hbs hnx hAT
+    have hbs : ∀ b ∈ constBlocks S, M_3.blocks b = m.blocks b := fun b hb => hbl b (hAT.2.1 b hb)
+    have hAT2 := allTables_of_blocks hfr hbl hnx hAT
     have hdb : ∀ x ∈ dynBlocks S n d, M_3.blocks x = m.blocks x := fun x hx => hbl x (hDynLt x hx)
     obtain ⟨blkb, hb1, hb2, hb3⟩ := id hfnB
     have hbB := lt_of_some hfr hb1
-    exact ⟨hAT2, ⟨rfl, fun b hb => Nat.lt_of_lt_of_le (hDynLt b hb) hnx, ⟨blkb, (hbl _ hbB).trans hb1, hb2, hb3⟩,
+    exact ⟨hAT2, ⟨rfl, ⟨blkb, (hbl _ hbB).trans hb1, hb2, hb3⟩,
       hAT2, ⟨⟨_, rfl, .inl rfl⟩, ⟨_, rfl, .inl rfl⟩, ⟨_, rfl, .inl rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, trivial⟩,
       by unfold nMax; exact hn, rowsAt_of_blocks (hbl _ hbg) hRows, natsAt_of_blocks (hbl _ hblb) hLab,
       ⟨cp, cellsAt_of_blocks (hbl _ hbpt) hpC, hpa⟩, hlev, hinf, hh1, hh2, hPerm, hPC, hex⟩,
-      dynsAt_of_blocks hch hdb hDA, hDR, writes_of_blocks hdb hWr⟩
+      dynsAt_of_blocks hch hdb hDA, hDR, writes_of_blocks hdb hWr,
+      fun b hb => Nat.lt_of_lt_of_le (hDynLt b hb) hnx⟩
   case cnext =>
     intro z log' Mc cs hpo hC hF' hI'
     obtain ⟨⟨evs, hlog, hq⟩, d', hD', hN', hW', hFr', hr, hCO1⟩ := hpo
@@ -498,7 +500,6 @@ theorem maketargetcellASpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I 
       have h3 : s.b < m.next := hDynLt _ (by simpa using hm)
       exact absurd (Nat.le_trans h2 h1) (Nat.not_le.2 h3)
     have hKO := FrB.keepOn_overlay hF hC hfr
-    have hrep : Mc.ambRep = m.ambRep := (Exists.choose_spec hCO1).ambRep_eq.trans hF.base.chain.choice.2
     simp only [List.append_nil] at hKO
     rw [forget_of_disjoint hdS] at hF'
     have hw : wrapInt true 4 ((cpos : Nat) : Int) = ((cpos : Nat) : Int) :=
@@ -608,7 +609,7 @@ theorem maketargetcellASpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I 
         intro M₃ hF₃ hko₃ hnx₃ hK₃ hIsz hI₃
         have hT₃ := TnKept.keptOut ‹TnKept S n d' Mc _› hko₃ (by tn_x) (fun b _ _ hlt => hnx₃ ▸ hlt)
         have hMe : ∀ b ∈ dynBlocks S n d', b < M₃.next := fun b hb => (hT₃.1 b hb).2
-        have hc0 : ChangesOnly m (overlay m Mc (dynBlocks S n d) cs) (dynBlocks S n d) := ⟨cs, callFrame_of_keepsOn hKO hrep⟩
+        have hc0 : ChangesOnly m (overlay m Mc (dynBlocks S n d) cs) (dynBlocks S n d) := ⟨cs, callFrame_of_keepsOn hKO⟩
         have hc3 := sco_setMem (sco_addCons (sco_mono hc0 (bs' := dynBlocks S n d ++ [bt, bsz, bpos])
           (fun b hb => List.mem_append_left _ hb)) (cs' ++ cs₁)) (b := bsz) (by simp) 0
           (List.map AByte.int (bytesOfInt 4 (↑(cellEnd ptn level cpos) - ↑cpos + 1)))
@@ -791,7 +792,7 @@ theorem maketargetcellASpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I 
                 (by simpa using Nat.lt_of_lt_of_le hb hm5n)
               have hpos_bt : bpos ≠ bt := hpos_ne.1
               refine hk .stop _ _ .void log' hI₃ rfl rfl (by simpa [Cont.scopes, Mem.freeAll] using hok')
-                ⟨⟨evs, hlog, hq⟩, d', ?dA, hN', ?dW, ?post⟩
+                ⟨⟨evs, hlog, hq⟩, d', ?dA, hN', ?dW, hFr'.mono hnx, ?post⟩
               case dA =>
                 try simp only [Cont.scopes, Mem.freeAll]
                 have hTf := ‹TnKept S n d' Mc _›
