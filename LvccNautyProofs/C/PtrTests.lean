@@ -63,7 +63,7 @@ theorem isAlive_blocks {m m' : Mem} {b : BlockId} (he : m'.blocks b = m.blocks b
 
 /-- **A pointer static's value**, read from its cell in the frame's entry
 memory: a data or a function pointer (`readPtr`). -/
-theorem pv_staticPtr (hF : Fr L m₀ A S M) {s : String} {b : BlockId} {P : Ast.Program}
+theorem pv_staticPtr {heap : Bool} (hF : FrB heap L m₀ A S M) {s : String} {b : BlockId} {P : Ast.Program}
     (hu : L.units[A.unit]? = some P) (hs : SOK L A P m₀ s b) {q : Ptr} (hp : PtrAt m₀ b 0 q) {t : QualType}
     (htp : ptrTy t = true) {ch : Chunk} (ha : accessOf L.target (L.enums A.unit) t = some (ch, 8))
     (hch : ch = .ptr ∨ ch = .fnPtr) {l l' : SrcPos} {f₁ f₂ : Bool} {rp : List ConvKind} {t' : QualType}
