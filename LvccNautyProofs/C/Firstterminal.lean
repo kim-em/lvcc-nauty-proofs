@@ -93,7 +93,8 @@ variable {L : Linked} {E : EnvSpec} {I W Q : State × List Event → Prop} {K : 
 of a block `bd` below the frame's entry memory's `next`, writable, with room
 for cell `j` of `w` bytes, `i` reading `j` and `rhs` an integer `v`: the
 frame holds at the entry memory with cell `j` written. -/
-theorem reach_idxStore (hIK : VCG.IKeep I K) (hF : Fr L m₀ A S M) {pe ie rhs : Ast.Expr} {bd : BlockId}
+theorem reach_idxStore (hIK : VCG.IKeep I K) {heap : Bool} (hF : FrB heap L m₀ A S M) {pe ie rhs : Ast.Expr}
+    {bd : BlockId}
     (hp : ptrVal ⟨L, A⟩ M pe = some (.blk bd 0 .whole)) (hbd : bd < m₀.next) (hKb : ¬ K bd)
     (hK : ∀ b, K b → b < m₀.next) {w sz : Nat} (hw : 0 < w) (hL : Spec.LiveAt m₀ bd sz w) (hWr : Writable m₀ bd sz)
     {j : Nat} (hj : w * j + w ≤ sz) (hi : pureVal ⟨L, A⟩ M ie = some (j : Int)) {v : Int}
@@ -102,7 +103,7 @@ theorem reach_idxStore (hIK : VCG.IKeep I K) (hF : Fr L m₀ A S M) {pe ie rhs :
     (hv : volFree ⟨L, A⟩ (.mk (.deref (.mk (.ptrAdd pe ie w false) pt .rvalue l₁) true) et .lvalue l₂) = true)
     (hI : I (.stmt (.expr (.mk (.assign (.mk (.deref (.mk (.ptrAdd pe ie w false) pt .rvalue l₁) true) et .lvalue l₂)
       rhs) ty cat l₃)) k A stk M, log))
-    (h : ∀ M', Fr L (setMem m₀ bd (w * j) ((bytesOfInt w v).map AByte.int)) A S M' →
+    (h : ∀ M', FrB heap L (setMem m₀ bd (w * j) ((bytesOfInt w v).map AByte.int)) A S M' →
       (∀ b, K b → b < m₀.next) → I (.stmt .null k A stk M', log) → Reach (openLTS L E) I W Q (.stmt .null k A stk M', log)) :
     Reach (openLTS L E) I W Q (.stmt (.expr (.mk (.assign (.mk (.deref (.mk (.ptrAdd pe ie w false) pt .rvalue l₁) true)
       et .lvalue l₂) rhs) ty cat l₃)) k A stk M, log) := by
