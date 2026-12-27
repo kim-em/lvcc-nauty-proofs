@@ -357,7 +357,7 @@ theorem maketargetcellASpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I 
       ChangesOnly m M (dynBlocks S n d ++ [bt, bsz, bpos]) ∧ r = .void) := by
   obtain ⟨Kp, hIK, hKc, -⟩ := hI
   rintro log Q m stk args hstk hIe hok ⟨hAT, ⟨rfl, hfnT, hfnB, hDynOut6, hLabOut, -, -, hn, hRows, hLab, ⟨cp, hpC, hpa⟩,
-    hlev, hinf, hh1, hh2, hPerm, hPC, hex, hLt, hLsz, hLpos, hbtc, hWr3, hnd⟩, hDA, hDR, hWr, hDynLt⟩ hk
+    hlev, hinf, hh1, hh2, hPerm, hPC, hex, hLt, hLsz, hLpos, hbtc, hWr3, hnd⟩, hDA, hDR, hWr, hDynLt, hSLt⟩ hk
   have hDynOut : ∀ b ∈ [bl, bpt, bt, bsz, bpos], b ∉ dynBlocks S n d :=
     fun b hb => hDynOut6 b (List.mem_cons_of_mem _ hb)
   have hfr : Mem.Fresh m := hok.fresh
@@ -491,7 +491,7 @@ theorem maketargetcellASpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I 
       fun b hb => hDynOut6 b (by
         simp only [List.mem_cons, List.not_mem_nil, or_false] at hb ⊢; rcases hb with h | h | h <;> simp [h])⟩,
       dynsAt_of_blocks hch hdb hDA, hDR, writes_of_blocks hdb hWr,
-      fun b hb => Nat.lt_of_lt_of_le (hDynLt b hb) hnx⟩
+      fun b hb => Nat.lt_of_lt_of_le (hDynLt b hb) hnx, fun b hb => Nat.lt_of_lt_of_le (hSLt b hb) hnx⟩
   case cnext =>
     intro z log' Mc cs hpo hC _hMc hF' hI'
     obtain ⟨⟨evs, hlog, hq⟩, d', hD', hN', hW', hFr', hr, hCO1⟩ := hpo

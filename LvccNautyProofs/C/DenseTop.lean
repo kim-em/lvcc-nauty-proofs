@@ -324,7 +324,7 @@ theorem callPre {n : Nat} {G : TrackerTheorems.Graphs.Graph n} {bg bl bpt bo bop
     AllTables NL M₂ ∧ NautyPre NL n G bg bl bpt bo bopt bst bh bw
       [pb bg, pb bl, pb bpt, .ptr (.addr 0), pb bo, pb bopt, pb bst, .ptr q, iv (1000 * mw n), iv (mw n), iv n, pb bh]
       M₂ ∧ DynsAt NL M₂ n Dyns.none ∧ DynsReady n Dyns.none ∧ Writes NL M₂ (dynBlocks NL n Dyns.none) ∧
-      ∀ b ∈ dynBlocks NL n Dyns.none, b < M₂.next := by
+      (∀ b ∈ dynBlocks NL n Dyns.none, b < M₂.next) ∧ (∀ b ∈ staticBlocks NL, b < M₂.next) := by
   have hA := hD.args_lt
   have hkept : ∀ x ∈ keptB NL, x ≠ dnwB NL → x ≠ dnwSzB NL → M₂.blocks x = m₀.blocks x := fun x hx h1 h2 =>
     hagree x (hD.keptLt x hx) h1 h2
@@ -341,7 +341,7 @@ theorem callPre {n : Nat} {G : TrackerTheorems.Graphs.Graph n} {bg bl bpt bo bop
   refine ⟨allTables_of_blocks hD.ok (fun x hx hns => hagree x hx (fun e => hns (e ▸ dnw_static))
     (fun e => hns (e ▸ dnwSz_static))) hnext hD.tables, ?_, ?_, ?_, ?_,
     fun x hx => Nat.lt_of_lt_of_le (hD.keptLt x (List.mem_append_left _ (List.mem_append_left _ (dyn_static n x hx))))
-      hnext⟩
+      hnext, fun x hx => Nat.lt_of_lt_of_le (hD.keptLt x (List.mem_append_left _ (List.mem_append_left _ hx))) hnext⟩
   · have hpt : ∀ x : BlockId, PtrTo M₂ (.blk x 0 .whole) x 0 := fun x => .inl rfl
     refine ⟨⟨⟨_, rfl, hpt _⟩, ⟨_, rfl, hpt _⟩, ⟨_, rfl, hpt _⟩, rfl, ⟨_, rfl, hpt _⟩, ⟨_, rfl, hpt _⟩,
       ⟨_, rfl, hpt _⟩, ⟨q, rfl, hq⟩, rfl, rfl, rfl, ⟨_, rfl, hpt _⟩, trivial⟩, hD.n1, hD.nMax,
