@@ -561,21 +561,20 @@ theorem isPerm_lab : IsPerm nV st.lab := by
 
 /-- **`FmpermSpec`'s precondition holds** (v17: `1 ≤ n`, `fix` and `mcr` at
 word offsets of one block): `perm` is `lab`, the root's identity, and `fix`
-and `mcr` are the workspace's first two sets, at offsets 0 and 16. -/
-theorem fmpermPre :
-    let args := [pb (H S).lab, .ptr (.blk (H S).work 0 .whole), .ptr (.blk (H S).work 16 .whole), iv (mw nV), iv nV]
-    MemOK (mem S) ∧ AllTables S (mem S) ∧
-      (AllTables S (mem S) ∧ ArgsAre (mem S) args [pb (H S).lab, .ptr (.blk (H S).work 0 .whole),
-          .ptr (.blk (H S).work 16 .whole), iv (mw nV), iv nV] ∧ 1 ≤ nV ∧ nV ≤ nMax ∧
-        NatsAt (mem S) (H S).lab 0 st.lab ∧ IsPerm nV st.lab ∧
-        LiveAt (mem S) (H S).work (max 0 16 + 8 * Graphs.words nV) 8 ∧ 8 ∣ 0 ∧ 8 ∣ 16 ∧
-        Writes S (mem S) [(H S).work] ∧ (H S).work ≠ (H S).lab ∧
-        (0 + 8 * Graphs.words nV ≤ 16 ∨ 16 + 8 * Graphs.words nV ≤ 0)) ∧
-      DynsAt S (mem S) nV Dyns.none ∧ DynsReady nV Dyns.none ∧ Writes S (mem S) (dynBlocks S nV Dyns.none) ∧
-      (∀ b ∈ dynBlocks S nV Dyns.none, b < (mem S).next) := by
+and `mcr` are the workspace's first two sets, at offsets 0 and 16. The
+precondition is `FmpermSpec`'s own, read off its unfolding to `OpenSpec`
+(`rfl`), so an edit of the Spec's text breaks this proof, not a copy of it. -/
+theorem fmpermPre (E : EnvSpec) (I W : State × List Event → Prop) :
+    ∃ Pre Post, FmpermSpec S E I W nV st.lab (H S).lab (H S).work 0 16 Dyns.none =
+        VerifiedCC.Logic.VCG.OpenSpec L E I W uNautil (fd uNautil "fmperm") (fb uNautil "fmperm") Pre Post ∧
+      MemOK (mem S) ∧ ∀ log, Pre log [pb (H S).lab, .ptr (.blk (H S).work 0 .whole),
+        .ptr (.blk (H S).work 16 .whole), iv (mw nV), iv nV] (mem S) := by
   have hw : Graphs.words nV = 2 := words_nV
   have hwork : (H S).work = base S + 14 := rfl
-  refine ⟨memOK S, allTables S, ⟨allTables S, ⟨argIs_pb _ _, ⟨_, rfl, .inl rfl⟩, ⟨_, rfl, .inl rfl⟩, rfl, rfl,
+  refine ⟨?Pre, ?Post, ?eq, memOK S, fun _ => ?pre⟩
+  case eq => unfold FmpermSpec ASpec ASpecD; rfl
+  case pre =>
+  refine ⟨allTables S, ⟨allTables S, ⟨argIs_pb _ _, ⟨_, rfl, .inl rfl⟩, ⟨_, rfl, .inl rfl⟩, rfl, rfl,
       trivial⟩, by decide, by decide, (nautyState S).lab, isPerm_lab, ?_, Nat.dvd_zero 8, by decide, ?_,
       by simp [H], by rw [hw]; exact .inl (by decide)⟩, dynsAt S, dynsReady, writes_dyn S, fun b hb => ?_⟩
   · rw [hwork, hw]
