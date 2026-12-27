@@ -327,7 +327,8 @@ theorem recBody {NS : NautyLink L} (hT : L.target = Target.x86_64_linux) (hIK : 
     cellsAt_of_blocks (hbl₇ H.ptn (by
       intro h; simp only [List.mem_cons, List.not_mem_nil, or_false] at h
       rcases h with h | h | h | h | h <;> exact hpS (h ▸ by simp [staticBlocks]))) hC₁
-  have hst := NautyState.frameRecover hs hap hSF.blocksFrame hSF.ptrsFrame (AttrsFrame.trans hA₁ hA₇) ⟨_, hC₇, hm.1⟩
+  have hst := NautyState.frameRecover hs hap hSF.blocksFrame hSF.ptrsFrame (AttrsFrame.trans hA₁ hA₇)
+    hSF.cellsKept hSF.shapeKept (Nat.le_of_eq hnn.symm) ⟨_, hC₇, hm.1⟩
     v1 v2 v3 v4 v5
   have hst' : NautyState NS m₇ H inf ctx (Hex.GraphIso.Nauty.recover inf level st) := by
     rw [recover_frame inf level st]; exact hst
@@ -386,7 +387,7 @@ theorem recoverOSpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : Sta
     all_goals c_side
   obtain ⟨p, hp⟩ := C.Recover.recB.eq
   rw [hp] at hI' ⊢
-  refine C.Recover.recBody S.target hIK m M' (fun b hb => hAT.2 b (hKc b hb)) hKc hs hap hfr hsz hn hl hlt hslt hF p
+  refine C.Recover.recBody S.target hIK m M' (fun b hb => hAT.2.1 b (hKc b hb)) hKc hs hap hfr hsz hn hl hlt hslt hF p
     ?_ hI'
   intro a' M₂ hfn hu hNS hCO hok₂ hI₂
   refine Only.reachSame hIK only_nullStop rfl rfl hI₂ fun hI₃ => ?_

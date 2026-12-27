@@ -724,6 +724,7 @@ it did (`hP`). -/
 theorem NautyState.frameFT {m M : Mem} {H : Heap} {inf n : Nat} {ctx : Hex.GraphIso.Nauty.Ctx n}
     {st : Hex.GraphIso.Nauty.Search n} (hs : NautyState S m H inf ctx st) (hap : HeapApart S H) {level : Nat}
     (hF : BlocksFrame m M (ftW S H)) (hP : PtrsFrame m M (ftW S H)) (hA : AttrsFrame m M)
+    (hQ : CellsKept m M) (hK : ShapeKept m M) (hn : m.next ≤ M.next) (hsl : Spec.LiveAt M H.stats 88 8)
     {fc cc : Array Nat} {ftc : Array Int}
     (hfc : CellsFrom M H.firstcode 2 (n + 2) (level + 2) (fc.map Int.ofNat))
     (hcc : CellsFrom M H.canoncode 2 (n + 2) (level + 2) (cc.map Int.ofNat))
@@ -779,7 +780,8 @@ theorem NautyState.frameFT {m M : Mem} {H : Heap} {inf n : Nat} {ctx : Hex.Graph
       store := ⟨hP _ _ _ _ (hS "workspace" (by decide) (by decide)) hs.store.1,
         hP _ _ _ _ (hS "worktop" (by decide) (by decide)) hs.store.2.1,
         hP _ _ _ _ (hS "fmptr" (by decide) (by decide)) hs.store.2.2.1, hs.store.2.2.2.1,
-        hs.store.2.2.2.2.1, StoreAt.frame hF (hX _ (by simp)) hs.store.2.2.2.2.2⟩
+        hs.store.2.2.2.2.1, StoreAt.frame hF (hX _ (by simp)) hs.store.2.2.2.2.2.1,
+        LiveAt.frame hF (hX _ (by simp)) hs.store.2.2.2.2.2.2⟩
       samerows := h8
       comp_canon := h7
       eqlev_first := h3
@@ -815,7 +817,15 @@ theorem NautyState.frameFT {m M : Mem} {H : Heap} {inf n : Nat} {ctx : Hex.Graph
         obtain ⟨blk, h1, -, h3, h4⟩ := hA b blk' h
         have := hs.writable b hb blk h1
         simp only [blockConstFree, blockVolFree] at this ⊢
-        rw [h3, h4]; exact this }
+        rw [h3, h4]; exact this
+      lt := fun b hb => Nat.lt_of_lt_of_le (hs.lt b hb) hn
+      statsLive := hsl
+      ambHeap := fun b hb off q hq b₁ b₂ i h e => by
+        obtain ⟨⟨blk, h1, h2, h3⟩, blk₁, h4, h5, h6⟩ := hs.ambHeap b hb off q (hQ b off q hq) b₁ b₂ i h e
+        obtain ⟨blk', e1, o1, s1, x1, a1, -⟩ := hK _ _ h1
+        obtain ⟨blk₁', e2, -, -, x2, a2, z2⟩ := hK _ _ h4
+        refine ⟨⟨blk', e1, ?_, by rw [a1]; exact h3⟩, blk₁', e2, by rw [x2]; exact h5, by rw [a2, z2]; exact h6⟩
+        unfold EnvHeapBlk at h2 ⊢; rw [o1, s1, x1]; exact h2 }
 end
 
 theorem sframe_ft {L : Linked} {S : NautyLink L} {H : Heap} {m m₁ m₂ : Mem} {X : List BlockId}
@@ -894,16 +904,24 @@ theorem dyn_notin_ft {H : Heap} (hap : HeapApart S H) {n : Nat} {d : Dyns}
 theorem dynsAt_sframe {m M : Mem} {X : List BlockId} (hS : SFrame m M X) {n : Nat} {d : Dyns}
     (hX : ∀ e ∈ dynTable n d, S.blk e.1 e.2.1 ∉ X ∧ S.blk e.1 e.2.2.1 ∉ X) (h : DynsAt S m n d) :
     DynsAt S M n d := by
-  intro e he
-  have h1 := h e he
+  refine ⟨fun e he => ?_, h.2⟩
+  obtain ⟨h1, hsh, hda⟩ := h.1 e he
   obtain ⟨x1, x2⟩ := hX e he
-  revert h1
-  generalize e.2.2.2.2.2 = o
-  cases o with
-  | none => exact fun h1 => cellsAt_of_blocks (hS.blocks _ x2) h1
-  | some q =>
-    obtain ⟨blk, cap⟩ := q
-    exact fun ⟨a, b, c, dd⟩ => ⟨a, cellsAt_of_blocks (hS.blocks _ x2) b, hS.ptrsFrame _ _ _ _ x1 c, liveAt_sframe hS dd⟩
+  refine ⟨?_, fun b hb blk hM => ?_, hda⟩
+  · revert h1
+    generalize e.2.2.2.2.2 = o
+    cases o with
+    | none => exact fun ⟨a, b⟩ => ⟨cellsAt_of_blocks (hS.blocks _ x2) a, NullAt.frame hS.blocks x1 b⟩
+    | some q =>
+      obtain ⟨blk, cap⟩ := q
+      exact fun ⟨a, b, c, dd⟩ => ⟨a, cellsAt_of_blocks (hS.blocks _ x2) b, hS.ptrsFrame _ _ _ _ x1 c, liveAt_sframe hS dd⟩
+  · have hx : b ∉ X := by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hb
+      rcases hb with rfl | rfl
+      · exact x1
+      · exact x2
+    rw [hS.blocks b hx] at hM
+    exact hsh b hb blk hM
 
 theorem dynBlocks_lt {m : Mem} (hfr : Mem.Fresh m) (hslt : ∀ b ∈ staticBlocks S, b < m.next) {n : Nat} {d : Dyns}
     (hd : DynsAt S m n d) : ∀ x ∈ dynBlocks S n d, x < m.next := by
@@ -915,14 +933,14 @@ theorem dynBlocks_lt {m : Mem} (hfr : Mem.Fresh m) (hslt : ∀ b ∈ staticBlock
     rcases h with rfl | rfl
     · exact hslt _ hst.1
     · exact hslt _ hst.2
-  · have h1 := hd e he
+  · have h1 := hd.1 e he
     revert h1 h
     generalize e.2.2.2.2.2 = o
     cases o with
     | none => intro h; simp at h
     | some q =>
       obtain ⟨blk, cap⟩ := q
-      rintro h ⟨-, -, -, hl⟩
+      rintro h ⟨⟨-, -, -, hl⟩, -⟩
       simp only [Option.map_some, Option.toList_some, List.mem_cons, List.not_mem_nil, or_false] at h
       subst h; exact Spec.LiveAt.lt hfr hl
 
@@ -1487,7 +1505,8 @@ theorem ftBody {NS : NautyLink L} (hT : L.target = Target.x86_64_linux) (hIK : V
   have j8 := intAt_blocks ((sapp V9 T12).blocks _ (by ne_tac)) i8
   obtain ⟨k1, k2, k3, k4, k5, k6, k7⟩ := hKF
   have hst := NautyState.frameFT (level := level) hs hap hS012.blocksFrame hS012.ptrsFrame (AttrsFrame.trans hA011
-    (attrsFrame_setMem _ _ _ _)) hfcF' hccF htcF' hflF hclF k1 k2 (by simp only [stOff]; exact hcuF) k3 k4 k5
+    (attrsFrame_setMem _ _ _ _)) hS012.cellsKept hS012.shapeKept (Nat.le_of_eq hS012.next.symm)
+    (liveAt_sframe hS012 hs.statsLive) hfcF' hccF htcF' hflF hclF k1 k2 (by simp only [stOff]; exact hcuF) k3 k4 k5
     (by simp only [stOff]; exact hmlF) k6 k7 j1 j2 j3 j4 j5 j6 j7 j8
   have hst' : NautyState NS (setMem (setMem m₁₀ H.canoncode (2 * (level + 1)) ((bytesOfInt 2 32767).map AByte.int))
       H.stats 56 ((bytesOfInt 8 1).map AByte.int)) { H with dfn := Defined.leafAt level } inf ctx
@@ -1552,7 +1571,7 @@ theorem firstterminalASpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W
         DynApart S n d' H ∧ ChangesOnly m M (dynBlocks S n d ++ heapCore H ++ staticBlocks S) ∧ w = .void) := by
   obtain ⟨Kp, hIK, hKc, -⟩ := hI
   rintro log Q m stk args - hIe hok ⟨hAT, ⟨rfl, hlt, hslt, g1, g2, g3, g4, g5, g6, hstats, hfc0, -, -, hn, -, hl,
-    hlab, -, -, hfcs, hccs, -, hdl, hdf, hdt, hdm, hs, hap, hda⟩, hd, hdr, hw⟩ hk
+    hlab, -, -, hfcs, hccs, -, hdl, hdf, hdt, hdm, hs, hap, hda⟩, hd, hdr, hw, -⟩ hk
   have hfr : Mem.Fresh m := hok.fresh
   unfold VerifiedCC.Logic.VCG.entryState at hIe ⊢
   rw [C.FT.ft_size, C.FT.ft_names] at hIe ⊢
@@ -1566,13 +1585,14 @@ theorem firstterminalASpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W
     all_goals c_side
   obtain ⟨p, hp⟩ := C.FT.ftB.eq
   rw [hp] at hI' ⊢
-  refine C.FT.ftBody S.target hIK m M' (fun b hb => hAT.2 b (hKc b hb)) hKc hs hap hfr hn hl hlab hfcs hccs
+  refine C.FT.ftBody S.target hIK m M' (fun b hb => hAT.2.1 b (hKc b hb)) hKc hs hap hfr hn hl hlab hfcs hccs
     hdl hdf hdt hdm hlt hslt g1 g2 g3 g4 g5 g6 hstats hfc0 hd hw hF p ?_ hI'
   intro a' M₂ hfn hu hNS hdM hwM hCO hok₂ hI₂
   refine Only.reachSame hIK only_nullStop rfl rfl hI₂ fun hI₃ => ?_
   exact hk .stop M₂ a' .void log hI₃ hfn hu (by simpa [Cont.scopes, Mem.freeAll] using hok₂)
     (by simp only [Cont.scopes, Mem.freeAll]
-        exact ⟨⟨[], (List.append_nil _).symm, .nil⟩, d, hdM, ⟨hdr, fun _ _ _ _ hx => hx⟩, hwM, hNS, hda, hCO, trivial⟩)
+        exact ⟨⟨[], (List.append_nil _).symm, .nil⟩, d, hdM, ⟨hdr, fun _ _ _ _ hx => hx⟩, hwM,
+          fun i e e' h1 h2 b cap h3 h4 => absurd (by rw [h1] at h2; cases h2; exact h3) h4, hNS, hda, hCO, trivial⟩)
 
 /-- info: 'LvccNautyProofs.Spec.firstterminalASpec_blk' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms firstterminalASpec_blk
