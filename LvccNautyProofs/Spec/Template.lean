@@ -36,6 +36,10 @@ v16: specs before v16 that quantified over all stacks were false for stacks with
 a pending external frame, and none was proved. On this branch the shapes are
 lvcc's own, whose `OpenSpec` asks `Internal stk` (main's copies follow it).
 
+These are abbrevs of lvcc's untrusted VCG definitions; they are proof scaffolding, and
+the trusted `CanonStatement` does not depend on them (statement-deps golden).
+The golden is lvcc's `tests/statement-deps/TrackerTheorems.NautyCanonIO.CanonStatement.txt`.
+
 The postcondition is continuation-passing, as in lvcc's tracker proofs
 (`TrackerTheorems.Heapsort.SiftSpec`): the specification holds for every
 continuation that accepts every return the postcondition allows.
