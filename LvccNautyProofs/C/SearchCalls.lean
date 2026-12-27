@@ -365,7 +365,7 @@ theorem reach_callNode (NL : NautyLink L) (hAu : A.unit = uNauty) (hF : FrB true
       pb bt] M w log' M' → ∃ cs, KeepsOn M M' bs cs)
     (p : Nat → SrcPos) (i : Nat) (hI : I (.stmt (callNode f p i) k A stk M, log))
     (h : ∀ (z : Int) log' M' cs, Post log [pb bl, pb bp, iv (level + 1 : Nat), iv (numcells + 1 : Nat), pb bt] M
-      (.int z) log' M' → KeepsOn M M' bs cs →
+      (.int z) log' M' → KeepsOn M M' bs cs → MemOK M' →
       FrB true L (overlay m₀ M' bs cs) A (upd (forget S bs) "rtnlevel" (.int (wrapInt true 4 z)))
         (storeMem M' sr 4 z) →
       I (.stmt .null k A stk (storeMem M' sr 4 z), log') →
@@ -916,7 +916,7 @@ theorem reach_callProc (NL : NautyLink L) (hAu : A.unit = uNauty) (hF : FrB true
     (hPK : ∀ w log' M', Post log [pb bl, pb bp, iv level, iv numcells] M w log' M' → ∃ cs, KeepsOn M M' bs cs)
     (p : Nat → SrcPos) (i : Nat) (hI : I (.stmt (callProc p i) k A stk M, log))
     (h : ∀ (z : Int) log' M' cs, Post log [pb bl, pb bp, iv level, iv numcells] M (.int z) log' M' →
-      KeepsOn M M' bs cs →
+      KeepsOn M M' bs cs → MemOK M' →
       FrB true L (overlay m₀ M' bs cs) A (upd (forget S bs) "rtnlevel" (.int (wrapInt true 4 z)))
         (storeMem M' sr 4 z) →
       I (.stmt .null k A stk (storeMem M' sr 4 z), log') →
