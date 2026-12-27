@@ -11,7 +11,8 @@ import LvccNautyProofs.C.LeafSpecs
 /-!
 # nautil.c's `maketargetcell` meets its specification
 
-`maketargetcellASpec_blk` (nautil.c:565-582): the entry by `reach_vcg_entryH`.
+`maketargetcellASpec_blk` (nautil.c:565-582; its Post adds `r = .void`, which a caller's
+`reach_vcg_callGStmt` asks): the entry by `reach_vcg_entryH`.
 Then `i = targetcell(…)` is a heap-mode call through the function-pointer
 parameter (`reach_vcg_asgCallGStmt`, `FrB.fnPtrVal`, `FrB.keepOn_overlay`). The
 scan for the cell's end (`j`) and `*tcellsize = j - i + 1` (`storeDeref_mt`)
@@ -349,9 +350,9 @@ theorem maketargetcellASpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I 
       level < inf ∧ inf ≤ n + 2 ∧ -1 ≤ hint ∧ hint < n ∧ IsPerm n lab ∧ PtnClosed n ptn level ∧
       (∃ i, i < n ∧ ptn[i]! > level) ∧ LiveAt m bt (8 * TrackerTheorems.Graphs.words n) 8 ∧
       LiveAt m bsz 4 4 ∧ LiveAt m bpos 4 4 ∧ btc = S.blk uNaugraph "targetcell" ∧ Writes S m [bt, bsz, bpos] ∧ [bt, bsz, bpos].Nodup)
-    (fun _ m _ M => let cp := targetcell ctx lab ptn level 100 hint
+    (fun _ m r M => let cp := targetcell ctx lab ptn level 100 hint
       IntAt M bpos 0 cp ∧ IntAt M bsz 0 (cellEnd ptn level cp + 1 - cp) ∧ SetAt M n bt 0 (cellSet lab ptn level cp) ∧
-      ChangesOnly m M (dynBlocks S n d ++ [bt, bsz, bpos])) := by
+      ChangesOnly m M (dynBlocks S n d ++ [bt, bsz, bpos]) ∧ r = .void) := by
   obtain ⟨Kp, hIK, hKc, -⟩ := hI
   rintro log Q m stk args hstk hIe hok ⟨hAT, ⟨rfl, hDynLt, hfnT, hfnB, hDynOut, hLabOut, -, -, hn, hRows, hLab, ⟨cp, hpC, hpa⟩,
     hlev, hinf, hh1, hh2, hPerm, hPC, hex, hLt, hLsz, hLpos, hbtc, hWr3, hnd⟩, hDA, hDR, hWr⟩ hk
@@ -801,7 +802,7 @@ theorem maketargetcellASpec_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I 
                 exact writes_of_blocks (fun x hx => (hTf.1 x hx).1) hW'
               simp only [Cont.scopes, Mem.freeAll]
               rw [hcpv]
-              refine ⟨?pos, ?sz, ?set, ?chg⟩
+              refine ⟨?pos, ?sz, ?set, ?chg, trivial⟩
               case pos =>
                 have h1 := cellsAt_of_blocks (hbe bpos (LiveAt.lt hfr hLpos)) hIpos
                 rwa [VerifiedCC.Logic.VCG.Examples.wrapS4_nat (by omega)] at h1
