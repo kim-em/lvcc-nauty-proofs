@@ -27,8 +27,8 @@ variable {L : Linked} (NL : NautyLink L) (E : EnvSpec) (I W : State × List Even
 and `name_sz` (size), elements of `w` bytes, in a frame with the `m` and `n` slots: the named
 premise of each site, re-pointed to VCG PR B's `DYNALLOC1` composite. From a ready state `o`
 (`need ≤ cap` if allocated, R1: no free), every execution reaches the continuation with the
-state `o'`: `o` itself when it was big enough, else a fresh block of `need` elements; the other
-arrays' `DynAt` kept when their blocks are apart from these; the statics writable and unshared;
+state `o'`: `o` itself when it was big enough, else a fresh block of `need` elements of the
+environment's heap (`HeapBlock`); the other arrays' `DynAt` kept when their blocks are apart from these; the statics writable and unshared;
 only `Quiet` events. The protected blocks are live and nonempty (R2, `grow_reach`'s `hKl`).
 `alloc_error` is the composite's to discharge. The statics are unshared: callers supply
 this from `DynsAt`'s entries, or for `dnwork` from `StartStatics.unshared`. -/
@@ -58,7 +58,7 @@ def Dynalloc1At (st : Stmt) (u : Nat) (name szname : String) (w n need : Nat) : 
         (∀ x ∈ (o''.map (·.1)).toList, x < M.next ∧ (o' = o ∨ x ∉ (o.map (·.1)).toList)) →
         DynAt M bp' bsz' w' o'' → DynAt M' bp' bsz' w' o'') →
       (∀ bo cap, o = some (bo, cap) → need ≤ cap → o' = o) →
-      (∀ bw cap, o' = some (bw, cap) → o' ≠ o → cap = need ∧ M.next ≤ bw ∧ WritableAt M' bw) →
+      (∀ bw cap, o' = some (bw, cap) → o' ≠ o → cap = need ∧ M.next ≤ bw ∧ VCG.HeapBlock M' bw ∧ WritableAt M' bw) →
       o'.isSome →
       (∀ b ∈ [NL.blk u name, NL.blk u szname], WritableAt M' b ∧ ∀ blk, M'.blocks b = some blk → blk.shared = false) →
       (∃ evs, log' = log ++ evs ∧ Quiet evs) →
@@ -131,7 +131,7 @@ theorem dynalloc_site {st : Stmt} {u : Nat} {name szname : String} {w n need : N
       | some v =>
         simp only [Option.map_some, Option.toList_some, List.mem_singleton] at hx
         subst hx
-        exact (hb v.1 v.2 rfl e).2.2
+        exact (hb v.1 v.2 rfl e).2.2.2
   · intro b cap h
     by_cases e : o' = o
     · subst e; exact hR b cap h
