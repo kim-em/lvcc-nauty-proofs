@@ -41,6 +41,7 @@ import LvccNautyProofs.C.EntryCall
 import LvccNautyProofs.C.WorkEntry
 import LvccNautyProofs.C.Refine206B1
 import LvccNautyProofs.C.Refine206
+import LvccNautyProofs.C.RefineGlue
 import LvccNautyProofs.C.FirstterminalStatics
 import LvccNautyProofs.C.Firstterminal
 import LvccNautyProofs.C.SearchCalls

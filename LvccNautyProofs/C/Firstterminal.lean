@@ -296,6 +296,19 @@ theorem liveAt_sframe {m M : Mem} {X : List BlockId} (hS : SFrame m M X) {b : Bl
     refine ⟨blk', hM, ?_, ?_, ?_, ?_⟩ <;> cases blk <;> cases blk' <;> simp only [Block.mk.injEq] at e <;>
       simp_all [Block.isObject, Spec.BlkAligned]
 
+/-- A heap block (`DynAt`'s last conjunct) stays one across a frame that keeps blocks' shapes. -/
+theorem envHeap_sframe {m M : Mem} {X : List BlockId} (hS : SFrame m M X) {b : BlockId}
+    (h : ∃ blk, m.blocks b = some blk ∧ Spec.EnvHeapBlk blk) : ∃ blk, M.blocks b = some blk ∧ Spec.EnvHeapBlk blk := by
+  obtain ⟨blk, hb, h1, h2, h3⟩ := h
+  have e := hS.shape b
+  rw [hb] at e
+  cases hM : M.blocks b with
+  | none => rw [hM] at e; cases e
+  | some blk' =>
+    rw [hM] at e
+    simp only [Option.map_some, Option.some.injEq, eraseC] at e
+    refine ⟨blk', rfl, ?_, ?_, ?_⟩ <;> cases blk <;> cases blk' <;> simp only [Block.mk.injEq] at e <;> simp_all
+
 /-- Writability is kept by every change that keeps blocks' kinds and types. -/
 theorem writable_attrs {m M : Mem} (hA : AttrsFrame m M) {b : BlockId} {sz : Nat} (h : Writable m b sz) :
     Writable M b sz := fun blk' hb => by
@@ -924,7 +937,8 @@ theorem dynsAt_sframe {m M : Mem} {X : List BlockId} (hS : SFrame m M X) {n : Na
     | none => exact fun ⟨a, b⟩ => ⟨cellsAt_of_blocks (hS.blocks _ x2) a, NullAt.frame hS.blocks x1 b⟩
     | some q =>
       obtain ⟨blk, cap⟩ := q
-      exact fun ⟨a, b, c, dd⟩ => ⟨a, cellsAt_of_blocks (hS.blocks _ x2) b, hS.ptrsFrame _ _ _ _ x1 c, liveAt_sframe hS dd⟩
+      exact fun ⟨a, b, c, dd, hh⟩ => ⟨a, cellsAt_of_blocks (hS.blocks _ x2) b, hS.ptrsFrame _ _ _ _ x1 c, liveAt_sframe hS dd,
+        envHeap_sframe hS hh⟩
   · have hx : b ∉ X := by
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hb
       rcases hb with rfl | rfl
@@ -950,7 +964,7 @@ theorem dynBlocks_lt {m : Mem} (hfr : Mem.Fresh m) (hslt : ∀ b ∈ staticBlock
     | none => intro h; simp at h
     | some q =>
       obtain ⟨blk, cap⟩ := q
-      rintro h ⟨⟨-, -, -, hl⟩, -⟩
+      rintro h ⟨⟨-, -, -, hl, -⟩, -⟩
       simp only [Option.map_some, Option.toList_some, List.mem_cons, List.not_mem_nil, or_false] at h
       subst h; exact Spec.LiveAt.lt hfr hl
 

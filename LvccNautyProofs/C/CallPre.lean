@@ -159,10 +159,10 @@ theorem dynAt_of_blocks {m M : Mem} (hA : SameChoice m M) {bp bsz : BlockId} {w 
     (h : DynAt m bp bsz w st) : DynAt M bp bsz w st := by
   match st, h with
   | none, h => exact ⟨cellsAt_of_blocks hbs h.1, nullAt_of_blocks hbp h.2⟩
-  | some (blk, cap), ⟨hc, hs, ⟨q, hq, hpq⟩, hl⟩ =>
+  | some (blk, cap), ⟨hc, hs, ⟨q, hq, hpq⟩, hl, hh⟩ =>
     have he : M.blocks blk = m.blocks blk := hst blk (by simp)
     exact ⟨hc, cellsAt_of_blocks hbs hs, ⟨q, by rw [ptrCellAt_of_blocks hbp]; exact hq,
-      ptrTo_of_blocks hA (Nat.mul_pos hw hc) hl hpq⟩, liveAt_of_blocks he hl⟩
+      ptrTo_of_blocks hA (Nat.mul_pos hw hc) hl hpq⟩, liveAt_of_blocks he hl, he ▸ hh⟩
 
 theorem dynsAt_of_blocks {L : Linked} {S : NautyLink L} {m M : Mem} (hA : SameChoice m M) {n : Nat} {d : Dyns}
     (hbl : ∀ x ∈ dynBlocks S n d, M.blocks x = m.blocks x) (h : DynsAt S m n d) : DynsAt S M n d := by

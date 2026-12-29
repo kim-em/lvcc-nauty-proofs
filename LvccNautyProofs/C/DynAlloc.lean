@@ -204,10 +204,10 @@ theorem dynAt_of_blocks_choices {m M : Mem} {bp bsz : BlockId} {w : Nat} {st : O
     (h : DynAt m bp bsz w st) : DynAt M bp bsz w st := by
   match st, h with
   | none, h => exact ⟨cellsAt_of_blocks hbs h.1, nullAt_of_blocks hbp h.2⟩
-  | some (blk, cap), ⟨hc, hs, ⟨q, hq, hpq⟩, hl⟩ =>
+  | some (blk, cap), ⟨hc, hs, ⟨q, hq, hpq⟩, hl, hh⟩ =>
     have he : M.blocks blk = m.blocks blk := hst blk (by simp)
     exact ⟨hc, cellsAt_of_blocks hbs hs, ⟨q, by rw [ptrCellAt_of_blocks hbp]; exact hq,
-      ptrTo_of_choice (Nat.mul_pos hw hc) hl (hco q hq) hpq⟩, liveAt_of_blocks he hl⟩
+      ptrTo_of_choice (Nat.mul_pos hw hc) hl (hco q hq) hpq⟩, liveAt_of_blocks he hl, he ▸ hh⟩
 
 end
 

@@ -147,10 +147,16 @@ the pointer `NULL`, v17 item 20: `DYNFREE`'s `if (name)` and `DYNALLOC1`'s
 first test read it; `name_sz = 0 ↔ name = NULL` is kept by both), or
 the pointer is to the start of the live block `blk` of room for `cap`
 elements of `w` bytes, and the size is `cap`. `DYNALLOC1(…, need)` makes no
-call when `need ≤ cap`. -/
+call when `need ≤ cap`. The block is the environment heap's (`EnvHeapBlk`, the body
+of lvcc's `EnvHeap`, the predicate of `VCG.HeapBlock`): `malloc` made it (owner `.envHeap`, shared,
+exposed: `HeapLive` at `DYNALLOC1`'s growth), and every step that keeps
+`DynAt` keeps the block's attributes (the same block entry, `CallFrame.old`;
+`BlkShape` across a call; a store changes only the contents), so a reused
+block (`need ≤ cap`, no call) is still the heap's. -/
 def DynAt (m : Mem) (bp bsz : BlockId) (w : Nat) (st : Option (BlockId × Nat)) : Prop :=
   match st with
   | none => ULongAt m bsz 0 0 ∧ NullAt m bp 0
-  | some (blk, cap) => 0 < cap ∧ ULongAt m bsz 0 cap ∧ PtrToAt m bp 0 blk 0 ∧ LiveAt m blk (w * cap) w
+  | some (blk, cap) => 0 < cap ∧ ULongAt m bsz 0 cap ∧ PtrToAt m bp 0 blk 0 ∧ LiveAt m blk (w * cap) w ∧
+      ∃ b, m.blocks blk = some b ∧ EnvHeapBlk b
 
 end LvccNautyProofs.Spec

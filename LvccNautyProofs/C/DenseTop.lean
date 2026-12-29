@@ -366,7 +366,7 @@ theorem callPre {n : Nat} {G : TrackerTheorems.Graphs.Graph n} {bg bl bpt bo bop
       hDA, fun x hx => (hdw x hx).2, fun x hx => (hdw x hx).1, ?_, canonOpts_of_blocks (harg bopt (by simp)) hD.opts,
       liveAt_of_blocks (harg bl (by simp)) hD.lab, liveAt_of_blocks (harg bpt (by simp)) hD.ptn,
       liveAt_of_blocks (harg bo (by simp)) hD.orbits, liveAt_of_blocks (harg bst (by simp)) hD.stats,
-      liveAt_of_blocks (harg bh (by simp)) hD.canong, hDA.2.2.2, ?_,
+      liveAt_of_blocks (harg bh (by simp)) hD.canong, hDA.2.2.2.1, ?_,
       fun blk hb => hD.statsUnshared blk (by rw [← harg bst (by simp)]; exact hb)⟩
     · refine hagree x (hD.keptLt x ?_) h1 h2
       simp only [startBlocks, List.mem_cons] at hx
@@ -630,7 +630,7 @@ theorem reach_tail {n : Nat} {bg bl bpt bo bopt bst bh : BlockId}
           obtain ⟨blk, h1, h2, -⟩ := liveAt_of_blocks (hagree x hA.1 hA.2.1 hA.2.2) hl
           exact ⟨blk, h1, h2⟩
         have hbwA : M₂.isAlive bw := by
-          obtain ⟨blk, h1, h2, -⟩ := hDA.2.2.2; exact ⟨blk, h1, h2⟩
+          obtain ⟨blk, h1, h2, -⟩ := hDA.2.2.2.1; exact ⟨blk, h1, h2⟩
         intro v hv
         simp only [List.mem_cons, List.not_mem_nil, or_false] at hv
         rcases hv with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl

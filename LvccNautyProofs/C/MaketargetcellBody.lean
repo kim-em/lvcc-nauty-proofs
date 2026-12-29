@@ -249,7 +249,7 @@ theorem dynBlocks_fresh_some {L : Linked} {S : NautyLink L} {n : Nat} {d d' : Dy
       obtain ⟨b, cap⟩ := p
       simp only [Option.map_some, Option.toList_some, List.mem_singleton] at h
       subst h
-      obtain ⟨-, -, -, blk, hb, -⟩ := hd
+      obtain ⟨-, -, -, ⟨blk, hb, -⟩, -⟩ := hd
       simp [hb]
   have hD := fun e he => (hD.1 e he).1
   have h0 := hD _ (by simp [dynTable] : (1, "workperm", "workperm_sz", 4, n, d'.nuWorkperm) ∈ dynTable n d')

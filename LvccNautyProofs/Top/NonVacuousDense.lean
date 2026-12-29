@@ -790,7 +790,7 @@ theorem dynAt₂ : DynAt (mem₂ S) (dnwB S) (dnwSzB S) 8 (some (bw S, 1000 * Gr
   have hx2 := xoM (m2_dnwSz S)
   refine ⟨by decide, ⟨hx2.live (by rw [hl2]; decide) (Nat.dvd_refl _), fun i hi => ?_⟩,
     ⟨.blk (bw S) 0 .whole, hx1.ptr (by decide) (by decide) (by rw [hl1]; decide) rfl, .inl rfl⟩,
-    ⟨bwBlk, m2_bw S, rfl, rfl, by decide, .inr ⟨2 ^ 40, rfl, by decide⟩⟩⟩
+    ⟨bwBlk, m2_bw S, rfl, rfl, by decide, .inr ⟨2 ^ 40, rfl, by decide⟩⟩, bwBlk, m2_bw S, rfl, rfl, rfl⟩
   simp only [List.length_singleton, Nat.lt_one_iff] at hi; subst hi
   simp only [Nat.mul_zero, Nat.add_zero, List.getElem_singleton]
   rw [hx2.cell (v := 1000) (by decide) (Nat.dvd_refl _) (Nat.dvd_zero 8) (by rw [hl2]; decide) rfl false]
