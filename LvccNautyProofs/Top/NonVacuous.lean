@@ -932,12 +932,18 @@ theorem nautyState : NautyState S (mem S) (H S) inf ctx st := by
     allsamelevel := zstat S
     cosetindex := zstat S
     stabvertex := zstat S
+    invarsuclevel := ⟨0, zstat S⟩
+    invapplics := ⟨0, zeroCell S (blocks_zero S (by decide) (by rw [specials_names]; decide)) 8 (by decide)
+      (by decide) false⟩
+    invsuccesses := ⟨0, zeroCell S (blocks_zero S (by decide) (by rw [specials_names]; decide)) 8 (by decide)
+      (by decide) false⟩
     numnodes := statsCell S (by decide) (by decide) (by decide) (by decide) (v := 0) (by decide) false (by decide)
     tctotal := statsCell S (by decide) (by decide) (by decide) (by decide) (v := 0) (by decide) false (by decide)
     canupdates := statsCell S (by decide) (by decide) (by decide) (by decide) (v := 0) (by decide) false (by decide)
     numbadleaves := statsCell S (by decide) (by decide) (by decide) (by decide) (v := 0) (by decide) false (by decide)
     numorbits := statsCell S (by decide) (by decide) (by decide) (by decide) (v := 65) (by decide) true (by decide)
     numgenerators := statsCell S (by decide) (by decide) (by decide) (by decide) (v := 0) (by decide) true (by decide)
+    errstatus := statsCell S (by decide) (by decide) (by decide) (by decide) (v := 0) (by decide) true (by decide)
     maxlevel := fun h => absurd h (by simp [H])
     lt := by
       intro b hb

@@ -191,12 +191,16 @@ theorem NautyState.keeps {m M : Mem} {H : Heap} {inf n : Nat} {ctx : Hex.GraphIs
       allsamelevel := CellsAt.frame hF (hSn "allsamelevel" (by decide)) hs.allsamelevel
       cosetindex := CellsAt.frame hF (hSn "cosetindex" (by decide)) hs.cosetindex
       stabvertex := CellsAt.frame hF (hSn "stabvertex" (by decide)) hs.stabvertex
+      invarsuclevel := let ⟨v, hv⟩ := hs.invarsuclevel; ⟨v, CellsAt.frame hF (hSn "invarsuclevel" (by decide)) hv⟩
+      invapplics := let ⟨v, hv⟩ := hs.invapplics; ⟨v, CellsAt.frame hF (hSn "invapplics" (by decide)) hv⟩
+      invsuccesses := let ⟨v, hv⟩ := hs.invsuccesses; ⟨v, CellsAt.frame hF (hSn "invsuccesses" (by decide)) hv⟩
       numnodes := CellsAt.frame hF (hHn _ (hX _ (by simp))) hs.numnodes
       tctotal := CellsAt.frame hF (hHn _ (hX _ (by simp))) hs.tctotal
       canupdates := CellsAt.frame hF (hHn _ (hX _ (by simp))) hs.canupdates
       numbadleaves := CellsAt.frame hF (hHn _ (hX _ (by simp))) hs.numbadleaves
       numorbits := CellsAt.frame hF (hHn _ (hX _ (by simp))) hs.numorbits
       numgenerators := CellsAt.frame hF (hHn _ (hX _ (by simp))) hs.numgenerators
+      errstatus := CellsAt.frame hF (hHn _ (hX _ (by simp))) hs.errstatus
       maxlevel := fun hl => CellsAt.frame hF (hHn _ (hX _ (by simp))) (hs.maxlevel hl)
       kill := VolIntAt.frame hF (notin_new hkb) hs.kill
       killAddr := fun blk h => hs.killAddr blk (by rw [hK.old _ hkb] at h; exact h)

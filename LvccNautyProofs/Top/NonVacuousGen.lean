@@ -1127,6 +1127,18 @@ theorem nautyStateG {d : Defined} (hF : Fits T d) : NautyState S (memG T c S) (H
     allsamelevel := sintG T c S (specialsG_mem T c S) (wrap4_natI s11)
     cosetindex := sintG T c S (specialsG_mem T c S) (wrap4_natI s12)
     stabvertex := sintG T c S (specialsG_mem T c S) (wrap4_natI s13)
+    invarsuclevel := ⟨0, zstatG T c S⟩
+    invapplics := ⟨0, zeroCellG T c S (blocksG_zero T c S (by decide) (by rw [specialsG_names]; decide)) 8
+      (by decide) (by decide) false⟩
+    invsuccesses := ⟨0, zeroCellG T c S (blocksG_zero T c S (by decide) (by rw [specialsG_names]; decide)) 8
+      (by decide) (by decide) false⟩
+    errstatus := by
+      have := statsCellG T c S d (off := 20) (w := 4) (v := 0)
+        (List.replicate 12 (.int 0) ++ ints4 [(T.numorbits : Int), (T.numgenerators : Int)])
+        (u8s (T.numnodes % 2 ^ 64) ++ u8s (T.numbadleaves % 2 ^ 64) ++ ints4 [(T.maxlevel : Int), 0] ++
+          u8s (T.tctotal % 2 ^ 64) ++ u8s (T.canupdates % 2 ^ 64) ++ List.replicate 24 (.int 0))
+        (by simp [statsBytesG, ints4]) (by simp [len_ints4]) (by decide) (by decide) (by decide) true
+      rwa [show wrapInt true 4 0 = 0 by decide] at this
     numnodes := ?_
     tctotal := ?_
     canupdates := ?_

@@ -27,6 +27,7 @@ to (the ghost record `H`) hold each field of `st`.
 | `numnodes`, `tctotal`, `canupdates`, `numbadleaves` | `stats->`, `unsigned long`, mod `2^64` |
 | `numorbits`, `numgenerators`, `maxlevel` | `stats->`, `int` (`maxlevel` once `H.dfn.leaf`) |
 | none (v12) | `stats->grpsize1` (some `double`), `stats->grpsize2` (`int`, `0 ≤ · ≤ 10 * H.dfn.mults`) |
+| none | `stats->errstatus` (`int`, 0); the statics `invarsuclevel` (some `int`), `invapplics`, `invsuccesses` (some `unsigned long`) |
 | `order`, `genTrace`, `emitted` | none (HexGraphIso's own traces) |
 
 `statsblk` on x86-64: `grpsize1` 0 (double), `grpsize2` 8, `numorbits` 12,
@@ -322,12 +323,23 @@ structure NautyState {L : Linked} (S : NautyLink L) (m : Mem) (H : Heap) (inf : 
   allsamelevel : IntAt m (S.blk 0 "allsamelevel") 0 st.allsamelevel
   cosetindex : IntAt m (S.blk 0 "cosetindex") 0 st.cosetindex
   stabvertex : IntAt m (S.blk 0 "stabvertex") 0 st.stabvertex
+  /-- The invariant counters, statics of nauty.c (134-135): `invarsuclevel`
+  (`int`), `invapplics` and `invsuccesses` (`unsigned long`) hold some
+  value. They are written only at `nauty()`'s entry (494-495) and in the
+  search (597-603, 763-767: `++` and `invarsuclevel = level`), each an
+  integer store, so the search keeps each an integer cell. -/
+  invarsuclevel : ∃ v, IntAt m (S.blk 0 "invarsuclevel") 0 v
+  invapplics : ∃ v, ULongAt m (S.blk 0 "invapplics") 0 v
+  invsuccesses : ∃ v, ULongAt m (S.blk 0 "invsuccesses") 0 v
   numnodes : ULongAt m H.stats (stOff "numnodes") (st.numnodes % 2 ^ 64)
   tctotal : ULongAt m H.stats (stOff "tctotal") (st.tctotal % 2 ^ 64)
   canupdates : ULongAt m H.stats (stOff "canupdates") (st.canupdates % 2 ^ 64)
   numbadleaves : ULongAt m H.stats (stOff "numbadleaves") (st.numbadleaves % 2 ^ 64)
   numorbits : IntAt m H.stats (stOff "numorbits") st.numorbits
   numgenerators : IntAt m H.stats (stOff "numgenerators") st.numgenerators
+  /-- `stats->errstatus` is 0: it is written only at nauty.c:291-338, 413,
+  459, 492 (`= 0`) and 504/506, all outside the search. -/
+  errstatus : IntAt m H.stats (stOff "errstatus") 0
   /-- Written first by `firstterminal` (871). -/
   maxlevel : H.dfn.leaf = true → IntAt m H.stats (stOff "maxlevel") st.maxlevel
   /-- The group size (v12; module documentation): `grpsize1` some `double`,

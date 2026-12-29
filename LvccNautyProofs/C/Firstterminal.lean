@@ -738,6 +738,7 @@ theorem NautyState.frameFT {m M : Mem} {H : Heap} {inf n : Nat} {ctx : Hex.Graph
     (hnb : ULongAt M H.stats (stOff "numbadleaves") (st.numbadleaves % 2 ^ 64))
     (hno : IntAt M H.stats (stOff "numorbits") st.numorbits)
     (hng : IntAt M H.stats (stOff "numgenerators") st.numgenerators)
+    (hes : IntAt M H.stats (stOff "errstatus") 0)
     (hml : IntAt M H.stats (stOff "maxlevel") level)
     (hg1 : ∃ x, DoubleAt M H.stats (stOff "grpsize1") x)
     (hg2 : ∃ k : Nat, k ≤ 0 ∧ IntAt M H.stats (stOff "grpsize2") k)
@@ -801,12 +802,19 @@ theorem NautyState.frameFT {m M : Mem} {H : Heap} {inf n : Nat} {ctx : Hex.Graph
       allsamelevel := h2
       cosetindex := CellsAt.frame hF (hS "cosetindex" (by decide) (by decide)) hs.cosetindex
       stabvertex := CellsAt.frame hF (hS "stabvertex" (by decide) (by decide)) hs.stabvertex
+      invarsuclevel := let ⟨v, hv⟩ := hs.invarsuclevel
+        ⟨v, CellsAt.frame hF (hS "invarsuclevel" (by decide) (by decide)) hv⟩
+      invapplics := let ⟨v, hv⟩ := hs.invapplics
+        ⟨v, CellsAt.frame hF (hS "invapplics" (by decide) (by decide)) hv⟩
+      invsuccesses := let ⟨v, hv⟩ := hs.invsuccesses
+        ⟨v, CellsAt.frame hF (hS "invsuccesses" (by decide) (by decide)) hv⟩
       numnodes := hnn
       tctotal := htt
       canupdates := hcu
       numbadleaves := hnb
       numorbits := hno
       numgenerators := hng
+      errstatus := hes
       maxlevel := fun _ => hml
       kill := VolIntAt.frame hF (const_notin_ft hap (by unfold constBlocks; exact List.mem_append_right _ List.mem_cons_self)) hs.kill
       killAddr := fun blk h => hs.killAddr blk (by
@@ -1002,27 +1010,29 @@ theorem cellsAt_store1 {m : Mem} {b : BlockId} {off w : Nat} {sg : Bool} {v : In
   rw [cellValAt_setMem_self hsl.readAt v, hwv]
 
 /-- **`statsblk`'s fields `firstterminal` keeps**, at the values `st` gives
-them (`grpsize2` at most `10 * 0`: no `MULTIPLY` has run). -/
+them (`grpsize2` at most `10 * 0`: no `MULTIPLY` has run), and `errstatus` 0. -/
 def StatsK (m : Mem) (b : BlockId) {n : Nat} (st : Hex.GraphIso.Nauty.Search n) : Prop :=
   ULongAt m b (stOff "numnodes") (st.numnodes % 2 ^ 64) ∧ ULongAt m b (stOff "tctotal") (st.tctotal % 2 ^ 64) ∧
     ULongAt m b (stOff "numbadleaves") (st.numbadleaves % 2 ^ 64) ∧
     IntAt m b (stOff "numorbits") st.numorbits ∧ IntAt m b (stOff "numgenerators") st.numgenerators ∧
-    (∃ x, DoubleAt m b (stOff "grpsize1") x) ∧ ∃ k : Nat, k ≤ 10 * 0 ∧ IntAt m b (stOff "grpsize2") k
+    (∃ x, DoubleAt m b (stOff "grpsize1") x) ∧ (∃ k : Nat, k ≤ 10 * 0 ∧ IntAt m b (stOff "grpsize2") k) ∧
+    IntAt m b (stOff "errstatus") 0
 
 theorem StatsK.blocks {m M : Mem} {b : BlockId} {n : Nat} {st : Hex.GraphIso.Nauty.Search n}
     (he : M.blocks b = m.blocks b) (h : StatsK m b st) : StatsK M b st := by
-  obtain ⟨h1, h2, h3, h4, h5, ⟨x, h6⟩, ⟨k, hk, h7⟩⟩ := h
+  obtain ⟨h1, h2, h3, h4, h5, ⟨x, h6⟩, ⟨k, hk, h7⟩, h8⟩ := h
   exact ⟨cellsAt_of_blocks he h1, cellsAt_of_blocks he h2, cellsAt_of_blocks he h3, cellsAt_of_blocks he h4,
-    cellsAt_of_blocks he h5, ⟨x, cellsAt_of_blocks he h6⟩, ⟨k, hk, cellsAt_of_blocks he h7⟩⟩
+    cellsAt_of_blocks he h5, ⟨x, cellsAt_of_blocks he h6⟩, ⟨k, hk, cellsAt_of_blocks he h7⟩,
+    cellsAt_of_blocks he h8⟩
 
 /-- A write into `maxlevel` (40, 4 bytes) or from `canupdates` (56) keeps them. -/
 theorem StatsK.setMem {m : Mem} {b : BlockId} {n : Nat} {st : Hex.GraphIso.Nauty.Search n} {off : Nat}
     {bs : List AByte} (hd : (40 ≤ off ∧ off + bs.length ≤ 48) ∨ 56 ≤ off) (h : StatsK m b st) :
     StatsK (setMem m b off bs) b st := by
-  obtain ⟨h1, h2, h3, h4, h5, ⟨x, h6⟩, ⟨k, hk, h7⟩⟩ := h
+  obtain ⟨h1, h2, h3, h4, h5, ⟨x, h6⟩, ⟨k, hk, h7⟩, h8⟩ := h
   refine ⟨CellsAt.setMem_disjoint h1 ?_, CellsAt.setMem_disjoint h2 ?_, CellsAt.setMem_disjoint h3 ?_,
     CellsAt.setMem_disjoint h4 ?_, CellsAt.setMem_disjoint h5 ?_, ⟨x, CellsAt.setMem_disjoint h6 ?_⟩,
-    ⟨k, hk, CellsAt.setMem_disjoint h7 ?_⟩⟩ <;> simp only [stOff, List.length_singleton] <;> omega
+    ⟨k, hk, CellsAt.setMem_disjoint h7 ?_⟩, CellsAt.setMem_disjoint h8 ?_⟩ <;> simp only [stOff, List.length_singleton] <;> omega
 
 section
 variable {L : Linked} {E : EnvSpec} {I W Q : State × List Event → Prop} {K : BlockId → Prop} {log : List Event}
@@ -1416,7 +1426,7 @@ theorem ftBody {NS : NautyLink L} (hT : L.target = Target.x86_64_linux) (hIK : V
   -- `stats`
   have hK0 : StatsK m H.stats st :=
     ⟨hs.numnodes, hs.tctotal, hs.numbadleaves, hs.numorbits, hs.numgenerators, hs.grpsize.1,
-      by have := hs.grpsize.2; rw [hdm] at this; exact this⟩
+      by have := hs.grpsize.2; rw [hdm] at this; exact this, hs.errstatus⟩
   have hK1 := StatsK.setMem (off := 40) (bs := (bytesOfInt 4 (level : Int)).map AByte.int)
     (Or.inl ⟨Nat.le_refl _, by simp [bytesOfInt]⟩) hK0
   have hml1 : Spec.CellsAt (setMem m H.stats 40 ((bytesOfInt 4 (level : Int)).map AByte.int)) H.stats 40 4 true
@@ -1505,11 +1515,11 @@ theorem ftBody {NS : NautyLink L} (hT : L.target = Target.x86_64_linux) (hIK : V
   have j6 := intAt_blocks ((sapp V8 T12).blocks _ (by ne_tac)) i6
   have j7 := intAt_blocks ((sapp V9 T12).blocks _ (by ne_tac)) i7
   have j8 := intAt_blocks ((sapp V9 T12).blocks _ (by ne_tac)) i8
-  obtain ⟨k1, k2, k3, k4, k5, k6, k7⟩ := hKF
+  obtain ⟨k1, k2, k3, k4, k5, k6, k7, k8⟩ := hKF
   have hst := NautyState.frameFT (level := level) hs hap hS012.blocksFrame hS012.ptrsFrame (AttrsFrame.trans hA011
     (attrsFrame_setMem _ _ _ _)) (Nat.le_of_eq hS012.next.symm) (by obtain ⟨_, e⟩ := hS012.rest; rw [e])
     (liveAt_sframe hS012 hs.statsLive) hfcF' hccF htcF' hflF hclF k1 k2 (by simp only [stOff]; exact hcuF) k3 k4 k5
-    (by simp only [stOff]; exact hmlF) k6 k7 j1 j2 j3 j4 j5 j6 j7 j8
+    k8 (by simp only [stOff]; exact hmlF) k6 k7 j1 j2 j3 j4 j5 j6 j7 j8
   have hst' : NautyState NS (setMem (setMem m₁₀ H.canoncode (2 * (level + 1)) ((bytesOfInt 2 32767).map AByte.int))
       H.stats 56 ((bytesOfInt 8 1).map AByte.int)) { H with dfn := Defined.leafAt level } inf ctx
       (Hex.GraphIso.Nauty.firstterminal level st) := by
