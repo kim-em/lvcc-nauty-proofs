@@ -219,7 +219,9 @@ theorem shapeKept (h : SFrame m M X) : ShapeKept m M := by
     have e3 := congrArg Block.exposed es
     have e4 := congrArg Block.alive es
     have e5 := congrArg Block.size es
-    exact ⟨blk', rfl, e1, e2, e3, e4, e5⟩
+    have e6 := congrArg Block.align es
+    have e7 := congrArg Block.addr es
+    exact ⟨blk', rfl, e1, e2, e3, e4, e5, e6, e7⟩
 
 theorem cellsKept (h : SFrame m M X) : CellsKept m M := by
   intro b off q hq

@@ -137,6 +137,11 @@ def specialsG : List (String × List AByte) :=
    ("invarproc", pad 64 (fr (.addr 0))), ("usernodeproc", pad 64 (fr (.addr 0))),
    ("userautomproc", pad 64 (fr (.addr 0))), ("userlevelproc", pad 64 (fr (.addr 0))),
    ("usercanonproc", pad 64 (fr (.addr 0))),
+   ("firsttc_sz", pad 64 (ints4 [((nV + 2 : Nat) : Int)])), ("canoncode_sz", pad 64 (ints4 [((nV + 2 : Nat) : Int)])),
+   ("firstcode_sz", pad 64 (ints4 [((nV + 2 : Nat) : Int)])), ("workperm_sz", pad 64 (ints4 [(nV : Int)])),
+   ("canonlab_sz", pad 64 (ints4 [(nV : Int)])), ("firstlab_sz", pad 64 (ints4 [(nV : Int)])),
+   ("defltwork_sz", pad 64 (ints4 [4])), ("fixedpts_sz", pad 64 (ints4 [2])), ("active_sz", pad 64 (ints4 [2])),
+   ("alloc_m", pad 64 (ints4 [2])),
    ("dispatch", dispatchBytes S)]
 
 /-- **The blocks**: heap block `k < nH c` past `base S`; below it,
@@ -165,7 +170,8 @@ theorem specialsG_names : (specialsG T c S).map Prod.fst =
      "firstlab", "canonlab", "workperm", "workspace", "worktop", "fmptr", "defltwork", "getcanon", "tc_level", "samerows",
      "comp_canon", "eqlev_first", "eqlev_canon", "gca_first", "gca_canon", "canonlevel", "noncheaplevel",
      "allsamelevel", "cosetindex", "stabvertex", "tcnode0", "invarproc", "usernodeproc", "userautomproc",
-     "userlevelproc", "usercanonproc", "dispatch"] := rfl
+     "userlevelproc", "usercanonproc", "firsttc_sz", "canoncode_sz", "firstcode_sz", "workperm_sz", "canonlab_sz",
+     "firstlab_sz", "defltwork_sz", "fixedpts_sz", "active_sz", "alloc_m", "dispatch"] := rfl
 
 theorem specialsG_static {q : String × List AByte} (hq : q ∈ specialsG T c S) : (0, q.1) ∈ staticPairs := by
   have : q.1 ∈ (specialsG T c S).map Prod.fst := List.mem_map_of_mem hq
@@ -176,7 +182,7 @@ theorem specialsG_static {q : String × List AByte} (hq : q ∈ specialsG T c S)
   simp only [List.mem_cons, List.mem_nil_iff, or_false] at h
   rcases h with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl <;> decide
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
 
 theorem specialsG_blk_static {q : String × List AByte} (hq : q ∈ specialsG T c S) :
     S.blk 0 q.1 ∈ staticBlocks S := by
@@ -861,6 +867,25 @@ theorem sintG {x : String} {v : Int} (hq : (x, pad 64 (ints4 [v])) ∈ specialsG
   simp only [slice, List.length_map, List.length_range] at h1
   simp [slice, List.getD_eq_getElem?_getD, bytesOfInt, h1]
 
+/-- A special `unsigned long` static (a `DYNALLSTAT` size, v18): its four
+`int` bytes and four zero bytes are the eight of `v`. -/
+theorem sulongG {x : String} {v : Int} (hq : (x, pad 64 (ints4 [v])) ∈ specialsG T c S)
+    (hw : wrapInt false 8 v = v) (hs : slice (pad 64 (ints4 [v])) 0 8 = (bytesOfInt 8 v).map .int) :
+    CellsAt (memG T c S) (S.blk 0 x) 0 8 false [v] := by
+  have hx := xblkG_static T c S (blocksG_special T c S hq) (by simp [pad, ints4, bytesOfInt])
+  refine ⟨hx.live (by simp [pad, ints4, bytesOfInt]) (by decide), fun i hi => ?_⟩
+  simp only [List.length_singleton, Nat.lt_one_iff] at hi; subst hi
+  simp only [Nat.mul_zero, Nat.add_zero, List.getElem_singleton]
+  rw [← hw]
+  exact hx.cell (by decide) (by decide) (by decide) (by simp [pad, ints4, bytesOfInt]) hs false
+
+/-- A heap block past the first fifteen is `malloc`'s live block at a
+non-null address (`NautyState.chainLive`). -/
+theorem heapLiveG {k : Nat} (h15 : 15 ≤ k) (hk : k < nH c) :
+    ∃ nb x, VCG.HeapLive (memG T c S) (base S + k) nb x ∧ x ≠ 0 :=
+  ⟨_, _, ⟨_, by rw [memG_blocks]; exact blocksG_heap T c S hk, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, by
+    unfold heapAddrG; rw [if_neg (by omega)]; exact Nat.mul_ne_zero (by decide) (by omega)⟩
+
 theorem ptrG_of {x : String} {bs : List AByte} {p : Ptr} (hq : (x, pad 64 (fr p ++ bs)) ∈ specialsG T c S)
     (hl : bs.length ≤ 56) : PtrAt (memG T c S) (S.blk 0 x) 0 p := by
   have hlen : (pad 64 (fr p ++ bs)).length = 64 := by simp [pad, fr]; omega
@@ -1161,6 +1186,59 @@ theorem nautyStateG {d : Defined} (hF : Fits T d) : NautyState S (memG T c S) (H
     defltwork := sptrG T c S (specialsG_mem T c S)
     tcells := ?_
     unshared := ?_
+    chainLive := fun b hb => by
+      simp only [chainBlocks, HG, List.mem_flatMap, List.mem_map, List.mem_range, List.mem_cons,
+        List.not_mem_nil, or_false] at hb
+      obtain ⟨_, ⟨i, hi, rfl⟩, hb⟩ := hb
+      rcases hb with rfl | rfl
+      · rw [show base S + 16 + 2 * i = base S + (16 + 2 * i) by omega]
+        exact heapLiveG T c S (by omega) (by unfold nH; omega)
+      · rw [show base S + 17 + 2 * i = base S + (17 + 2 * i) by omega]
+        exact heapLiveG T c S (by omega) (by unfold nH; omega)
+    dyns := by
+      intro e he
+      simp only [nautyDynTable, dynArrs, HG, H, List.zip_cons_cons, List.zip_nil_right, List.mem_cons,
+        List.not_mem_nil, or_false] at he
+      have hh : ∀ k, k < nH c → ∃ b, (memG T c S).blocks (base S + k) = some b ∧ EnvHeapBlk b :=
+        fun k hk => ⟨_, by rw [memG_blocks]; exact blocksG_heap T c S hk, rfl, rfl, rfl⟩
+      rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+      · refine ⟨nV + 2, ?_⟩; unfold DynAt; dsimp only [HG, H]; exact ⟨by decide, sulongG T c S (specialsG_mem T c S) (by decide) (by decide),
+          sptrG T c S (specialsG_mem T c S),
+          liveG T c S (k := 10) (by unfold nH; omega) (by simp [heapBytesG, length_intTab]) (by decide),
+          hh 10 (by unfold nH; omega)⟩
+      · refine ⟨nV + 2, ?_⟩; unfold DynAt; dsimp only [HG, H]; exact ⟨by decide, sulongG T c S (specialsG_mem T c S) (by decide) (by decide),
+          sptrG T c S (specialsG_mem T c S),
+          liveG T c S (k := 9) (by unfold nH; omega) (by simp [heapBytesG, length_intTab]) (by decide),
+          hh 9 (by unfold nH; omega)⟩
+      · refine ⟨nV + 2, ?_⟩; unfold DynAt; dsimp only [HG, H]; exact ⟨by decide, sulongG T c S (specialsG_mem T c S) (by decide) (by decide),
+          sptrG T c S (specialsG_mem T c S),
+          liveG T c S (k := 8) (by unfold nH; omega) (by simp [heapBytesG, length_intTab]) (by decide),
+          hh 8 (by unfold nH; omega)⟩
+      · refine ⟨nV, ?_⟩; unfold DynAt; dsimp only [HG, H]; exact ⟨by decide, sulongG T c S (specialsG_mem T c S) (by decide) (by decide),
+          sptrG T c S (specialsG_mem T c S),
+          liveG T c S (k := 13) (by unfold nH; omega) (by simp [heapBytesG, length_intTab]) (by decide),
+          hh 13 (by unfold nH; omega)⟩
+      · refine ⟨nV, ?_⟩; unfold DynAt; dsimp only [HG, H]; exact ⟨by decide, sulongG T c S (specialsG_mem T c S) (by decide) (by decide),
+          sptrG T c S (specialsG_mem T c S),
+          liveG T c S (k := 12) (by unfold nH; omega) (by simp [heapBytesG, length_intTab]) (by decide),
+          hh 12 (by unfold nH; omega)⟩
+      · refine ⟨nV, ?_⟩; unfold DynAt; dsimp only [HG, H]; exact ⟨by decide, sulongG T c S (specialsG_mem T c S) (by decide) (by decide),
+          sptrG T c S (specialsG_mem T c S),
+          liveG T c S (k := 11) (by unfold nH; omega) (by simp [heapBytesG, length_intTab]) (by decide),
+          hh 11 (by unfold nH; omega)⟩
+      · refine ⟨4, ?_⟩; unfold DynAt; dsimp only [HG, H]; exact ⟨by decide, sulongG T c S (specialsG_mem T c S) (by decide) (by decide),
+          sptrG T c S (specialsG_mem T c S),
+          liveG T c S (k := 15) (by unfold nH; omega) (by simp [heapBytesG, length_intTab, hw]) (by decide),
+          hh 15 (by unfold nH; omega)⟩
+      · refine ⟨2, ?_⟩; unfold DynAt; dsimp only [HG, H]; exact ⟨by decide, sulongG T c S (specialsG_mem T c S) (by decide) (by decide),
+          sptrG T c S (specialsG_mem T c S),
+          liveG T c S (k := 7) (by unfold nH; omega) (by simp [heapBytesG, length_intTab, hw]) (by decide),
+          hh 7 (by unfold nH; omega)⟩
+      · refine ⟨2, ?_⟩; unfold DynAt; dsimp only [HG, H]; exact ⟨by decide, sulongG T c S (specialsG_mem T c S) (by decide) (by decide),
+          sptrG T c S (specialsG_mem T c S),
+          liveG T c S (k := 6) (by unfold nH; omega) (by simp [heapBytesG, length_intTab, hw]) (by decide),
+          hh 6 (by unfold nH; omega)⟩
+    allocM := ⟨2, sintG T c S (specialsG_mem T c S) (by decide), by decide⟩
     lt := fun b hb => by
       rcases List.mem_append.1 hb with hb | hb
       · exact Nat.lt_of_lt_of_le (kept_lt S hb) (Nat.le_add_right _ _)

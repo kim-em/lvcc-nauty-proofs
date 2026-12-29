@@ -328,7 +328,7 @@ theorem recBody {NS : NautyLink L} (hT : L.target = Target.x86_64_linux) (hIK : 
       intro h; simp only [List.mem_cons, List.not_mem_nil, or_false] at h
       rcases h with h | h | h | h | h <;> exact hpS (h ▸ by simp [staticBlocks]))) hC₁
   have hst := NautyState.frameRecover hs hap hSF.blocksFrame hSF.ptrsFrame (AttrsFrame.trans hA₁ hA₇)
-    (Nat.le_of_eq hnn.symm) (by obtain ⟨_, e⟩ := hSF.rest; rw [e]) ⟨_, hC₇, hm.1⟩
+    hSF.shapeKept (Nat.le_of_eq hnn.symm) (by obtain ⟨_, e⟩ := hSF.rest; rw [e]) ⟨_, hC₇, hm.1⟩
     v1 v2 v3 v4 v5
   have hst' : NautyState NS m₇ H inf ctx (Hex.GraphIso.Nauty.recover inf level st) := by
     rw [recover_frame inf level st]; exact hst

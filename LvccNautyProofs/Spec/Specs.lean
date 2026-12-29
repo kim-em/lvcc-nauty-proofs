@@ -544,7 +544,7 @@ def CheckSpec (u : Nat) (f : String) (n : Nat) : Prop :=
     (fun args m => AllTables S m ∧ ArgsAre m args [iv 64, iv (mw n), iv n, iv nautyVersionId] ∧ 1 ≤ n ∧ n ≤ nMax)
     (fun _ m r M => r = .void ∧ ChangesOnly m M [] ∧ ChoicesUp m M)
 
-/-- The scratch state with unit `u`'s arrays freed. -/
+/-- The scratch state with unit `u`'s arrays freed (`Dyns` tracks units 1 and 2 only). -/
 def Dyns.clear (u : Nat) (d : Dyns) : Dyns :=
   if u = 1 then { d with nuWorkperm := none }
   else if u = 2 then { d with ngWorkperm := none, ngWorkset := none, ngBucket := none } else d
@@ -554,24 +554,70 @@ words), which `naugraph_freedyn` frees too; `Dyns` does not track it. -/
 def dnworkBlocks (dw : Option (BlockId × Nat)) : List BlockId :=
   [S.blk uNaugraph "dnwork", S.blk uNaugraph "dnwork_sz"] ++ (dw.map (·.1)).toList
 
-/-- `nautil_freedyn()` (unit 1) and `naugraph_freedyn()` (unit 2): `DYNFREE` each
-of the unit's arrays (free it if allocated, null the pointer, zero the size);
-unit 2's include `dnwork`, in state `dw`. v17: `dnwork`'s statics unshared
-(item 21) and its block apart (item 22), as `DynsAt`'s entries; all of the
-blocks below `next` (item 7). -/
-def FreedynSpec (u : Nat) (f : String) (n : Nat) (d : Dyns) (dw : Option (BlockId × Nat)) : Prop :=
+/-- **What `nauty_freedyn()` frees** (unit 0, ghost): the `tcnode` chain's
+(node, `tcell`) pairs from `tcnode0.next` on (`ChainAt`, `Heap.tcells`), and
+the states of `nautyDynTable`'s nine arrays, in its order. -/
+structure NautyFree where
+  tcs : List (BlockId × BlockId)
+  arrs : List (Option (BlockId × Nat))
+
+/-- Each of the nine arrays with its state. -/
+def NautyFree.entries (z : NautyFree) : List ((String × String × Nat) × Option (BlockId × Nat)) :=
+  nautyDynTable.zip z.arrs
+
+/-- The nine arrays' pointer and size statics. -/
+def nautyDynStatics {L : Linked} (S : NautyLink L) : List BlockId :=
+  nautyDynTable.flatMap fun e => [S.blk uNauty e.1, S.blk uNauty e.2.1]
+
+/-- The blocks `nauty_freedyn()` writes or frees: `tcnode0` (its `next`,
+nauty.c:1245), `alloc_m` (1244), the chain's blocks (1238-1253), and each
+array's statics and block. -/
+def nautyFreeBlocks {L : Linked} (S : NautyLink L) (z : NautyFree) : List BlockId :=
+  [S.blk uNauty "tcnode0", S.blk uNauty "alloc_m"] ++ chainBlocks z.tcs ++
+    z.entries.flatMap fun e => [S.blk uNauty e.1.1, S.blk uNauty e.1.2.1] ++ (e.2.map (·.1)).toList
+
+/-- The blocks unit `u`'s `freedyn` writes or frees besides `Dyns`'s: unit
+2's `dnwork` (state `dw`), unit 0's `nautyFreeBlocks` (state `z`). -/
+def freedynExtra {L : Linked} (S : NautyLink L) (u : Nat) (dw : Option (BlockId × Nat)) (z : NautyFree) :
+    List BlockId :=
+  if u = uNaugraph then dnworkBlocks S dw else if u = uNauty then nautyFreeBlocks S z else []
+
+/-- `nautil_freedyn()` (unit 1), `naugraph_freedyn()` (unit 2) and
+`nauty_freedyn()` (unit 0): `DYNFREE` each of the unit's arrays (free it if
+allocated, null the pointer, zero the size); unit 2's include `dnwork`, in
+state `dw`. v17: `dnwork`'s statics unshared (item 21) and its block apart
+(item 22), as `DynsAt`'s entries; all of the blocks below `next` (item 7).
+Unit 0 (`z`, `Dyns.clear 0 d = d`): first the chain walk (nauty.c:1236-1243,
+`FREES(tcp->tcellptr); FREES(tcp);` for each node), each chain block a live
+block of a `malloc` response in the trace at a non-null address (the
+precondition of `free`, nauty.c's `FREES`; its trace part, `mallocLive`, and
+`HeapNonEmpty` are discharged by lvcc's reachable-state invariant `HeapInv`,
+OPEN), the chain's blocks, the nine
+arrays' and the statics distinct, and apart from `Dyns`'s; then `alloc_m = 0`
+and `tcnode0.next = NULL` (`tcnode0` a whole 16-byte `TCNODE`, `alloc_m` an
+`int`: `StartStatics`'s `tcnode0Live` and `allocM`); then its nine `DYNFREE`s. -/
+def FreedynSpec (u : Nat) (f : String) (n : Nat) (d : Dyns) (dw : Option (BlockId × Nat)) (z : NautyFree) : Prop :=
   OpenSpec L E I W u (fd u f) (fb u f)
-    (fun _ args m => AllTables S m ∧ ArgsAre m args [] ∧ DynsAt S m n d ∧
+    (fun log args m => AllTables S m ∧ ArgsAre m args [] ∧ DynsAt S m n d ∧
       (u = uNaugraph → DynAt m (S.blk uNaugraph "dnwork") (S.blk uNaugraph "dnwork_sz") 8 dw ∧
         (∀ b ∈ [S.blk uNaugraph "dnwork", S.blk uNaugraph "dnwork_sz"], ∀ blk, m.blocks b = some blk →
           blk.shared = false) ∧
         DynBlkApart S dw ∧ (dynBlocks S n d ++ dnworkBlocks S dw).Nodup) ∧
-      Writes S m (dynBlocks S n d ++ if u = uNaugraph then dnworkBlocks S dw else []) ∧
-      ∀ b ∈ (dynBlocks S n d ++ if u = uNaugraph then dnworkBlocks S dw else []), b < m.next)
+      (u = uNauty → ChainAt S m z.tcs ∧ z.arrs.length = nautyDynTable.length ∧
+        (∀ e ∈ z.entries, DynAt m (S.blk uNauty e.1.1) (S.blk uNauty e.1.2.1) e.1.2.2 e.2) ∧
+        (∀ b ∈ chainBlocks z.tcs, ∃ nb x, VCG.HeapLive m b nb x ∧ Libc.mallocLive log x = true ∧ x ≠ 0) ∧
+        VCG.HeapNonEmpty m ∧ LiveAt m (S.blk uNauty "tcnode0") 16 8 ∧ LiveAt m (S.blk uNauty "alloc_m") 4 4 ∧
+        (∀ b ∈ [S.blk uNauty "tcnode0", S.blk uNauty "alloc_m"] ++ nautyDynStatics S, ∀ blk, m.blocks b = some blk →
+          blk.shared = false) ∧
+        (dynBlocks S n d ++ nautyFreeBlocks S z).Nodup) ∧
+      Writes S m (dynBlocks S n d ++ freedynExtra S u dw z) ∧
+      ∀ b ∈ (dynBlocks S n d ++ freedynExtra S u dw z), b < m.next)
     (fun log _ m _ log' M => (∃ evs, log' = log ++ evs ∧ Quiet evs) ∧ DynsAt S M n (d.clear u) ∧
       Writes S M (dynBlocks S n (d.clear u)) ∧
       (u = uNaugraph → DynAt M (S.blk uNaugraph "dnwork") (S.blk uNaugraph "dnwork_sz") 8 none) ∧
-      ChangesOnly m M (dynBlocks S n d ++ if u = uNaugraph then dnworkBlocks S dw else []))
+      (u = uNauty → ChainAt S M [] ∧ IntAt M (S.blk uNauty "alloc_m") 0 0 ∧
+        ∀ e ∈ z.entries, DynAt M (S.blk uNauty e.1.1) (S.blk uNauty e.1.2.1) e.1.2.2 none) ∧
+      ChangesOnly m M (dynBlocks S n d ++ freedynExtra S u dw z))
 
 /-! ## WP4: the search (nauty.c), on `NautyState` -/
 

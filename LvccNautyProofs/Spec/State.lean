@@ -3,6 +3,7 @@ Copyright (c) 2026 Lean FRO, LLC.
 Released under the Apache License 2.0.
 -/
 import LvccNautyProofs.Spec.Link
+import TrackerTheorems.VCG.CallLibc
 
 /-!
 # nauty.c's search state as HexGraphIso's `Search` (WP0, frozen)
@@ -247,6 +248,24 @@ def heapBlocks (H : Heap) : List BlockId :=
   [H.lab, H.ptn, H.orbits, H.canong, H.stats, H.active, H.fixedpts, H.firstcode, H.canoncode, H.firsttc,
     H.firstlab, H.canonlab, H.workperm, H.work, H.dw] ++ H.tcells.flatMap fun p => [p.1, p.2]
 
+/-- **`nauty.c`'s nine `DYNALLSTAT` arrays** in `nauty_freedyn`'s `DYNFREE` order
+(nauty.c:1246-1254): the pointer static, the size static, the element's bytes
+(`int` 4, `short` 2, `set` 8; nauty.c:163-171). v18: moved here from
+`Specs.lean`, for `NautyState.dyns`. -/
+def nautyDynTable : List (String × String × Nat) :=
+  [("firsttc", "firsttc_sz", 4), ("canoncode", "canoncode_sz", 2), ("firstcode", "firstcode_sz", 2),
+   ("workperm", "workperm_sz", 4), ("canonlab", "canonlab_sz", 4), ("firstlab", "firstlab_sz", 4),
+   ("defltwork", "defltwork_sz", 8), ("fixedpts", "fixedpts_sz", 8), ("active", "active_sz", 8)]
+
+/-- The ghost heap's blocks of `nautyDynTable`'s arrays, in its order. -/
+def dynArrs (H : Heap) : List BlockId :=
+  [H.firsttc, H.canoncode, H.firstcode, H.workperm, H.canonlab, H.firstlab, H.dw, H.fixedpts, H.active]
+
+/-- The chain's blocks: each node, then its `tcell`. v18: moved here from
+`Specs.lean`, for `NautyState.chainLive`. -/
+def chainBlocks (tcs : List (BlockId × BlockId)) : List BlockId :=
+  tcs.flatMap fun p => [p.1, p.2]
+
 /-- The statics of nauty.c, nautil.c and naugraph.c (with `MAXN` 0), as their
 units resolve them: what a call into nauty may change besides its arguments. -/
 def staticBlocks {L : Linked} (S : NautyLink L) : List BlockId :=
@@ -400,5 +419,21 @@ structure NautyState {L : Linked} (S : NautyLink L) (m : Mem) (H : Heap) (inf : 
   aligned 8), so `stats->` at every offset is a cell of it (nauty.c:871,
   886). At entry from `DensenautySpec`'s `LiveAt bst 88 8`. -/
   statsLive : LiveAt m H.stats 88 8
+  /-- v18 item 1: each chain block (node and `tcell`) is a live block of the
+  environment's heap at a non-null address (`VCG.HeapLive`): `malloc` made it
+  (nauty.c:576-578, 736-738), and the search frees none. `nauty_freedyn`'s
+  `FREES` of the chain (1240-1241) ask it (`free`'s precondition). -/
+  chainLive : ∀ b ∈ chainBlocks H.tcells, ∃ nb x, VCG.HeapLive m b nb x ∧ x ≠ 0
+  /-- v18 item 2: each of the nine `DYNALLSTAT` arrays is allocated
+  (`DynAt`'s `some` case), its block the ghost heap's: nauty() runs each
+  array's `DYNALLOC1` (nauty.c:355-363) before the search, with a need of at
+  least 1 (`m`, `2*m`, `n`, `n+2`), and only `nauty_freedyn` (1246-1254, after
+  the search) frees one. `nauty_freedyn`'s `DYNFREE`s read it. -/
+  dyns : ∀ e ∈ nautyDynTable.zip (dynArrs H), ∃ cap, DynAt m (S.blk 0 e.1.1) (S.blk 0 e.1.2.1) e.1.2.2 (some (e.2, cap))
+  /-- v18 item 4: `alloc_m` is at least 1: nauty.c:364-375 sets it to `m`
+  when `m > alloc_m`, so after it `alloc_m ≥ m ≥ 1`; only nauty.c:374 and
+  `nauty_freedyn` (1244) write it. So the `tcell` allocations
+  `ALLOCS(alloc_m,sizeof(set))` (578, 738) ask a nonzero size. -/
+  allocM : ∃ v, IntAt m (S.blk 0 "alloc_m") 0 v ∧ 1 ≤ v
 
 end LvccNautyProofs.Spec

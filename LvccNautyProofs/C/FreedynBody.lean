@@ -222,28 +222,37 @@ set_option maxHeartbeats 4000000 in
 `FreedynSpec`'s Pre (v17: the statics unshared, the blocks apart and distinct, below `next`),
 and its Post with `r = .void`. -/
 theorem naugraphFreedyn_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : State × List Event → Prop}
-    (hI : IFits S I) (n : Nat) (d : Dyns) (dw : Option (BlockId × Nat))
+    (hI : IFits S I) (n : Nat) (d : Dyns) (dw : Option (BlockId × Nat)) (z : NautyFree)
     (hD1 : ∀ p K, DynfreeAt S E I W K (fdB.L727_5 p) uNaugraph "workset" "workset_sz" 8)
     (hD2 : ∀ p K, DynfreeAt S E I W K (fdB.L728_5 p) uNaugraph "workperm" "workperm_sz" 4)
     (hD3 : ∀ p K, DynfreeAt S E I W K (fdB.L729_5 p) uNaugraph "bucket" "bucket_sz" 4)
     (hD4 : ∀ p K, DynfreeAt S E I W K (fdB.L730_5 p) uNaugraph "dnwork" "dnwork_sz" 8) :
     OpenSpec L E I W uNaugraph (fd uNaugraph "naugraph_freedyn") (fb uNaugraph "naugraph_freedyn")
-      (fun _ args m => AllTables S m ∧ ArgsAre m args [] ∧ DynsAt S m n d ∧
+      (fun log args m => AllTables S m ∧ ArgsAre m args [] ∧ DynsAt S m n d ∧
         (uNaugraph = uNaugraph → DynAt m (S.blk uNaugraph "dnwork") (S.blk uNaugraph "dnwork_sz") 8 dw ∧
           (∀ b ∈ [S.blk uNaugraph "dnwork", S.blk uNaugraph "dnwork_sz"], ∀ blk, m.blocks b = some blk →
             blk.shared = false) ∧
           DynBlkApart S dw ∧ (dynBlocks S n d ++ dnworkBlocks S dw).Nodup) ∧
-        Writes S m (dynBlocks S n d ++ if uNaugraph = uNaugraph then dnworkBlocks S dw else []) ∧
-        ∀ b ∈ (dynBlocks S n d ++ if uNaugraph = uNaugraph then dnworkBlocks S dw else []), b < m.next)
+        (uNaugraph = uNauty → ChainAt S m z.tcs ∧ z.arrs.length = nautyDynTable.length ∧
+          (∀ e ∈ z.entries, DynAt m (S.blk uNauty e.1.1) (S.blk uNauty e.1.2.1) e.1.2.2 e.2) ∧
+          (∀ b ∈ chainBlocks z.tcs, ∃ nb x, VCG.HeapLive m b nb x ∧ Libc.mallocLive log x = true ∧ x ≠ 0) ∧
+          VCG.HeapNonEmpty m ∧ LiveAt m (S.blk uNauty "tcnode0") 16 8 ∧ LiveAt m (S.blk uNauty "alloc_m") 4 4 ∧
+          (∀ b ∈ [S.blk uNauty "tcnode0", S.blk uNauty "alloc_m"] ++ nautyDynStatics S, ∀ blk, m.blocks b = some blk →
+            blk.shared = false) ∧
+          (dynBlocks S n d ++ nautyFreeBlocks S z).Nodup) ∧
+        Writes S m (dynBlocks S n d ++ freedynExtra S uNaugraph dw z) ∧
+        ∀ b ∈ (dynBlocks S n d ++ freedynExtra S uNaugraph dw z), b < m.next)
       (fun log _ m r log' M => (∃ evs, log' = log ++ evs ∧ Quiet evs) ∧ DynsAt S M n (d.clear uNaugraph) ∧
         Writes S M (dynBlocks S n (d.clear uNaugraph)) ∧
         (uNaugraph = uNaugraph → DynAt M (S.blk uNaugraph "dnwork") (S.blk uNaugraph "dnwork_sz") 8 none) ∧
-        ChangesOnly m M (dynBlocks S n d ++ if uNaugraph = uNaugraph then dnworkBlocks S dw else []) ∧ r = .void) := by
+        (uNaugraph = uNauty → ChainAt S M [] ∧ IntAt M (S.blk uNauty "alloc_m") 0 0 ∧
+          ∀ e ∈ z.entries, DynAt M (S.blk uNauty e.1.1) (S.blk uNauty e.1.2.1) e.1.2.2 none) ∧
+        ChangesOnly m M (dynBlocks S n d ++ freedynExtra S uNaugraph dw z) ∧ r = .void) := by
   obtain ⟨Kp, hIK, hKc, -⟩ := hI
-  rintro log Q m stk args hstk hIe hok ⟨hAT, hArgs, hDA0, hDw0, hWr, hlt⟩ hk
+  rintro log Q m stk args hstk hIe hok ⟨hAT, hArgs, hDA0, hDw0, -, hWr, hlt⟩ hk
   have hargs : args = [] := by cases args <;> simp_all [ArgsAre]
   subst hargs
-  simp only [↓reduceIte, forall_const] at hDw0 hWr hlt ⊢
+  simp only [freedynExtra, ↓reduceIte, forall_const] at hDw0 hWr hlt ⊢
   obtain ⟨hDw, hUd, -, hnd⟩ := hDw0
   have hDA : ∀ e ∈ dynTable n d, DynAt m (S.blk e.1 e.2.1) (S.blk e.1 e.2.2.1) e.2.2.2.1 e.2.2.2.2.2 :=
     fun e he => (hDA0.1 e he).1
@@ -355,7 +364,8 @@ theorem naugraphFreedyn_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : 
   simp only [Cont.scopes, Mem.freeAll] at hKH hok'
   obtain ⟨e1, rfl, q1⟩ := hq₁; obtain ⟨e2, rfl, q2⟩ := hq₂; obtain ⟨e3, rfl, q3⟩ := hq₃; obtain ⟨e4, rfl, q4⟩ := hq₄
   refine hk .stop _ _ .void _ hI₅ rfl rfl (by simpa [Cont.scopes, Mem.freeAll] using hok')
-    ⟨⟨e1 ++ e2 ++ e3 ++ e4, by simp, ((q1.append q2).append q3).append q4⟩, ?dA, ?dW, fun _ => ?dn, ?chg, rfl⟩
+    ⟨⟨e1 ++ e2 ++ e3 ++ e4, by simp, ((q1.append q2).append q3).append q4⟩, ?dA, ?dW, fun _ => ?dn,
+      fun h => absurd h (by decide), ?chg, rfl⟩
   case dA =>
     simp only [Cont.scopes, Mem.freeAll]
     refine ⟨fun e he => ?_, dynsNodup_clear _ (List.nodup_append.1 hnd).1⟩
@@ -421,26 +431,36 @@ set_option maxHeartbeats 4000000 in
 /-- **`nautil_freedyn` meets `FreedynSpec` (unit 1)**, modulo its site's `DynfreeAt`:
 `FreedynSpec`'s Pre, and its Post with `r = .void`. -/
 theorem nautilFreedyn_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : State × List Event → Prop}
-    (hI : IFits S I) (n : Nat) (d : Dyns) (dw : Option (BlockId × Nat))
+    (hI : IFits S I) (n : Nat) (d : Dyns) (dw : Option (BlockId × Nat)) (z : NautyFree)
     (hD : ∀ p K, DynfreeAt S E I W K (fuB.L748_5 p) uNautil "workperm" "workperm_sz" 4) :
     OpenSpec L E I W uNautil (fd uNautil "nautil_freedyn") (fb uNautil "nautil_freedyn")
-      (fun _ args m => AllTables S m ∧ ArgsAre m args [] ∧ DynsAt S m n d ∧
+      (fun log args m => AllTables S m ∧ ArgsAre m args [] ∧ DynsAt S m n d ∧
         (uNautil = uNaugraph → DynAt m (S.blk uNaugraph "dnwork") (S.blk uNaugraph "dnwork_sz") 8 dw ∧
           (∀ b ∈ [S.blk uNaugraph "dnwork", S.blk uNaugraph "dnwork_sz"], ∀ blk, m.blocks b = some blk →
             blk.shared = false) ∧
           DynBlkApart S dw ∧ (dynBlocks S n d ++ dnworkBlocks S dw).Nodup) ∧
-        Writes S m (dynBlocks S n d ++ if uNautil = uNaugraph then dnworkBlocks S dw else []) ∧
-        ∀ b ∈ (dynBlocks S n d ++ if uNautil = uNaugraph then dnworkBlocks S dw else []), b < m.next)
+        (uNautil = uNauty → ChainAt S m z.tcs ∧ z.arrs.length = nautyDynTable.length ∧
+          (∀ e ∈ z.entries, DynAt m (S.blk uNauty e.1.1) (S.blk uNauty e.1.2.1) e.1.2.2 e.2) ∧
+          (∀ b ∈ chainBlocks z.tcs, ∃ nb x, VCG.HeapLive m b nb x ∧ Libc.mallocLive log x = true ∧ x ≠ 0) ∧
+          VCG.HeapNonEmpty m ∧ LiveAt m (S.blk uNauty "tcnode0") 16 8 ∧ LiveAt m (S.blk uNauty "alloc_m") 4 4 ∧
+          (∀ b ∈ [S.blk uNauty "tcnode0", S.blk uNauty "alloc_m"] ++ nautyDynStatics S, ∀ blk, m.blocks b = some blk →
+            blk.shared = false) ∧
+          (dynBlocks S n d ++ nautyFreeBlocks S z).Nodup) ∧
+        Writes S m (dynBlocks S n d ++ freedynExtra S uNautil dw z) ∧
+        ∀ b ∈ (dynBlocks S n d ++ freedynExtra S uNautil dw z), b < m.next)
       (fun log _ m r log' M => (∃ evs, log' = log ++ evs ∧ Quiet evs) ∧ DynsAt S M n (d.clear uNautil) ∧
         Writes S M (dynBlocks S n (d.clear uNautil)) ∧
         (uNautil = uNaugraph → DynAt M (S.blk uNaugraph "dnwork") (S.blk uNaugraph "dnwork_sz") 8 none) ∧
-        ChangesOnly m M (dynBlocks S n d ++ if uNautil = uNaugraph then dnworkBlocks S dw else []) ∧ r = .void) := by
+        (uNautil = uNauty → ChainAt S M [] ∧ IntAt M (S.blk uNauty "alloc_m") 0 0 ∧
+          ∀ e ∈ z.entries, DynAt M (S.blk uNauty e.1.1) (S.blk uNauty e.1.2.1) e.1.2.2 none) ∧
+        ChangesOnly m M (dynBlocks S n d ++ freedynExtra S uNautil dw z) ∧ r = .void) := by
   obtain ⟨Kp, hIK, hKc, -⟩ := hI
-  rintro log Q m stk args hstk hIe hok ⟨hAT, hArgs, hDA0, -, hWr, hlt⟩ hk
+  rintro log Q m stk args hstk hIe hok ⟨hAT, hArgs, hDA0, -, -, hWr, hlt⟩ hk
   have hargs : args = [] := by cases args <;> simp_all [ArgsAre]
   subst hargs
   have h12 : uNautil ≠ uNaugraph := by decide
-  simp only [h12, ↓reduceIte, List.append_nil] at hWr hlt
+  have h10 : uNautil ≠ uNauty := by decide
+  simp only [freedynExtra, h12, h10, ↓reduceIte, List.append_nil] at hWr hlt
   have hnd : (dynBlocks S n d).Nodup := hDA0.2
   have hDA : ∀ e ∈ dynTable n d, DynAt m (S.blk e.1 e.2.1) (S.blk e.1 e.2.2.1) e.2.2.2.1 e.2.2.2.2.2 :=
     fun e he => (hDA0.1 e he).1
@@ -508,7 +528,7 @@ theorem nautilFreedyn_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : St
   simp only [Cont.scopes, Mem.freeAll] at hKH hok'
   obtain ⟨e1, rfl, q1⟩ := hq₁
   refine hk .stop _ _ .void _ hI₅ rfl rfl (by simpa [Cont.scopes, Mem.freeAll] using hok')
-    ⟨⟨e1, rfl, q1⟩, ?dA, ?dW, fun h => absurd h h12, ?chg, rfl⟩
+    ⟨⟨e1, rfl, q1⟩, ?dA, ?dW, fun h => absurd h h12, fun h => absurd h h10, ?chg, rfl⟩
   case dA =>
     simp only [Cont.scopes, Mem.freeAll]
     refine ⟨fun e he => ?_, dynsNodup_clear _ hnd⟩
@@ -543,7 +563,7 @@ theorem nautilFreedyn_blk {L : Linked} (S : NautyLink L) {E : EnvSpec} {I W : St
       | (subst h; first | exact E0'.wp | exact E0'.ws | exact E1₁.wp | exact E1₁.ws | exact E2₁.wp | exact E2₁.ws | exact E3₁.wp | exact E3₁.ws)
       | (obtain ⟨x, hx⟩ := h; first | (have h' := E1₁.wa b; rw [hx] at h'; exact h' (by simp)) | (have h' := E2₁.wa b; rw [hx] at h'; exact h' (by simp)) | (have h' := E3₁.wa b; rw [hx] at h'; exact h' (by simp)))
   case chg =>
-    simp only [Cont.scopes, Mem.freeAll, h12, ↓reduceIte, List.append_nil]
+    simp only [Cont.scopes, Mem.freeAll, freedynExtra, h12, h10, ↓reduceIte, List.append_nil]
     refine sco_keepsH (sco_mono hcf₁ ?_) hKH
     intro b hb
     exact hin _ hs0 b (by simpa [uNautil] using hb)

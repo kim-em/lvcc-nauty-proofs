@@ -293,6 +293,11 @@ def specials : List (String × List AByte) :=
    ("invarproc", pad 64 (fr (.addr 0))), ("usernodeproc", pad 64 (fr (.addr 0))),
    ("userautomproc", pad 64 (fr (.addr 0))), ("userlevelproc", pad 64 (fr (.addr 0))),
    ("usercanonproc", pad 64 (fr (.addr 0))),
+   ("firsttc_sz", pad 64 (ints4 [((nV + 2 : Nat) : Int)])), ("canoncode_sz", pad 64 (ints4 [((nV + 2 : Nat) : Int)])),
+   ("firstcode_sz", pad 64 (ints4 [((nV + 2 : Nat) : Int)])), ("workperm_sz", pad 64 (ints4 [(nV : Int)])),
+   ("canonlab_sz", pad 64 (ints4 [(nV : Int)])), ("firstlab_sz", pad 64 (ints4 [(nV : Int)])),
+   ("defltwork_sz", pad 64 (ints4 [4])), ("fixedpts_sz", pad 64 (ints4 [2])), ("active_sz", pad 64 (ints4 [2])),
+   ("alloc_m", pad 64 (ints4 [2])),
    ("dispatch", dispatchBytes S)]
 
 /-- **The blocks**: the heap's past `base S`; below it, `nauty_kill_request`'s
@@ -363,7 +368,8 @@ theorem specials_names : (specials S).map Prod.fst =
     ["n", "m", "g", "canong", "orbits", "stats", "active", "fixedpts", "firstcode", "canoncode", "firsttc",
       "firstlab", "canonlab", "workperm", "workspace", "worktop", "fmptr", "defltwork", "getcanon", "tc_level",
       "eqlev_canon", "noncheaplevel", "invarproc", "usernodeproc", "userautomproc", "userlevelproc",
-      "usercanonproc", "dispatch"] := rfl
+      "usercanonproc", "firsttc_sz", "canoncode_sz", "firstcode_sz", "workperm_sz", "canonlab_sz", "firstlab_sz",
+      "defltwork_sz", "fixedpts_sz", "active_sz", "alloc_m", "dispatch"] := rfl
 
 theorem specials_static {q : String × List AByte} (hq : q ∈ specials S) : (0, q.1) ∈ staticPairs := by
   have : q.1 ∈ (specials S).map Prod.fst := List.mem_map_of_mem hq
@@ -371,7 +377,8 @@ theorem specials_static {q : String × List AByte} (hq : q ∈ specials S) : (0,
   revert this; generalize q.1 = x; intro hx
   simp only [List.mem_cons, List.mem_nil_iff, or_false] at hx
   rcases hx with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl | rfl | rfl <;> decide
 
 theorem specials_blk_static {q : String × List AByte} (hq : q ∈ specials S) : S.blk 0 q.1 ∈ staticBlocks S := by
   rw [staticBlocks_eq]; exact List.mem_map.2 ⟨_, specials_static S hq, rfl⟩
@@ -576,6 +583,18 @@ theorem sint {x : String} {v : Int} (hq : (x, pad 64 (ints4 [v])) ∈ specials S
     (hw : wrapInt true 4 v = v) (hs : slice (pad 64 (ints4 [v])) 0 4 = (bytesOfInt 4 v).map .int) :
     IntAt (mem S) (S.blk 0 x) 0 v :=
   intAt_of S (blocks_special S hq) (by simp [pad, ints4, bytesOfInt]) hs hw
+
+/-- A special `unsigned long` static (a `DYNALLSTAT` size, v18): its four
+`int` bytes and four zero bytes are the eight of `v`. -/
+theorem sulong {x : String} {v : Int} (hq : (x, pad 64 (ints4 [v])) ∈ specials S)
+    (hw : wrapInt false 8 v = v) (hs : slice (pad 64 (ints4 [v])) 0 8 = (bytesOfInt 8 v).map .int) :
+    CellsAt (mem S) (S.blk 0 x) 0 8 false [v] := by
+  have hc : (pad 64 (ints4 [v])).length = 64 := by simp [pad, ints4, bytesOfInt]
+  have hx := xblk_static S (blocks_special S hq) hc
+  refine ⟨hx.live (by rw [hc]; simp) (by decide), fun i hi => ?_⟩
+  simp only [List.length_singleton, Nat.lt_one_iff] at hi; subst hi
+  simp only [Nat.mul_zero, Nat.add_zero, List.getElem_singleton]
+  rw [← hw]; exact hx.cell (by decide) (by decide) (by decide) (by rw [hc]; decide) hs false
 
 theorem sptr {x : String} {k off : Nat} (hq : (x, pad 64 (fr (hp S k off))) ∈ specials S) :
     PtrToAt (mem S) (S.blk 0 x) 0 (base S + k) off :=
@@ -993,6 +1012,33 @@ theorem nautyState : NautyState S (mem S) (H S) inf ctx st := by
       ⟨0, zstat S⟩, ⟨0, zstat S⟩, ⟨0, zstat S⟩⟩
     defltwork := sptr S (mem_specials S)
     tcells := fun p hp => absurd hp (by simp [H])
+    chainLive := fun b hb => absurd hb (by simp [H, chainBlocks])
+    dyns := by
+      intro e he
+      simp only [nautyDynTable, dynArrs, H, List.zip_cons_cons, List.zip_nil_right, List.mem_cons,
+        List.not_mem_nil, or_false] at he
+      have hh : ∀ k, k < 16 → ∃ b, (mem S).blocks (base S + k) = some b ∧ EnvHeapBlk b :=
+        fun k hk => ⟨_, by rw [mem_blocks]; exact blocks_heap S hk, rfl, rfl, rfl⟩
+      rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+      · refine ⟨nV + 2, ?_⟩; unfold DynAt; dsimp only [H]; exact ⟨by decide, sulong S (mem_specials S) (by decide) (by decide), sptr S (mem_specials S),
+          hlive S 10 (by decide) (by simp only [heapBytes, length_intTab]; omega) (by decide), hh 10 (by decide)⟩
+      · refine ⟨nV + 2, ?_⟩; unfold DynAt; dsimp only [H]; exact ⟨by decide, sulong S (mem_specials S) (by decide) (by decide), sptr S (mem_specials S),
+          hlive S 9 (by decide) (by simp only [heapBytes, length_intTab]; omega) (by decide), hh 9 (by decide)⟩
+      · refine ⟨nV + 2, ?_⟩; unfold DynAt; dsimp only [H]; exact ⟨by decide, sulong S (mem_specials S) (by decide) (by decide), sptr S (mem_specials S),
+          hlive S 8 (by decide) (by simp only [heapBytes, length_intTab]; omega) (by decide), hh 8 (by decide)⟩
+      · refine ⟨nV, ?_⟩; unfold DynAt; dsimp only [H]; exact ⟨by decide, sulong S (mem_specials S) (by decide) (by decide), sptr S (mem_specials S),
+          hlive S 13 (by decide) (by simp only [heapBytes, length_intTab]; omega) (by decide), hh 13 (by decide)⟩
+      · refine ⟨nV, ?_⟩; unfold DynAt; dsimp only [H]; exact ⟨by decide, sulong S (mem_specials S) (by decide) (by decide), sptr S (mem_specials S),
+          hlive S 12 (by decide) (by simp only [heapBytes, length_intTab]; omega) (by decide), hh 12 (by decide)⟩
+      · refine ⟨nV, ?_⟩; unfold DynAt; dsimp only [H]; exact ⟨by decide, sulong S (mem_specials S) (by decide) (by decide), sptr S (mem_specials S),
+          hlive S 11 (by decide) (by simp only [heapBytes, length_intTab]; omega) (by decide), hh 11 (by decide)⟩
+      · refine ⟨4, ?_⟩; unfold DynAt; dsimp only [H]; exact ⟨by decide, sulong S (mem_specials S) (by decide) (by decide), sptr S (mem_specials S),
+          hlive S 15 (by decide) (by decide) (by decide), hh 15 (by decide)⟩
+      · refine ⟨2, ?_⟩; unfold DynAt; dsimp only [H]; exact ⟨by decide, sulong S (mem_specials S) (by decide) (by decide), sptr S (mem_specials S),
+          hlive S 7 (by decide) (by decide) (by decide), hh 7 (by decide)⟩
+      · refine ⟨2, ?_⟩; unfold DynAt; dsimp only [H]; exact ⟨by decide, sulong S (mem_specials S) (by decide) (by decide), sptr S (mem_specials S),
+          hlive S 6 (by decide) (by decide) (by decide), hh 6 (by decide)⟩
+    allocM := ⟨2, sint S (mem_specials S) (by decide) (by decide), by decide⟩
     unshared := fun b hb blk hg => by
       obtain ⟨c, hc⟩ := blocks_low S hb
       rw [mem_blocks, hc] at hg; cases hg; rfl

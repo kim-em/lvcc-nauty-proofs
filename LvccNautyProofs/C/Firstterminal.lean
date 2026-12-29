@@ -702,6 +702,13 @@ theorem tcell_kept_ft {H : Heap} (hap : HeapApart S H) {q : BlockId × BlockId} 
   ⟨heap_notin_ft hap (tcell_mem hq).1 ((heap_ne_ft hap).2 q hq).1,
     heap_notin_ft hap (tcell_mem hq).2 ((heap_ne_ft hap).2 q hq).2⟩
 
+/-- An entry of `NautyState.dyns`: its statics are not `firstterminal`'s. -/
+theorem dynTab_notin_ft {H : Heap} {e : (String × String × Nat) × BlockId} (he : e ∈ nautyDynTable.zip (dynArrs H)) :
+    e.1.1 ∉ ftNames ∧ e.1.2.1 ∉ ftNames := by
+  simp only [nautyDynTable, dynArrs, List.zip_cons_cons, List.zip_nil_right, List.mem_cons, List.not_mem_nil,
+    or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp [ftNames]
+
 theorem ftW_nodup {H : Heap} (hap : HeapApart S H) : (ftW S H).Nodup := by
   have h0 : (statics0.map (S.blk 0)).Nodup := by
     have := hap.2.2.1
@@ -738,7 +745,7 @@ it did (`hP`); the classes are kept (`hR`, for the store's `workspace`/`fmptr`
 conjunct). -/
 theorem NautyState.frameFT {m M : Mem} {H : Heap} {inf n : Nat} {ctx : Hex.GraphIso.Nauty.Ctx n}
     {st : Hex.GraphIso.Nauty.Search n} (hs : NautyState S m H inf ctx st) (hap : HeapApart S H) {level : Nat}
-    (hF : BlocksFrame m M (ftW S H)) (hP : PtrsFrame m M (ftW S H)) (hA : AttrsFrame m M)
+    (hF : BlocksFrame m M (ftW S H)) (hP : PtrsFrame m M (ftW S H)) (hA : AttrsFrame m M) (hK : ShapeKept m M)
     (hn : m.next ≤ M.next) (hR : M.ambRep = m.ambRep) (hsl : Spec.LiveAt M H.stats 88 8)
     {fc cc : Array Nat} {ftc : Array Int}
     (hfc : CellsFrom M H.firstcode 2 (n + 2) (level + 2) (fc.map Int.ofNat))
@@ -848,7 +855,14 @@ theorem NautyState.frameFT {m M : Mem} {H : Heap} {inf n : Nat} {ctx : Hex.Graph
         simp only [blockConstFree, blockVolFree] at this ⊢
         rw [h3, h4]; exact this
       lt := fun b hb => Nat.lt_of_lt_of_le (hs.lt b hb) hn
-      statsLive := hsl }
+      statsLive := hsl
+      chainLive := fun b hb => let ⟨nb, x, hl, hx⟩ := hs.chainLive b hb; ⟨nb, x, HeapLive.kept hK hA hl, hx⟩
+      dyns := fun e he => let ⟨cap, h⟩ := hs.dyns e he
+        have d := dyn_mem he
+        have d' := dynTab_notin_ft he
+        ⟨cap, DynAt.frameSome hF (hP _ _ _ _ (hS _ d.1 d'.1)) (hS _ d.2.1 d'.2) (shape_of_kept hK hA) h⟩
+      allocM := let ⟨v, hv, h1⟩ := hs.allocM
+        ⟨v, CellsAt.frame hF (hS "alloc_m" (by decide) (by decide)) hv, h1⟩ }
 end
 
 theorem sframe_ft {L : Linked} {S : NautyLink L} {H : Heap} {m m₁ m₂ : Mem} {X : List BlockId}
@@ -1531,7 +1545,7 @@ theorem ftBody {NS : NautyLink L} (hT : L.target = Target.x86_64_linux) (hIK : V
   have j8 := intAt_blocks ((sapp V9 T12).blocks _ (by ne_tac)) i8
   obtain ⟨k1, k2, k3, k4, k5, k6, k7, k8⟩ := hKF
   have hst := NautyState.frameFT (level := level) hs hap hS012.blocksFrame hS012.ptrsFrame (AttrsFrame.trans hA011
-    (attrsFrame_setMem _ _ _ _)) (Nat.le_of_eq hS012.next.symm) (by obtain ⟨_, e⟩ := hS012.rest; rw [e])
+    (attrsFrame_setMem _ _ _ _)) hS012.shapeKept (Nat.le_of_eq hS012.next.symm) (by obtain ⟨_, e⟩ := hS012.rest; rw [e])
     (liveAt_sframe hS012 hs.statsLive) hfcF' hccF htcF' hflF hclF k1 k2 (by simp only [stOff]; exact hcuF) k3 k4 k5
     k8 (by simp only [stOff]; exact hmlF) k6 k7 j1 j2 j3 j4 j5 j6 j7 j8
   have hst' : NautyState NS (setMem (setMem m₁₀ H.canoncode (2 * (level + 1)) ((bytesOfInt 2 32767).map AByte.int))

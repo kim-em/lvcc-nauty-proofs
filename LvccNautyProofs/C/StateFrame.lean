@@ -47,10 +47,12 @@ def CellsKept (m M : Mem) : Prop :=
   ∀ b off q, ptrCellAt M b off 8 = some q → ptrCellAt m b off 8 = some q
 
 /-- **Every block of `m` is a block of `M` with the same owner, sharing,
-exposure, liveness and size**: what a store and a commit keep. -/
+exposure, liveness, size, alignment and address**: what a store and a
+commit keep (`SFrame.shapeKept`). -/
 def ShapeKept (m M : Mem) : Prop :=
   ∀ b blk, m.blocks b = some blk → ∃ blk', M.blocks b = some blk' ∧ blk'.owner = blk.owner ∧
-    blk'.shared = blk.shared ∧ blk'.exposed = blk.exposed ∧ blk'.alive = blk.alive ∧ blk'.size = blk.size
+    blk'.shared = blk.shared ∧ blk'.exposed = blk.exposed ∧ blk'.alive = blk.alive ∧ blk'.size = blk.size ∧
+    blk'.align = blk.align ∧ blk'.addr = blk.addr
 
 /-- **A cell holding the literal `.blk b off .whole` points to offset `off`
 of `b`** (`PtrTo`'s first disjunct: `Mem.norm` keeps a block pointer). -/
@@ -121,12 +123,51 @@ theorem NullAt.frame {off : Nat} (h : NullAt m b off) : NullAt M b off := by
   · exact Or.inl (PtrAt.frame hF hb h)
   · exact Or.inr (CellsAt.frame hF hb h)
 
+theorem HeapLive.frame {nb x : Nat} (h : VCG.HeapLive m b nb x) : VCG.HeapLive M b nb x := by
+  unfold VCG.HeapLive at h ⊢; rw [hF b hb]; exact h
+
 theorem NextAt.frame (hP : PtrsFrame m M X) {off : Nat} {c : Option BlockId} (h : NextAt m b off c) :
     NextAt M b off c := by
   cases c with
   | none => exact NullAt.frame hF hb h
   | some c => exact hP _ _ _ _ hb h
 end
+
+/-- **An allocated `DYNALLSTAT` array** whose block keeps its attributes
+(`hsh`): its statics outside `X`, its pointer still pointing there (`hp`). -/
+theorem DynAt.frameSome {m M : Mem} {X : List BlockId} (hF : BlocksFrame m M X) {bp bsz blk : BlockId}
+    {w cap : Nat} (hp : PtrToAt m bp 0 blk 0 → PtrToAt M bp 0 blk 0) (hsz : bsz ∉ X)
+    (hsh : ∀ b, m.blocks blk = some b → ∃ b', M.blocks blk = some b' ∧ b'.owner = b.owner ∧
+      b'.shared = b.shared ∧ b'.exposed = b.exposed ∧ b'.alive = b.alive ∧ b'.size = b.size ∧
+      b'.align = b.align ∧ b'.addr = b.addr ∧ b'.kind = b.kind)
+    (h : DynAt m bp bsz w (some (blk, cap))) : DynAt M bp bsz w (some (blk, cap)) := by
+  obtain ⟨h0, h1, h2, ⟨b, hb, hal, hob, hsz', hag⟩, b₀, hb₀, he⟩ := h
+  obtain ⟨b', hb', e1, e2, e3, e4, e5, e6, e7, e8⟩ := hsh b hb
+  have hbb : b₀ = b := by rw [hb] at hb₀; cases hb₀; rfl
+  subst hbb
+  refine ⟨h0, CellsAt.frame hF hsz h1, hp h2, ⟨b', hb', by rw [e4]; exact hal, ?_, by rw [e5]; exact hsz', ?_⟩,
+    b', hb', ?_⟩
+  · unfold Block.isObject at hob ⊢; rw [e8]; exact hob
+  · unfold Spec.BlkAligned at hag ⊢; rw [e6, e7]; exact hag
+  · exact ⟨e1 ▸ he.1, e2 ▸ he.2.1, e3 ▸ he.2.2⟩
+
+/-- `DynAt.frameSome`'s attributes, for a block outside the frame's `X`. -/
+theorem shape_of_frame {m M : Mem} {X : List BlockId} (hF : BlocksFrame m M X) {blk : BlockId} (hb : blk ∉ X) :
+    ∀ b, m.blocks blk = some b → ∃ b', M.blocks blk = some b' ∧ b'.owner = b.owner ∧
+      b'.shared = b.shared ∧ b'.exposed = b.exposed ∧ b'.alive = b.alive ∧ b'.size = b.size ∧
+      b'.align = b.align ∧ b'.addr = b.addr ∧ b'.kind = b.kind :=
+  fun b h => ⟨b, by rw [hF blk hb]; exact h, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- `DynAt.frameSome`'s attributes, from `ShapeKept` and `AttrsFrame`. -/
+theorem shape_of_kept {m M : Mem} (hK : ShapeKept m M) (hA : AttrsFrame m M) {blk : BlockId} :
+    ∀ b, m.blocks blk = some b → ∃ b', M.blocks blk = some b' ∧ b'.owner = b.owner ∧
+      b'.shared = b.shared ∧ b'.exposed = b.exposed ∧ b'.alive = b.alive ∧ b'.size = b.size ∧
+      b'.align = b.align ∧ b'.addr = b.addr ∧ b'.kind = b.kind := by
+  intro b h
+  obtain ⟨b', h', e1, e2, e3, e4, e5, e6, e7⟩ := hK blk b h
+  obtain ⟨b'', h'', -, e8, -⟩ := hA blk b' h'
+  rw [h] at h''; cases h''
+  exact ⟨b', h', e1, e2, e3, e4, e5, e6, e7, e8⟩
 
 section
 variable {L : Linked} (S : NautyLink L) {m M : Mem} {X : List BlockId} (hF : BlocksFrame m M X)
@@ -208,6 +249,28 @@ def recNames : List String := ["noncheaplevel", "eqlev_first", "gca_canon", "eql
 
 theorem recNames_sub : ∀ s ∈ recNames, s ∈ statics0 := by decide
 
+/-- An entry of `NautyState.dyns`: its statics are unit 0's, not `recover`'s,
+and its block is the ghost heap's. -/
+theorem dyn_mem {H : Heap} {e : (String × String × Nat) × BlockId} (he : e ∈ nautyDynTable.zip (dynArrs H)) :
+    e.1.1 ∈ statics0 ∧ e.1.2.1 ∈ statics0 ∧ e.1.1 ∉ recNames ∧ e.1.2.1 ∉ recNames ∧ e.2 ∈ H.g :: heapBlocks H := by
+  simp only [nautyDynTable, dynArrs, List.zip_cons_cons, List.zip_nil_right, List.mem_cons, List.not_mem_nil,
+    or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp [statics0, recNames, heapBlocks]
+
+/-- A chain block is a block of the ghost heap. -/
+theorem chain_heap {H : Heap} {b : BlockId} (hb : b ∈ chainBlocks H.tcells) : b ∈ H.g :: heapBlocks H :=
+  List.mem_cons_of_mem _ (List.mem_append_right _ hb)
+
+/-- `HeapLive` from `ShapeKept` and `AttrsFrame`. -/
+theorem HeapLive.kept {m M : Mem} (hK : ShapeKept m M) (hA : AttrsFrame m M) {b : BlockId} {nb x : Nat}
+    (h : VCG.HeapLive m b nb x) : VCG.HeapLive M b nb x := by
+  obtain ⟨blk, hb, h1, h2, h3, h4, h5, h6, h7, h8⟩ := h
+  obtain ⟨b', hb', e1, e2, e3, e4, e5, -, e7⟩ := hK b blk hb
+  obtain ⟨b'', hb'', -, e8, e9⟩ := hA b b' hb'
+  rw [hb] at hb''; cases hb''
+  exact ⟨b', hb', by rw [e4]; exact h1, by rw [e5]; exact h2, by rw [e8]; exact h3, by rw [e1]; exact h4,
+    by rw [e7]; exact h5, by rw [e3]; exact h6, by rw [e2]; exact h7, by rw [e9]; exact h8⟩
+
 /-- A static not among `recover`'s is not written. -/
 theorem static_notin {H : Heap} (hap : HeapApart S H) {s : String} (hs : s ∈ statics0) (hn : s ∉ recNames) :
     S.blk 0 s ∉ H.ptn :: recNames.map (S.blk 0) := by
@@ -266,7 +329,7 @@ store's `workspace`/`fmptr` conjunct). -/
 theorem NautyState.frameRecover {m M : Mem} {H : Heap} {inf n : Nat} {ctx : Hex.GraphIso.Nauty.Ctx n}
     {st : Hex.GraphIso.Nauty.Search n} (hs : NautyState S m H inf ctx st) (hap : HeapApart S H)
     (hF : BlocksFrame m M (H.ptn :: recNames.map (S.blk 0)))
-    (hP : PtrsFrame m M (H.ptn :: recNames.map (S.blk 0))) (hA : AttrsFrame m M)
+    (hP : PtrsFrame m M (H.ptn :: recNames.map (S.blk 0))) (hA : AttrsFrame m M) (hK : ShapeKept m M)
     (hn : m.next ≤ M.next) (hR : M.ambRep = m.ambRep) {p : Array Nat} {nc ef gc : Nat} {ec cc : Int}
     (hp : PtnAt M inf H.ptn 0 p) (hnc : IntAt M (S.blk 0 "noncheaplevel") 0 nc)
     (hef : IntAt M (S.blk 0 "eqlev_first") 0 ef) (hgc : IntAt M (S.blk 0 "gca_canon") 0 gc)
@@ -374,7 +437,13 @@ theorem NautyState.frameRecover {m M : Mem} {H : Heap} {inf n : Nat} {ctx : Hex.
         simp only [blockConstFree, blockVolFree] at this ⊢
         rw [h3, h4]; exact this
       lt := fun b hb => Nat.lt_of_lt_of_le (hs.lt b hb) hn
-      statsLive := LiveAt.frame hF (hX _ (by simp) n5) hs.statsLive }
+      statsLive := LiveAt.frame hF (hX _ (by simp) n5) hs.statsLive
+      chainLive := fun b hb => let ⟨nb, x, hl, hx⟩ := hs.chainLive b hb; ⟨nb, x, HeapLive.kept hK hA hl, hx⟩
+      dyns := fun e he => let ⟨cap, h⟩ := hs.dyns e he
+        have d := dyn_mem he
+        ⟨cap, DynAt.frameSome hF (hP _ _ _ _ (hS _ d.1 d.2.2.1)) (hS _ d.2.1 d.2.2.2.1) (shape_of_kept hK hA) h⟩
+      allocM := let ⟨v, hv, h1⟩ := hs.allocM
+        ⟨v, CellsAt.frame hF (hS "alloc_m" (by decide) (by decide)) hv, h1⟩ }
 end
 
 end LvccNautyProofs.C

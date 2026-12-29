@@ -231,7 +231,13 @@ theorem NautyState.keeps {m M : Mem} {H : Heap} {inf n : Nat} {ctx : Hex.GraphIs
           · exact hlt b (List.mem_cons_of_mem _ h')
         rw [hK.old b hl] at h; exact hs.writable b hb blk' h
       lt := fun b hb => Nat.lt_of_lt_of_le (hs.lt b hb) hK.next_le
-      statsLive := LiveAt.frame hF (hHn _ (hX _ (by simp))) hs.statsLive }
+      statsLive := LiveAt.frame hF (hHn _ (hX _ (by simp))) hs.statsLive
+      chainLive := fun b hb => let ⟨nb, x, hl, hx⟩ := hs.chainLive b hb
+        ⟨nb, x, HeapLive.frame hF (hHn b (chain_heap hb)) hl, hx⟩
+      dyns := fun e he => let ⟨cap, h⟩ := hs.dyns e he
+        have d := dyn_mem he
+        ⟨cap, DynAt.frameSome hF (hP _ _ d.1 d.2.2.2.2) (hSn _ d.2.1) (shape_of_frame hF (hHn _ d.2.2.2.2)) h⟩
+      allocM := let ⟨v, hv, h1⟩ := hs.allocM; ⟨v, CellsAt.frame hF (hSn "alloc_m" (by decide)) hv, h1⟩ }
 
 end
 
