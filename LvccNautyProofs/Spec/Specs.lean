@@ -532,11 +532,11 @@ def UpdatecanSpec (n : Nat) (ctx : Ctx n) (canong : Array (VSet n)) (lab : Array
 def nautyVersionId : Int := 29300
 
 /-- `nautil_check(WORDSIZE, m, n, NAUTYVERSIONID)` (`f = "nautil_check"`, unit 1) and
-`naugraph_check` (unit 2): with the arguments nauty passes, it returns, changing nothing. -/
+`naugraph_check` (unit 2): with the arguments nauty passes, it returns no value, changing nothing. -/
 def CheckSpec (u : Nat) (f : String) (n : Nat) : Prop :=
   OSpec (L := L) E I W u (fd u f) (fb u f)
     (fun args m => AllTables S m ∧ ArgsAre m args [iv 64, iv (mw n), iv n, iv nautyVersionId] ∧ 1 ≤ n ∧ n ≤ nMax)
-    (fun _ m _ M => ChangesOnly m M [] ∧ ChoicesUp m M)
+    (fun _ m r M => r = .void ∧ ChangesOnly m M [] ∧ ChoicesUp m M)
 
 /-- The scratch state with unit `u`'s arrays freed. -/
 def Dyns.clear (u : Nat) (d : Dyns) : Dyns :=
