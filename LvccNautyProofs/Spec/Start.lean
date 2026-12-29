@@ -152,7 +152,11 @@ units and `_Noreturn` facts from `NautyLink`. v18: `&options` and `&stats` are
 the addresses of `main`'s static `options` and local `stats` (canonio.c:49-50, 80),
 so their arguments are those literal pointers (`args[4]?`, `args[5]?`), not any
 pointer `PtrTo` them. `stats` is a local of `main`, so not shared with the
-environment (nauty.c's stores to `stats->` need an unshared block). -/
+environment (nauty.c's stores to `stats->` need an unshared block). The block
+`stdout`'s pointer names is shared with an address (nauty.c:393 reads `stdout`;
+at startup by `InitMem`'s `sharedIff`, `ExportReach.word` and `revealed`; the
+form is `PtrArm.ofVar`'s `hsh` at the entry memory; vacuous when `stdout` holds
+integer bytes). -/
 def DensenautySpec (I : State × List Event → Prop) (W : State × List Event → Prop)
     (n : Nat) (G : TrackerTheorems.Graphs.Graph n) (bg bl bpt bo bopt bst bh : BlockId) : Prop :=
   OpenSpec L E I W uNaugraph (fd uNaugraph "densenauty") (fb uNaugraph "densenauty")
@@ -162,7 +166,9 @@ def DensenautySpec (I : State × List Event → Prop) (W : State × List Event �
       StartStatics S m n ∧ ArgsApart S [bg, bl, bpt, bo, bopt, bst, bh] ∧ CanonOpts S m bopt ∧
       LiveAt m bl (4 * n) 4 ∧ LiveAt m bpt (4 * n) 4 ∧ LiveAt m bo (4 * n) 4 ∧ LiveAt m bst 88 8 ∧
       LiveAt m bh (8 * TrackerTheorems.Graphs.words n * n) 8 ∧ Writes S m [bl, bpt, bo, bopt, bst, bh] ∧
-      (∀ blk, m.blocks bst = some blk → blk.shared = false) ∧ (∀ b ∈ keptBlocks S, b < m.next))
+      (∀ blk, m.blocks bst = some blk → blk.shared = false) ∧ (∀ b ∈ keptBlocks S, b < m.next) ∧
+      (∀ v, ptrCellAt m (S.blk uNauty "stdout") 0 8 = some v →
+        ∀ b₀, PtrBlock v b₀ → ∃ blk₀, m.blocks b₀ = some blk₀ ∧ blk₀.shared = true ∧ blk₀.addr.isSome = true))
     (fun log _ m _ log' M => (∃ evs, log' = log ++ evs ∧ Quiet evs) ∧ ∃ (h : 0 < n),
       let res := run n (rowsOf ((toHex G).singleColor h)) (List.range n).toArray [n - 1]
       NatsAt M bl 0 res.canonlab ∧ RowsAt M n bh 0 res.canong ∧ IntAt M bst (stOff "errstatus") 0 ∧
