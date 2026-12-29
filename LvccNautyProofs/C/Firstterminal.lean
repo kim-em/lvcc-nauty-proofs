@@ -721,11 +721,12 @@ variable {L : Linked} {S : NautyLink L}
 /-- **The search state after `firstterminal`'s stores**: the six heap
 arrays it writes and the eight level statics hold new values, every other
 block is as it was, and every pointer cell outside them still points where
-it did (`hP`). -/
+it did (`hP`); the classes are kept (`hR`, for the store's `workspace`/`fmptr`
+conjunct). -/
 theorem NautyState.frameFT {m M : Mem} {H : Heap} {inf n : Nat} {ctx : Hex.GraphIso.Nauty.Ctx n}
     {st : Hex.GraphIso.Nauty.Search n} (hs : NautyState S m H inf ctx st) (hap : HeapApart S H) {level : Nat}
     (hF : BlocksFrame m M (ftW S H)) (hP : PtrsFrame m M (ftW S H)) (hA : AttrsFrame m M)
-    (hn : m.next ≤ M.next) (hsl : Spec.LiveAt M H.stats 88 8)
+    (hn : m.next ≤ M.next) (hR : M.ambRep = m.ambRep) (hsl : Spec.LiveAt M H.stats 88 8)
     {fc cc : Array Nat} {ftc : Array Int}
     (hfc : CellsFrom M H.firstcode 2 (n + 2) (level + 2) (fc.map Int.ofNat))
     (hcc : CellsFrom M H.canoncode 2 (n + 2) (level + 2) (cc.map Int.ofNat))
@@ -783,7 +784,12 @@ theorem NautyState.frameFT {m M : Mem} {H : Heap} {inf n : Nat} {ctx : Hex.Graph
         hP _ _ _ _ (hS "worktop" (by decide) (by decide)) hs.store.2.1,
         hP _ _ _ _ (hS "fmptr" (by decide) (by decide)) hs.store.2.2.1, hs.store.2.2.2.1,
         hs.store.2.2.2.2.1, StoreAt.frame hF (hX _ (by simp)) hs.store.2.2.2.2.2.1,
-        LiveAt.frame hF (hX _ (by simp)) hs.store.2.2.2.2.2.2⟩
+        LiveAt.frame hF (hX _ (by simp)) hs.store.2.2.2.2.2.2.1,
+        fun b₁ b₁' i j s s' h1 h2 => by
+          rw [hR]
+          exact hs.store.2.2.2.2.2.2.2 b₁ b₁' i j s s'
+            (by rwa [ptrCellAt_frame hF (hS "workspace" (by decide) (by decide))] at h1)
+            (by rwa [ptrCellAt_frame hF (hS "fmptr" (by decide) (by decide))] at h2)⟩
       samerows := h8
       comp_canon := h7
       eqlev_first := h3
@@ -1501,7 +1507,7 @@ theorem ftBody {NS : NautyLink L} (hT : L.target = Target.x86_64_linux) (hIK : V
   have j8 := intAt_blocks ((sapp V9 T12).blocks _ (by ne_tac)) i8
   obtain ⟨k1, k2, k3, k4, k5, k6, k7⟩ := hKF
   have hst := NautyState.frameFT (level := level) hs hap hS012.blocksFrame hS012.ptrsFrame (AttrsFrame.trans hA011
-    (attrsFrame_setMem _ _ _ _)) (Nat.le_of_eq hS012.next.symm)
+    (attrsFrame_setMem _ _ _ _)) (Nat.le_of_eq hS012.next.symm) (by obtain ⟨_, e⟩ := hS012.rest; rw [e])
     (liveAt_sframe hS012 hs.statsLive) hfcF' hccF htcF' hflF hclF k1 k2 (by simp only [stOff]; exact hcuF) k3 k4 k5
     (by simp only [stOff]; exact hmlF) k6 k7 j1 j2 j3 j4 j5 j6 j7 j8
   have hst' : NautyState NS (setMem (setMem m₁₀ H.canoncode (2 * (level + 1)) ((bytesOfInt 2 32767).map AByte.int))

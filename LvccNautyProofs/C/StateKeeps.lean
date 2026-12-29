@@ -174,7 +174,12 @@ theorem NautyState.keeps {m M : Mem} {H : Heap} {inf n : Nat} {ctx : Hex.GraphIs
         hP "worktop" _ (by decide) (hX _ (by simp)) hs.store.2.1,
         hP "fmptr" _ (by decide) (hX _ (by simp)) hs.store.2.2.1, hs.store.2.2.2.1,
         hs.store.2.2.2.2.1, StoreAt.frame hF (hHn _ (hX _ (by simp))) hs.store.2.2.2.2.2.1,
-        LiveAt.frame hF (hHn _ (hX _ (by simp))) hs.store.2.2.2.2.2.2⟩
+        LiveAt.frame hF (hHn _ (hX _ (by simp))) hs.store.2.2.2.2.2.2.1,
+        fun b₁ b₁' i j s s' h1 h2 => by
+          rw [keeps_ambRep hK]
+          exact hs.store.2.2.2.2.2.2.2 b₁ b₁' i j s s'
+            (by rwa [ptrCellAt_frame hF (hSn "workspace" (by decide))] at h1)
+            (by rwa [ptrCellAt_frame hF (hSn "fmptr" (by decide))] at h2)⟩
       samerows := CellsAt.frame hF (hSn "samerows" (by decide)) hs.samerows
       comp_canon := CellsAt.frame hF (hSn "comp_canon" (by decide)) hs.comp_canon
       eqlev_first := CellsAt.frame hF (hSn "eqlev_first" (by decide)) hs.eqlev_first

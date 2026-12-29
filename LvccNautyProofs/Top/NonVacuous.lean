@@ -914,7 +914,8 @@ theorem nautyState : NautyState S (mem S) (H S) inf ctx st := by
     store := by
       refine ⟨sptr S (mem_specials S), ?_, ?_, rfl, by simp [st, initial],
         fun i h => absurd h (by simp [st, initial]),
-        hlive S 14 (by decide) (by rw [zeroAt 14 rfl]; decide) (by decide)⟩
+        hlive S 14 (by decide) (by rw [zeroAt 14 rfl]; decide) (by decide),
+        fun b₁ _ i _ s _ h1 _ => absurd rfl (ptrCell_not_amb S h1 b₁ _ i s)⟩
       · have := sptr S (k := 14) (off := 8 * workWords) (x := "worktop") (mem_specials S)
         rw [hw]; exact this
       · have := sptr S (k := 14) (off := 0) (x := "fmptr") (mem_specials S)

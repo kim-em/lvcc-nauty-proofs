@@ -255,12 +255,13 @@ variable {L : Linked} {S : NautyLink L}
 /-- **The search state after `recover`'s stores**: `ptn` and the five
 level statics hold new values, every other block is as it was, and every
 pointer cell outside them still points where it did (`hP`). The stores
-allocate nothing (`hn`), which keeps v17's `lt`. -/
+allocate nothing (`hn`), which keeps v17's `lt`, and keep the classes (`hR`, for the
+store's `workspace`/`fmptr` conjunct). -/
 theorem NautyState.frameRecover {m M : Mem} {H : Heap} {inf n : Nat} {ctx : Hex.GraphIso.Nauty.Ctx n}
     {st : Hex.GraphIso.Nauty.Search n} (hs : NautyState S m H inf ctx st) (hap : HeapApart S H)
     (hF : BlocksFrame m M (H.ptn :: recNames.map (S.blk 0)))
     (hP : PtrsFrame m M (H.ptn :: recNames.map (S.blk 0))) (hA : AttrsFrame m M)
-    (hn : m.next ≤ M.next) {p : Array Nat} {nc ef gc : Nat} {ec cc : Int}
+    (hn : m.next ≤ M.next) (hR : M.ambRep = m.ambRep) {p : Array Nat} {nc ef gc : Nat} {ec cc : Int}
     (hp : PtnAt M inf H.ptn 0 p) (hnc : IntAt M (S.blk 0 "noncheaplevel") 0 nc)
     (hef : IntAt M (S.blk 0 "eqlev_first") 0 ef) (hgc : IntAt M (S.blk 0 "gca_canon") 0 gc)
     (hec : IntAt M (S.blk 0 "eqlev_canon") 0 ec) (hcc : IntAt M (S.blk 0 "comp_canon") 0 cc) :
@@ -317,7 +318,12 @@ theorem NautyState.frameRecover {m M : Mem} {H : Heap} {inf n : Nat} {ctx : Hex.
         hP _ _ _ _ (hS "worktop" (by decide) (by decide)) hs.store.2.1,
         hP _ _ _ _ (hS "fmptr" (by decide) (by decide)) hs.store.2.2.1, hs.store.2.2.2.1,
         hs.store.2.2.2.2.1, StoreAt.frame hF (hX _ (by simp) n14) hs.store.2.2.2.2.2.1,
-        LiveAt.frame hF (hX _ (by simp) n14) hs.store.2.2.2.2.2.2⟩
+        LiveAt.frame hF (hX _ (by simp) n14) hs.store.2.2.2.2.2.2.1,
+        fun b₁ b₁' i j s s' h1 h2 => by
+          rw [hR]
+          exact hs.store.2.2.2.2.2.2.2 b₁ b₁' i j s s'
+            (by rwa [ptrCellAt_frame hF (hS "workspace" (by decide) (by decide))] at h1)
+            (by rwa [ptrCellAt_frame hF (hS "fmptr" (by decide) (by decide))] at h2)⟩
       samerows := CellsAt.frame hF (hS "samerows" (by decide) (by decide)) hs.samerows
       comp_canon := hcc
       eqlev_first := hef

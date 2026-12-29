@@ -306,7 +306,11 @@ structure NautyState {L : Linked} (S : NautyLink L) (m : Mem) (H : Heap) (inf : 
     PtrToAt m (S.blk 0 "worktop") 0 H.work (8 * 2 * TrackerTheorems.Graphs.words n * st.wsCap) ∧
     PtrToAt m (S.blk 0 "fmptr") 0 H.work (8 * 2 * TrackerTheorems.Graphs.words n * st.autos.size) ∧
     st.wsCap = 500 ∧ st.autos.size ≤ st.wsCap ∧ StoreAt m n H.work st.autos ∧
-    LiveAt m H.work (8 * 2 * TrackerTheorems.Graphs.words n * st.wsCap) 8
+    LiveAt m H.work (8 * 2 * TrackerTheorems.Graphs.words n * st.wsCap) 8 ∧
+    -- `workspace` and `fmptr`, when both hold uncommitted ambiguities over the store, are of one
+    -- class (nauty.c:489 copies the one into the other; later `fmptr` moves are block pointers).
+    ∀ b₁ b₁' i j s s', ptrCellAt m (S.blk 0 "workspace") 0 8 = some (.amb b₁ H.work i s) →
+      ptrCellAt m (S.blk 0 "fmptr") 0 8 = some (.amb b₁' H.work j s') → m.ambRep i = m.ambRep j
   samerows : IntAt m (S.blk 0 "samerows") 0 st.samerows
   comp_canon : IntAt m (S.blk 0 "comp_canon") 0 st.compCanon
   eqlev_first : IntAt m (S.blk 0 "eqlev_first") 0 st.eqlevFirst

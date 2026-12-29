@@ -18,12 +18,15 @@ Discharges WP4 owes for Spec v17's leaf premises (ALL.txt rows 505, 506):
   and from a nonempty store. With an empty store (`autos.size = 0`, the
   first `longprune` call at nauty.c:848) v16's `NautyState` gives no
   liveness of `H.work`; `longprune_live` takes the workspace's `LiveAt`
-  (NautyPre.work's form) as its premise.
+  (NautyPre.work's form), of at least one byte, for LongpruneSpec's `LiveObj m bw 1`.
+* `longprune_rep_blk`, `longprune_rep_848`: LongpruneSpec's one-class conjunct for
+  `bottom` and `top`, for literal arguments and at nauty.c:848 from
+  `NautyState.store`'s `workspace`/`fmptr` conjunct.
 -/
 
 namespace LvccNautyProofs.C.WorkspaceFacts
 
-open VerifiedCC VerifiedCC.C VerifiedCC.C.Mem Hex.GraphIso.Nauty LvccNautyProofs.Spec
+open VerifiedCC VerifiedCC.C VerifiedCC.C.Mem VerifiedCC.Logic Hex.GraphIso.Nauty LvccNautyProofs.Spec
 
 /-- **fmptn's offsets are 8-aligned** (FmptnSpec v17, nauty.c:1045): pair
 `k` of the workspace, `fix` at word `2mk` and `mcr` at word `2mk + m`. -/
@@ -53,11 +56,38 @@ theorem liveObj_of_storeAt {m : Mem} {n : Nat} {b : BlockId} {autos : Array (VSe
     (h : StoreAt m n b autos) (hpos : 0 < autos.size) : LiveObj m b 0 :=
   liveObj_of_setAt (h 0 hpos).1
 
-/-- **longprune's `LiveObj m bw 0` at nauty.c:848** (LongpruneSpec v17):
-from the workspace's room (`NautyPre.work`'s `LiveAt`, carried to the
-call), whatever the store's size. -/
-theorem longprune_live {m : Mem} {bw : BlockId} {sz al : Nat} (hw : LiveAt m bw sz al) : LiveObj m bw 0 :=
-  liveObj_of_liveAt hw
+/-- **longprune's `LiveObj m bw 1` at nauty.c:848** (LongpruneSpec, the
+nonempty `bw`): from the workspace's room (`NautyPre.work`'s `LiveAt`,
+carried to the call), of at least one byte, whatever the store's size. -/
+theorem longprune_live {m : Mem} {bw : BlockId} {sz al : Nat} (hw : LiveAt m bw sz al) (hs : 1 ≤ sz) :
+    LiveObj m bw 1 := by
+  obtain ⟨blk, hb, ha, ho, hz, -⟩ := hw
+  exact ⟨blk, hb, ha, ho, Nat.le_trans hs hz⟩
+
+/-- **longprune's one-class conjunct for literal arguments**: a `bottom`
+(`args[2]`) that is no ambiguity meets it (`longpruneOSpec_blk`'s
+arguments). -/
+theorem longprune_rep_blk {m : Mem} {bw : BlockId} {args : List Val} {b o : Nat} {s : PtrSub}
+    (h : args[2]? = some (.ptr (.blk b o s))) :
+    ∀ b₁ b₁' i j s s', args[2]? = some (.ptr (.amb b₁ bw i s)) →
+      args[3]? = some (.ptr (.amb b₁' bw j s')) → m.ambRep i = m.ambRep j := by
+  intro _ _ _ _ _ _ h2 _
+  rw [h] at h2; cases h2
+
+/-- **longprune's one-class conjunct at nauty.c:848**: `bottom` and `top`
+loaded from the statics `workspace` (`ws`) and `fmptr` (`fm`), whose
+ambiguities over `bw` are of one class (`NautyState.store`'s last conjunct). -/
+theorem longprune_rep_848 {m : Mem} {ws fm bw : BlockId} {args : List Val} {q₂ q₃ : Ptr}
+    (h2 : args[2]? = some (.ptr q₂)) (h3 : args[3]? = some (.ptr q₃))
+    (hc2 : ptrCellAt m ws 0 8 = some q₂) (hc3 : ptrCellAt m fm 0 8 = some q₃)
+    (h : ∀ b₁ b₁' i j s s', ptrCellAt m ws 0 8 = some (.amb b₁ bw i s) →
+      ptrCellAt m fm 0 8 = some (.amb b₁' bw j s') → m.ambRep i = m.ambRep j) :
+    ∀ b₁ b₁' i j s s', args[2]? = some (.ptr (.amb b₁ bw i s)) →
+      args[3]? = some (.ptr (.amb b₁' bw j s')) → m.ambRep i = m.ambRep j := by
+  intro b₁ b₁' i j s s' e2 e3
+  rw [h2] at e2; rw [h3] at e3
+  cases e2; cases e3
+  exact h b₁ b₁' i j s s' hc2 hc3
 
 
 /-! ## The workspace bound (v17 item 12)
@@ -145,12 +175,16 @@ theorem pair_pre_wrap {m : Mem} {n : Nat} {H : Heap} {st : Search n}
       (8 * 2 * w * k + 8 * w ≤ 8 * (2 * w * k + w) ∨ 8 * (2 * w * k + w) + 8 * w ≤ 8 * 2 * w * k) :=
   pair_pre hWorkLive (wrap_lt hle (by omega))
 
-/-- **848 under v17 item 12** (`NautyState.store`'s workspace room, here a
-named hypothesis with v17's text): longprune's `LiveObj m bw 0` at
-`bw = H.work`. -/
+/-- **848 under v17 item 12** (`NautyState.store`'s workspace room and
+`wsCap = 500`, here named hypotheses with v17's text): longprune's
+`LiveObj m bw 1` at `bw = H.work`. -/
 theorem longprune_live_848 {m : Mem} {n : Nat} {H : Heap} {st : Search n}
-    (hWorkLive : LiveAt m H.work (8 * 2 * TrackerTheorems.Graphs.words n * st.wsCap) 8) : LiveObj m H.work 0 :=
-  liveObj_of_liveAt hWorkLive
+    (hWorkLive : LiveAt m H.work (8 * 2 * TrackerTheorems.Graphs.words n * st.wsCap) 8) (hcap : st.wsCap = 500) :
+    LiveObj m H.work 1 := by
+  refine longprune_live hWorkLive ?_
+  have : 0 < TrackerTheorems.Graphs.words n := by unfold TrackerTheorems.Graphs.words; omega
+  rw [hcap]
+  exact Nat.le_trans (show 1 ≤ 8 * 2 * TrackerTheorems.Graphs.words n by omega) (Nat.le_mul_of_pos_right _ (by decide))
 
 /-- info: 'LvccNautyProofs.C.WorkspaceFacts.fmptn_align' depends on axioms: [propext] -/
 #guard_msgs in #print axioms fmptn_align
@@ -163,6 +197,12 @@ theorem longprune_live_848 {m : Mem} {n : Nat} {H : Heap} {st : Search n}
 
 /-- info: 'LvccNautyProofs.C.WorkspaceFacts.longprune_live' does not depend on any axioms -/
 #guard_msgs in #print axioms longprune_live
+
+/-- info: 'LvccNautyProofs.C.WorkspaceFacts.longprune_rep_blk' does not depend on any axioms -/
+#guard_msgs in #print axioms longprune_rep_blk
+
+/-- info: 'LvccNautyProofs.C.WorkspaceFacts.longprune_rep_848' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms longprune_rep_848
 
 /-- info: 'LvccNautyProofs.C.WorkspaceFacts.ws_bound_max' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ws_bound_max
@@ -179,7 +219,7 @@ theorem longprune_live_848 {m : Mem} {n : Nat} {H : Heap} {st : Search n}
 /-- info: 'LvccNautyProofs.C.WorkspaceFacts.ws_disjoint' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ws_disjoint
 
-/-- info: 'LvccNautyProofs.C.WorkspaceFacts.longprune_live_848' depends on axioms: [propext, Classical.choice] -/
+/-- info: 'LvccNautyProofs.C.WorkspaceFacts.longprune_live_848' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms longprune_live_848
 
 

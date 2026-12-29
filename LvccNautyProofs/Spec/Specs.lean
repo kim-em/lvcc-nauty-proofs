@@ -414,8 +414,12 @@ def LongpruneSpec (n : Nat) (tcell fixedpts : VSet n) (autos : Array (VSet n × 
         iv (mw n)] ∧ n ≤ nMax ∧ SetAt m n bt 0 tcell ∧ SetAt m n bf 0 fixedpts ∧ StoreAt m n bw autos ∧
       autos.size ≤ 500 ∧ Writes S m [bt, bf] ∧ bt ≠ bf ∧ bt ≠ bw ∧
       /- v17 item 4: `bw` is live (the pointer comparison `bottom < top`,
-      nautil.c:651, `cv_ptrRel`, needs it when `autos` is empty). -/
-      LiveObj m bw 0)
+      nautil.c:651, `cv_ptrRel`, needs it when `autos` is empty), and nonempty, and
+      `bottom` and `top`, when both are uncommitted ambiguities over `bw`, are of one class
+      (their comparison links the classes; the heap view needs them already linked). -/
+      LiveObj m bw 1 ∧
+      (∀ b₁ b₁' i j s s', args[2]? = some (.ptr (.amb b₁ bw i s)) →
+        args[3]? = some (.ptr (.amb b₁' bw j s')) → m.ambRep i = m.ambRep j))
     (fun _ m _ M => SetAt M n bt 0 (longprune tcell fixedpts autos) ∧ ChangesOnly m M [bt, bf])
 
 /-! ## WP2: refinement -/

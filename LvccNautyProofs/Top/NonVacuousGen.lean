@@ -1178,7 +1178,8 @@ theorem nautyStateG {d : Defined} (hF : Fits T d) : NautyState S (memG T c S) (H
   · refine ⟨sptrG T c S (specialsG_mem T c S), ?_, sptrG T c S (k := 14) (off := fmOff T) (x := "fmptr")
       (specialsG_mem T c S), hcap, hcap ▸ hau,
       ⟨fun i hi => ⟨?_, ?_⟩, show LiveAt _ (base S + 14) _ _ from liveG T c S (k := 14) (by unfold nH; omega)
-        (by simp only [heapBytesG, length_intTab, workWords, hw, hcap]; omega) (by decide)⟩⟩
+        (by simp only [heapBytesG, length_intTab, workWords, hw, hcap]; omega) (by decide),
+        fun b₁ _ i _ s _ h1 _ => absurd rfl (ptrCellG_not_amb T c S h1 b₁ _ i s)⟩⟩
     · have := sptrG T c S (k := 14) (off := 8 * workWords) (x := "worktop") (specialsG_mem T c S)
       rw [hcap, hw]; exact this
     · show SetAt _ _ (base S + 14) _ _
