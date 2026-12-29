@@ -324,32 +324,27 @@ def NextelementOSpec (n : Nat) (ws : List (BitVec 64)) (s : VSet n) (pos : Int) 
       Rep n ws s ∧ -1 ≤ pos ∧ pos < n ∧ n ≤ nMax ∧ LvccNautyProofs.C.SetBlk bs off ws m)
     (fun _ m r M => r = .int (LvccNautyProofs.nextResult s (if pos < 0 then none else some pos.toNat)) ∧ ChangesOnly m M [])
 
-/-- **A callee's frame on the caller's ambiguities** (R2): in an argument's
-class, made choices are kept and unmade ones end unmade or upper; outside every
-argument's class, old raw choices are unchanged; and no old class is newly
-committed to its lower block (so a caller-held `PtrTo` survives the call, even
-across class merges). Only identifiers below `m.ambNext` are constrained: a
-callee's own allocations make new ones. -/
-def ArgChoices (args : List Val) (m M : Mem) : Prop :=
-  (∀ i, i < m.ambNext → (∃ v ∈ args, ∃ b₁ b₂ k s, v = .ptr (.amb b₁ b₂ k s) ∧ m.ambRep i = m.ambRep k) →
-    (m.ambChoice i = none → M.ambChoice i = none ∨ M.ambChoice i = some true) ∧
-    (∀ v, m.ambChoice i = some v → M.ambChoice i = some v)) ∧
-  (∀ i, i < m.ambNext → (¬ ∃ v ∈ args, ∃ b₁ b₂ k s, v = .ptr (.amb b₁ b₂ k s) ∧ m.ambRep i = m.ambRep k) →
-    M.ambChoice i = m.ambChoice i) ∧
-  (∀ j, j < m.ambNext → M.choiceOf j = m.choiceOf j ∨ (m.choiceOf j = none ∧ M.choiceOf j = some true))
+/-- **A callee's frame on the caller's ambiguities** (R2): no old class is
+newly committed to its lower block, and every made class choice is kept (so a
+caller-held `PtrTo`, an argument's or not, survives the call, even across class
+merges). Only identifiers below `m.ambNext` are constrained: a callee's own
+allocations make new ones. The statement is per class (`choiceOf`), not per raw
+`ambChoice` index: a callee that reads through a pointer it loads from a static
+commits that pointer's class, which need not be any argument's. -/
+def ChoicesUp (m M : Mem) : Prop :=
+  ∀ j, j < m.ambNext → M.choiceOf j = m.choiceOf j ∨ (m.choiceOf j = none ∧ M.choiceOf j = some true)
 
-/-- `ArgChoices` holds of no change. -/
-theorem ArgChoices.refl (args : List Val) (m : Mem) : ArgChoices args m m :=
-  ⟨fun _ _ _ => ⟨fun h => .inl h, fun _ h => h⟩, fun _ _ _ => rfl, fun _ _ => .inl rfl⟩
+/-- `ChoicesUp` holds of no change. -/
+theorem ChoicesUp.refl (m : Mem) : ChoicesUp m m :=
+  fun _ _ => .inl rfl
 
 /-- A call that keeps everything but blocks, `next`, the clock and the external
-calls (`Keeps`) changes no choice: `ArgChoices` holds of it. -/
-theorem ArgChoices.of_keeps {m M : Mem} (h : Keeps m M) (args : List Val) : ArgChoices args m M := by
+calls (`Keeps`) changes no choice: `ChoicesUp` holds of it. -/
+theorem ChoicesUp.of_keeps {m M : Mem} (h : Keeps m M) : ChoicesUp m M := by
   have e := h.rest
   have hc : M.ambChoice = m.ambChoice := by rw [← e]
   have hr : M.ambRep = m.ambRep := by rw [← e]
-  exact ⟨fun _ _ _ => ⟨fun h0 => .inl (by rw [hc]; exact h0), fun _ hv => by rw [hc]; exact hv⟩,
-    fun _ _ _ => by rw [hc], fun _ _ => .inl (by simp only [Mem.choiceOf, hc, hr])⟩
+  exact fun _ _ => .inl (by simp only [Mem.choiceOf, hc, hr])
 
 /-! ## WP1: nautil.c -/
 
@@ -361,8 +356,8 @@ def PermsetSpec (n : Nat) (s : VSet n) (perm : Array Nat) (b1 b2 bp : BlockId) (
     (fun args m => AllTables S m ∧ ArgsAre m args [pbo b1 o1, pbo b2 o2, iv (mw n), pb bp] ∧ n ≤ nMax ∧
       SetAt m n b1 o1 s ∧ NatsAt m bp 0 perm ∧ perm.size = n ∧ (∀ i (_h : i < n), perm[i]! < n) ∧
       LiveAt m b2 (o2 + 8 * TrackerTheorems.Graphs.words n) 8 ∧ 8 ∣ o2 ∧ Writes S m [b2] ∧ b2 ≠ b1 ∧ b2 ≠ bp)
-    (fun args m r M => r = .void ∧ SetAt M n b2 o2 (permImage s perm) ∧
-      KeptOutside m M b2 o2 (8 * TrackerTheorems.Graphs.words n) ∧ ChangesOnly m M [b2] ∧ ArgChoices args m M)
+    (fun _ m r M => r = .void ∧ SetAt M n b2 o2 (permImage s perm) ∧
+      KeptOutside m M b2 o2 (8 * TrackerTheorems.Graphs.words n) ∧ ChangesOnly m M [b2] ∧ ChoicesUp m M)
 
 def OrbjoinSpec (n : Nat) (orbits map : Array Nat) (bo bm : BlockId) : Prop :=
   OSpec (L := L) E I W uNautil (fd uNautil "orbjoin") (fb uNautil "orbjoin")
@@ -472,8 +467,8 @@ def BestcellSpec (n inf : Nat) (ctx : Ctx n) (lab ptn : Array Nat) (level : Nat)
     (fun args m => AllTables S m ∧ ArgsAre m args [pb bg, pb bl, pb bpt, iv level, iv 100, iv (mw n), iv n] ∧ n ≤ nMax ∧
       RowsAt m n bg 0 ctx.g ∧ NatsAt m bl 0 lab ∧ PtnAt m inf bpt 0 ptn ∧ level < inf ∧ inf ≤ n + 2 ∧ IsPerm n lab ∧
       PtnClosed n ptn level ∧ ∀ b ∈ [bg, bl, bpt], b ∉ dynBlocks S n d)
-    (fun args m r M => r = iv (bestcell ctx lab ptn level) ∧ ChangesOnly m M (dynBlocks S n d ++ []) ∧
-      ArgChoices args m M)
+    (fun _ m r M => r = iv (bestcell ctx lab ptn level) ∧ ChangesOnly m M (dynBlocks S n d ++ []) ∧
+      ChoicesUp m M)
 
 def TargetcellSpec (n inf : Nat) (ctx : Ctx n) (lab ptn : Array Nat) (level : Nat) (hint : Int) (bg bl bpt : BlockId) (d : Dyns) :
     Prop :=
@@ -481,8 +476,8 @@ def TargetcellSpec (n inf : Nat) (ctx : Ctx n) (lab ptn : Array Nat) (level : Na
     (fun args m => AllTables S m ∧ ArgsAre m args [pb bg, pb bl, pb bpt, iv level, iv 100, iv 0, iv hint, iv (mw n), iv n] ∧ n ≤ nMax ∧
       RowsAt m n bg 0 ctx.g ∧ NatsAt m bl 0 lab ∧ PtnAt m inf bpt 0 ptn ∧ level < inf ∧ inf ≤ n + 2 ∧ -1 ≤ hint ∧ hint < n ∧
       IsPerm n lab ∧ PtnClosed n ptn level ∧ (∃ i, i < n ∧ ptn[i]! > level) ∧ ∀ b ∈ [bg, bl, bpt], b ∉ dynBlocks S n d)
-    (fun args m r M => r = iv (targetcell ctx lab ptn level 100 hint) ∧ ChangesOnly m M (dynBlocks S n d ++ []) ∧
-      ArgChoices args m M)
+    (fun _ m r M => r = iv (targetcell ctx lab ptn level 100 hint) ∧ ChangesOnly m M (dynBlocks S n d ++ []) ∧
+      ChoicesUp m M)
 
 /-- `maketargetcell` (nautil.c, but WP3's): the cell `targetcell` picks, as a
 set, its size and its position. v17: the callee is `dispatch_graph`'s
@@ -541,7 +536,7 @@ def nautyVersionId : Int := 29300
 def CheckSpec (u : Nat) (f : String) (n : Nat) : Prop :=
   OSpec (L := L) E I W u (fd u f) (fb u f)
     (fun args m => AllTables S m ∧ ArgsAre m args [iv 64, iv (mw n), iv n, iv nautyVersionId] ∧ 1 ≤ n ∧ n ≤ nMax)
-    (fun args m _ M => ChangesOnly m M [] ∧ ArgChoices args m M)
+    (fun _ m _ M => ChangesOnly m M [] ∧ ChoicesUp m M)
 
 /-- The scratch state with unit `u`'s arrays freed. -/
 def Dyns.clear (u : Nat) (d : Dyns) : Dyns :=
