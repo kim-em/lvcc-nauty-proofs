@@ -148,7 +148,7 @@ theorem NautyState.keeps {m M : Mem} {H : Heap} {inf n : Nat} {ctx : Hex.GraphIs
         RowsBelow.frame hF (hHn _ (hX _ (by simp))) hs.canong.2⟩
       orbits := ⟨hP "orbits" _ (by decide) (hX _ (by simp)) hs.orbits.1,
         NatsAt.frame hF (hHn _ (hX _ (by simp))) hs.orbits.2⟩
-      stats := hP "stats" _ (by decide) (hX _ (by simp)) hs.stats
+      stats := PtrAt.frame hF (hSn "stats" (by decide)) hs.stats
       defltwork := hP "defltwork" _ (by decide) (hX _ (by simp)) hs.defltwork
       grpsize := ⟨let ⟨x, hx⟩ := hs.grpsize.1; ⟨x, CellsAt.frame hF (hHn _ (hX _ (by simp))) hx⟩,
         let ⟨k, hk, hi⟩ := hs.grpsize.2; ⟨k, hk, CellsAt.frame hF (hHn _ (hX _ (by simp))) hi⟩⟩

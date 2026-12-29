@@ -765,7 +765,7 @@ theorem NautyState.frameFT {m M : Mem} {H : Heap} {inf n : Nat} {ctx : Hex.Graph
         ⟨h.1, h.2.1, Nat.zero_le _, fun _ _ h' => absurd h' (Nat.not_lt_zero _)⟩⟩
       orbits := ⟨hP _ _ _ _ (hS "orbits" (by decide) (by decide)) hs.orbits.1,
         NatsAt.frame hF (hX _ (by simp)) hs.orbits.2⟩
-      stats := hP _ _ _ _ (hS "stats" (by decide) (by decide)) hs.stats
+      stats := PtrAt.frame hF (hS "stats" (by decide) (by decide)) hs.stats
       defltwork := hP _ _ _ _ (hS "defltwork" (by decide) (by decide)) hs.defltwork
       grpsize := ⟨hg1, hg2⟩
       lab := NatsAt.frame hF (hX _ (by simp)) hs.lab

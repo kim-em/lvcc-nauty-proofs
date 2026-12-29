@@ -581,6 +581,12 @@ theorem sptr {x : String} {k off : Nat} (hq : (x, pad 64 (fr (hp S k off))) ∈ 
     PtrToAt (mem S) (S.blk 0 x) 0 (base S + k) off :=
   ptrToAt_of S (blocks_special S hq) (pad_fr _) (slice_pad_fr _)
 
+/-- A special pointer static holding its literal pointer (`PtrAt`, `NautyState.stats`). -/
+theorem sptrLit {x : String} {k off : Nat} (hq : (x, pad 64 (fr (hp S k off))) ∈ specials S) :
+    PtrAt (mem S) (S.blk 0 x) 0 (hp S k off) :=
+  (xblk_static S (blocks_special S hq) (pad_fr _)).ptr (by decide) (by decide) (by rw [pad_fr]; decide)
+    (slice_pad_fr _)
+
 theorem snull {x : String} (hq : (x, pad 64 (fr (.addr 0))) ∈ specials S) :
     PtrAt (mem S) (S.blk 0 x) 0 (.addr 0) :=
   (xblk_static S (blocks_special S hq) (pad_fr _)).ptr (by decide) (by decide) (by rw [pad_fr]; decide)
@@ -890,7 +896,7 @@ theorem nautyState : NautyState S (mem S) (H S) inf ctx st := by
       by simp [st, initial], by simp [st, initial], fun i _ h => absurd h (by simp [st, initial])⟩
     orbits := ⟨sptr S (mem_specials S), ⟨_, heap_tab S (k := 2) (by decide) rfl (by decide) (by decide) true
       (g := fun i => (i : Int)) (fun i hi => by revert i; decide), intArr_id⟩⟩
-    stats := sptr S (mem_specials S)
+    stats := sptrLit S (k := 5) (off := 0) (mem_specials S)
     lab := ⟨_, heap_tab S (k := 0) (by decide) rfl (by decide) (by decide) true
       (g := fun i => (i : Int)) (fun i hi => by revert i; decide), intArr_id⟩
     ptn := ⟨_, heap_tab S (k := 1) (by decide) rfl (by decide) (by decide) true

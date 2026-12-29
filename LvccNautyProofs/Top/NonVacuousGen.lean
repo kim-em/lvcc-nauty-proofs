@@ -876,6 +876,11 @@ theorem sptrG {x : String} {k off : Nat} (hq : (x, pad 64 (fr (hp S k off))) ∈
     PtrToAt (memG T c S) (S.blk 0 x) 0 (base S + k) off :=
   ⟨hp S k off, ptrG_of T c S (bs := []) (by simpa using hq) (by decide), .inl rfl⟩
 
+/-- A special pointer static holding its literal pointer (`PtrAt`, `NautyState.stats`). -/
+theorem sptrLitG {x : String} {k off : Nat} (hq : (x, pad 64 (fr (hp S k off))) ∈ specialsG T c S) :
+    PtrAt (memG T c S) (S.blk 0 x) 0 (hp S k off) :=
+  ptrG_of T c S (bs := []) (by simpa using hq) (by decide)
+
 theorem snullG {x : String} (hq : (x, pad 64 (fr (.addr 0))) ∈ specialsG T c S) :
     PtrAt (memG T c S) (S.blk 0 x) 0 (.addr 0) :=
   ptrG_of T c S (bs := []) (by simpa using hq) (by decide)
@@ -1097,7 +1102,7 @@ theorem nautyStateG {d : Defined} (hF : Fits T d) : NautyState S (memG T c S) (H
     g := ⟨sptrG T c S (specialsG_mem T c S), rowsAtG T c S d⟩
     canong := ⟨sptrG T c S (specialsG_mem T c S), ?_, hcs, hsr, fun i hi _ => ?_⟩
     orbits := ⟨sptrG T c S (specialsG_mem T c S), natsG T c S (k := 2) (by decide) rfl hos hov⟩
-    stats := sptrG T c S (specialsG_mem T c S)
+    stats := sptrLitG T c S (k := 5) (off := 0) (specialsG_mem T c S)
     lab := natsG T c S (k := 0) (by decide) rfl hls hlv
     ptn := ?_
     active := ⟨sptrG T c S (specialsG_mem T c S), by

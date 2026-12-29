@@ -52,6 +52,12 @@ def ShapeKept (m M : Mem) : Prop :=
   ∀ b blk, m.blocks b = some blk → ∃ blk', M.blocks b = some blk' ∧ blk'.owner = blk.owner ∧
     blk'.shared = blk.shared ∧ blk'.exposed = blk.exposed ∧ blk'.alive = blk.alive ∧ blk'.size = blk.size
 
+/-- **A cell holding the literal `.blk b off .whole` points to offset `off`
+of `b`** (`PtrTo`'s first disjunct: `Mem.norm` keeps a block pointer). -/
+theorem PtrAt.ptrToAt {m : Mem} {slot : BlockId} {o : Nat} {b : BlockId} {off : Nat}
+    (h : PtrAt m slot o (.blk b off .whole)) : PtrToAt m slot o b off :=
+  ⟨_, h, .inl rfl⟩
+
 section
 variable {m M : Mem} {X : List BlockId} (hF : BlocksFrame m M X)
 include hF
@@ -292,7 +298,7 @@ theorem NautyState.frameRecover {m M : Mem} {H : Heap} {inf n : Nat} {ctx : Hex.
         RowsBelow.frame hF (hX _ (by simp) n4) hs.canong.2⟩
       orbits := ⟨hP _ _ _ _ (hS "orbits" (by decide) (by decide)) hs.orbits.1,
         NatsAt.frame hF (hX _ (by simp) n3) hs.orbits.2⟩
-      stats := hP _ _ _ _ (hS "stats" (by decide) (by decide)) hs.stats
+      stats := PtrAt.frame hF (hS "stats" (by decide) (by decide)) hs.stats
       defltwork := hP _ _ _ _ (hS "defltwork" (by decide) (by decide)) hs.defltwork
       grpsize := ⟨let ⟨x, hx⟩ := hs.grpsize.1; ⟨x, CellsAt.frame hF (hX _ (by simp) n5) hx⟩,
         let ⟨k, hk, hi⟩ := hs.grpsize.2; ⟨k, hk, CellsAt.frame hF (hX _ (by simp) n5) hi⟩⟩

@@ -284,7 +284,13 @@ structure NautyState {L : Linked} (S : NautyLink L) (m : Mem) (H : Heap) (inf : 
   g : PtrToAt m (S.blk 0 "g") 0 H.g 0 ∧ RowsAt m n H.g 0 ctx.g
   canong : PtrToAt m (S.blk 0 "canong") 0 H.canong 0 ∧ RowsBelow m n H.canong st.samerows st.canong
   orbits : PtrToAt m (S.blk 0 "orbits") 0 H.orbits 0 ∧ NatsAt m H.orbits 0 st.orbits
-  stats : PtrToAt m (S.blk 0 "stats") 0 H.stats 0
+  /-- The static `stats` holds the literal `.blk H.stats 0 .whole` (`PtrAt`,
+  not `PtrToAt`'s possibly ambiguous pointer). nauty() stores its own
+  `stats_arg` there at entry (nauty.c:381, `stats = stats_arg;`), and that
+  argument is literal (`NautyPre.statsArg`); nothing in the search writes
+  the static. The `stats->` stores of nauty.c:514, 516 and 517 load the static
+  (`statsLoc`, `pv_staticPtr`), which needs the literal. -/
+  stats : PtrAt m (S.blk 0 "stats") 0 (.blk H.stats 0 .whole)
   lab : NatsAt m H.lab 0 st.lab
   ptn : PtnAt m inf H.ptn 0 st.ptn
   active : PtrToAt m (S.blk 0 "active") 0 H.active 0 ∧ SetAt m n H.active 0 st.active
