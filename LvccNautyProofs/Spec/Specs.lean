@@ -438,7 +438,8 @@ def RefineSpec (f : String) (n inf : Nat) (ctx : Ctx n) (lab ptn : Array Nat) (a
     (fun args m => AllTables S m ∧ ArgsAre m args [pb bg, pb bl, pb bpt, iv level, pb bn, pb bc, pb ba, pb bcode, iv (mw n), iv n] ∧
       n ≤ nMax ∧ (f = "refine1" → n ≤ 64) ∧ RowsAt m n bg 0 ctx.g ∧ NatsAt m bl 0 lab ∧ PtnAt m inf bpt 0 ptn ∧
       SetAt m n ba 0 active ∧ IntAt m bn 0 numcells ∧ LiveAt m bc (4 * n) 4 ∧ LiveAt m bcode 4 4 ∧
-      level < inf ∧ inf ≤ n + 2 ∧ IsPerm n lab ∧ PtnClosed n ptn level ∧ Writes S m [bl, bpt, bn, bc, ba, bcode] ∧ [bl, bpt, bn, bc, ba, bcode].Nodup ∧ bg ∉ [bl, bpt, bn, bc, ba, bcode])
+      level < inf ∧ inf ≤ n + 2 ∧ IsPerm n lab ∧ PtnClosed n ptn level ∧ Writes S m [bl, bpt, bn, bc, ba, bcode] ∧ [bl, bpt, bn, bc, ba, bcode].Nodup ∧ bg ∉ [bl, bpt, bn, bc, ba, bcode] ∧
+      ∀ b ∈ [bg, bl, bpt, bn, bc, ba, bcode], b ∉ dynBlocks S n d)
     (fun _ m _ M => let rs := refine ctx level lab ptn active numcells
       NatsAt M bl 0 rs.lab ∧ PtnAt M inf bpt 0 rs.ptn ∧ SetAt M n ba 0 rs.active ∧ IntAt M bn 0 rs.numcells ∧
       IntAt M bcode 0 rs.longcode ∧ ChangesOnly m M (dynBlocks S n d ++ [bl, bpt, bn, bc, ba, bcode]))
@@ -455,7 +456,8 @@ def DorefSpec (n inf : Nat) (ctx : Ctx n) (lab ptn : Array Nat) (active : VSet n
       SetAt m n ba 0 active ∧ IntAt m bn 0 numcells ∧ LiveAt m bq 4 4 ∧ LiveAt m binv (4 * n) 4 ∧
       LiveAt m bcode 4 4 ∧ level < inf ∧ inf ≤ n + 2 ∧ IsPerm n lab ∧ PtnClosed n ptn level ∧
       Writes S m [bl, bpt, bn, bq, binv, ba, bcode] ∧ [bl, bpt, bn, bq, binv, ba, bcode].Nodup ∧
-      bg ∉ [bl, bpt, bn, bq, binv, ba, bcode] ∧ bref = S.blk uNaugraph (if n ≤ 64 then "refine1" else "refine"))
+      bg ∉ [bl, bpt, bn, bq, binv, ba, bcode] ∧ bref = S.blk uNaugraph (if n ≤ 64 then "refine1" else "refine") ∧
+      ∀ b ∈ [bg, bl, bpt, bn, bq, binv, ba, bcode], b ∉ dynBlocks S n d)
     (fun _ m _ M => let rs := refine ctx level lab ptn active numcells
       NatsAt M bl 0 rs.lab ∧ PtnAt M inf bpt 0 rs.ptn ∧ SetAt M n ba 0 rs.active ∧ IntAt M bn 0 rs.numcells ∧
       IntAt M bcode 0 rs.longcode ∧ IntAt M bq 0 0 ∧ ChangesOnly m M (dynBlocks S n d ++ [bl, bpt, bn, bq, binv, ba, bcode]))
