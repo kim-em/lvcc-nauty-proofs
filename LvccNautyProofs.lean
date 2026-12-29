@@ -134,4 +134,5 @@ import LvccNautyProofs.Top.NonVacuousPath
 import LvccNautyProofs.Top.NonVacuousOff
 import LvccNautyProofs.Top.NonVacuousDense
 import LvccNautyProofs.Top.NoEmptyLive
+import LvccNautyProofs.Top.UnitOk
 import LvccNautyProofs.Top.SimEntry
