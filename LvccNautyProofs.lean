@@ -31,6 +31,7 @@ import LvccNautyProofs.C.DynAlloc
 import LvccNautyProofs.C.SpecJ
 import LvccNautyProofs.C.NextVcg
 import LvccNautyProofs.C.StateFrame
+import LvccNautyProofs.C.StdoutCell
 import LvccNautyProofs.C.RecoverTail
 import LvccNautyProofs.C.RecoverLoop
 import LvccNautyProofs.C.PtrTests

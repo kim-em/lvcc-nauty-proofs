@@ -156,7 +156,13 @@ environment (nauty.c's stores to `stats->` need an unshared block). The block
 `stdout`'s pointer names is shared with an address (nauty.c:393 reads `stdout`;
 at startup by `InitMem`'s `sharedIff`, `ExportReach.word` and `revealed`; the
 form is `PtrArm.ofVar`'s `hsh` at the entry memory; vacuous when `stdout` holds
-integer bytes). -/
+integer bytes). The cell itself is one of the two forms nauty.c:393's
+read of `stdout` meets: one whole pointer (`ptrCellAt`) or eight integer
+bytes, in both cases a block `ReadOK` reads at offset 0 with 8 bytes and
+alignment 8. At startup (`InitMem`) `stdout` is an external object
+(`InitBlock.objEnv`) of type `FILE *`, so of 8 bytes (`objSize` of a
+pointer on x86-64), whose bytes `EnvBytes` makes integers or fragments of a
+whole pointer stored at some `j` with `j + 8 ≤ 8`, so `j = 0`. -/
 def DensenautySpec (I : State × List Event → Prop) (W : State × List Event → Prop)
     (n : Nat) (G : TrackerTheorems.Graphs.Graph n) (bg bl bpt bo bopt bst bh : BlockId) : Prop :=
   OpenSpec L E I W uNaugraph (fd uNaugraph "densenauty") (fb uNaugraph "densenauty")
@@ -168,7 +174,10 @@ def DensenautySpec (I : State × List Event → Prop) (W : State × List Event �
       LiveAt m bh (8 * TrackerTheorems.Graphs.words n * n) 8 ∧ Writes S m [bl, bpt, bo, bopt, bst, bh] ∧
       (∀ blk, m.blocks bst = some blk → blk.shared = false) ∧ (∀ b ∈ keptBlocks S, b < m.next) ∧
       (∀ v, ptrCellAt m (S.blk uNauty "stdout") 0 8 = some v →
-        ∀ b₀, PtrBlock v b₀ → ∃ blk₀, m.blocks b₀ = some blk₀ ∧ blk₀.shared = true ∧ blk₀.addr.isSome = true))
+        ∀ b₀, PtrBlock v b₀ → ∃ blk₀, m.blocks b₀ = some blk₀ ∧ blk₀.shared = true ∧ blk₀.addr.isSome = true) ∧
+      ((∃ v, ptrCellAt m (S.blk uNauty "stdout") 0 8 = some v) ∨
+        ∃ (blk : Block) (ns : List (BitVec 8)), m.blocks (S.blk uNauty "stdout") = some blk ∧ ReadOK blk 0 8 8 ∧
+          Mem.getBytes blk 0 8 = ns.map AByte.int))
     (fun log _ m _ log' M => (∃ evs, log' = log ++ evs ∧ Quiet evs) ∧ ∃ (h : 0 < n),
       let res := run n (rowsOf ((toHex G).singleColor h)) (List.range n).toArray [n - 1]
       NatsAt M bl 0 res.canonlab ∧ RowsAt M n bh 0 res.canong ∧ IntAt M bst (stOff "errstatus") 0 ∧
