@@ -380,11 +380,13 @@ def FmpermSpec (n : Nat) (perm : Array Nat) (bp bw : BlockId) (ofix omcr : Nat) 
       ChangesOnly m M (dynBlocks S n d ++ [bw]))
 
 /-- `fix` and `mcr` may be inside the workspace block, at word offsets
-(v17 item 5: 8-aligned, as the `setword` cells are). -/
+(v17 item 5: 8-aligned, as the `setword` cells are); `1 ≤ n`, as
+`FmpermSpec`'s (nauty calls `fmptn` only for `n ≥ 1`; with `n = 0` an offset
+may be one past the workspace's end, which no set cell occupies). -/
 def FmptnSpec (n inf : Nat) (lab ptn : Array Nat) (level : Nat) (bl bpt bw : BlockId) (ofix omcr : Nat) : Prop :=
   OSpec (L := L) E I W uNautil (fd uNautil "fmptn") (fb uNautil "fmptn")
     (fun args m => AllTables S m ∧ ArgsAre m args [pb bl, pb bpt, iv level, .ptr (.blk bw ofix .whole), .ptr (.blk bw omcr .whole),
-        iv (mw n), iv n] ∧ n ≤ nMax ∧ NatsAt m bl 0 lab ∧ PtnAt m inf bpt 0 ptn ∧ level < inf ∧ inf ≤ n + 2 ∧ IsPerm n lab ∧ PtnClosed n ptn level ∧
+        iv (mw n), iv n] ∧ 1 ≤ n ∧ n ≤ nMax ∧ NatsAt m bl 0 lab ∧ PtnAt m inf bpt 0 ptn ∧ level < inf ∧ inf ≤ n + 2 ∧ IsPerm n lab ∧ PtnClosed n ptn level ∧
       LiveAt m bw (max ofix omcr + 8 * TrackerTheorems.Graphs.words n) 8 ∧ 8 ∣ ofix ∧ 8 ∣ omcr ∧ Writes S m [bw] ∧
       bw ≠ bl ∧ bw ≠ bpt ∧ (ofix + 8 * TrackerTheorems.Graphs.words n ≤ omcr ∨ omcr + 8 * TrackerTheorems.Graphs.words n ≤ ofix))
     (fun _ m _ M => SetAt M n bw ofix (fmptn lab ptn level n).1 ∧ SetAt M n bw omcr (fmptn lab ptn level n).2 ∧
